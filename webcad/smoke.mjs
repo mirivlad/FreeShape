@@ -17,6 +17,10 @@ try {
   await page.locator("#file").setInputFiles({name:"test.fshape",mimeType:"application/json",buffer:data});
   await page.waitForFunction(()=>document.querySelector("#file").files.length===0);
  }
+ async function extrudeSketch(){
+  await page.locator('#features button:has(img[src="icons/sketch.png"])').last().click();
+  await page.locator("#extrude").click();
+ }
  await page.goto(process.env.CAD_URL||"http://localhost:8086");
  await ready();await volume(0);
  assert(await page.locator("#main-tools").isVisible());assert(!(await page.locator("#sketch-tools").isVisible()));
@@ -105,13 +109,16 @@ try {
  console.log("PASS editable sketch dimension and sketch undo/redo");
  await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});assert(await page.locator("#main-tools").isVisible());
  await page.locator("#extrude").click();await page.locator("#solid-value").fill("10");
- await page.waitForFunction(()=>Number(document.body.dataset.previewVolume)>0);
+ assert.equal(await page.locator("#solid-regions input:checked").count(),0);
+ assert.equal(await page.locator("body").getAttribute("data-preview-volume"),null);
  assert.equal(await page.locator("#features button").count(),1);
  assert.equal(Number(await page.locator("body").getAttribute("data-volume")),0);
  assert.equal(await page.locator("body").getAttribute("data-regions"),"1");
- const pv=Number(await page.locator("body").getAttribute("data-preview-volume"));
  await page.locator('[data-view="top"]').click();await page.locator("#fit").click();
  const vp=await page.locator("#view canvas:not(#sketch-canvas)").boundingBox();
+ await page.mouse.click(vp.x+vp.width/2,vp.y+vp.height/2);
+ await page.waitForFunction(()=>Number(document.body.dataset.previewVolume)>0);
+ const pv=Number(await page.locator("body").getAttribute("data-preview-volume"));
  await page.keyboard.down("Shift");await page.mouse.click(vp.x+vp.width/2,vp.y+vp.height/2);await page.keyboard.up("Shift");
  assert(!(await page.locator("#solid-regions input").isChecked()));
  await page.waitForFunction(()=>document.body.dataset.previewVolume===undefined);
@@ -124,7 +131,7 @@ try {
  await page.locator("#solid-cancel").click();
  assert.equal(await page.locator("body").getAttribute("data-preview-volume"),null);
  assert.equal(await page.locator("#features button").count(),1);
- await page.locator("#extrude").click();await page.locator("#solid-value").fill("10");await page.locator("#solid-apply").click();
+ await extrudeSketch();await page.locator("#solid-value").fill("10");await page.locator("#solid-apply").click();
  console.log("PASS live solid preview and cancel");
  const created=await save();const model=JSON.parse(created.toString());assert.equal(model.features.length,2);const pts=Object.values(model.features[0].params.sketch.points);const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);const width=Math.max(...xs)-Math.min(...xs),height=Math.max(...ys)-Math.min(...ys);assert(Math.abs(width-30)<0.01,"width constraint");const expected=width*height*10;await volume(expected,0.1);
  console.log("PASS create rectangle sketch and extrude through UI");
@@ -153,7 +160,7 @@ try {
  const helper=Object.entries(profile.entities).find(([,e])=>e.helper);
  assert(helper&&helper[1].construction);
  assert(profile.constraints.some(c=>c.type==="midpoint"&&c.refs[0]==="origin"&&c.refs[1]===helper[0]));
- await page.locator("#extrude").click();await page.waitForFunction(()=>Number(document.body.dataset.previewVolume)>0);
+ await extrudeSketch();await page.waitForFunction(()=>Number(document.body.dataset.previewVolume)>0);
  assert.equal(await page.locator("#solid-regions input").count(),2);
  const regionAreas=await page.locator("#solid-regions input").evaluateAll(els=>els.map(e=>Number(e.dataset.area)));
  assert(regionAreas.every(a=>a>0));
@@ -183,8 +190,13 @@ try {
    await at(0,0);await at(-20,0);await at(-20,20);await at(0,20);
    await at(0,0);
   }else{
-   await page.locator("#sk-sides").fill("6");
    await at(0,0);await at(-15,0);
+   const sides=page.locator("#sk-sides");await sides.waitFor({state:"visible"});
+   assert(await sides.evaluate(input=>input===document.activeElement));
+   await sides.fill("2");await sides.press("Enter");
+   assert.equal(await sides.getAttribute("aria-invalid"),"true");
+   assert(await sides.isVisible());
+   await sides.fill("6");await sides.press("Enter");
   }
   const count=tool==="ellipse"?2:tool==="spline"?1:tool==="polygon"?7:8;
   await page.waitForFunction(n=>document.querySelector("#sk-info").textContent.startsWith(n+" объектов"),count);
@@ -199,7 +211,7 @@ try {
   if(tool==="ellipse")assert(entities.some(e=>e.type==="ellipse"));
   else if(tool==="spline")assert(entities.some(e=>e.type==="spline"&&e.closed&&e.pts.length===4));
   else assert.equal(entities.filter(e=>e.type==="line").length,6);
-  await page.locator("#extrude").click();await page.waitForFunction(()=>Number(document.body.dataset.previewVolume)>0);
+  await extrudeSketch();await page.waitForFunction(()=>Number(document.body.dataset.previewVolume)>0);
   await page.locator("#solid-apply").click();
   await page.waitForFunction(()=>Number(document.body.dataset.volume)>0);await noError();
   console.log("PASS "+tool+" sketch, history and extrusion");
@@ -261,7 +273,7 @@ try {
  await page.locator("#sk-offer-value").fill("15");await page.locator("#sk-offer-value").press("Enter");
  await page.waitForFunction(()=>document.querySelector("#sk-draw-dims").hidden);
  await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
- await noError();await page.locator("#extrude").click();await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-3750)<.1);
+ await noError();await extrudeSketch();await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-3750)<.1);
  await page.locator("#solid-cancel").click();
  console.log("PASS rectangle drawing dimensions set exact profile area");
  await menuCommand("new");await volume(0);
@@ -508,7 +520,7 @@ try {
  await page.locator("#sketch").click();await page.locator("#sketch-canvas").waitFor({state:"visible"});
  await page.locator('[data-tool="rect"]').click();await conAt(-30,-10,true);await conAt(-10,0,true);await objects(4);
  await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
- await page.locator("#extrude").click();await page.locator("#solid-value").fill("5");
+ await extrudeSketch();await page.locator("#solid-value").fill("5");
  await page.locator("#solid-second").check();await page.locator("#solid-depth2").fill("7");
  const area=Number(await page.locator("#solid-regions input").getAttribute("data-area"));
  await page.waitForFunction(a=>Math.abs(Number(document.body.dataset.previewVolume)-a*12)<.1,area);
@@ -611,7 +623,7 @@ try {
   await page.locator('[data-tool="rect"]').click();await conAt(x1,-6,true);await conAt(x2,6,true);await objects(4);
   await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
  }
- await page.locator("#extrude").click();
+ await extrudeSketch();
  const rightArea=Number(await page.locator("#solid-regions input:checked").getAttribute("data-area"));
  await page.waitForFunction(a=>Math.abs(Number(document.body.dataset.previewVolume)-10*a)<.1,rightArea);
  await page.locator('[data-view="top"]').click();
@@ -628,7 +640,8 @@ try {
  await menuCommand("demo");await volume(12000);
  await page.locator('[data-view="top"]').click();
  await page.locator("#extrude").click();
- await page.locator("#solid-regions input:checked").uncheck();
+ await page.locator("#solid-dialog").waitFor({state:"visible"});
+ assert.equal(await page.locator("#solid-regions input:checked").count(),0);
  await page.locator("#solid-sketch").selectOption("");
  const viewBox=await page.locator("#view").boundingBox();
  await page.mouse.click(viewBox.x+viewBox.width/2,viewBox.y+viewBox.height/2);
@@ -715,7 +728,7 @@ try {
  await page.locator("#sketch").click();await page.locator("#sketch-canvas").waitFor({state:"visible"});
  await page.locator('[data-tool="rect"]').click();await conAt(-30,-10,true);await conAt(-10,0,true);await objects(4);
  await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
- await page.locator("#extrude").click();await page.locator("#solid-value").fill("10");
+ await extrudeSketch();await page.locator("#solid-value").fill("10");
  const aarea=Number(await page.locator("#solid-regions input").getAttribute("data-area"));
  await page.waitForFunction(a=>Math.abs(Number(document.body.dataset.previewVolume)-a*10)<.1,aarea);
  await page.locator('[data-view="iso"]').click();
@@ -811,7 +824,7 @@ try {
 
  await startDrawing("rect3");await conAt(-18,-12,true);await conAt(-6,0,true);await conAt(-12,6,true);await objects(4);
  const rotated=await finishDrawing();assert.equal(rotated.constraints.filter(c=>c.type==="perpendicular").length,3);
- await page.locator("#extrude").click();
+ await extrudeSketch();
  await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-1440)<20);
  await page.locator("#solid-cancel").click();
  console.log("PASS oriented three-point rectangle gives a native extrudable area");
@@ -822,7 +835,7 @@ try {
  const hex=await finishDrawing();
  const flat=hex.constraints.find(c=>c.type==="distance");
  assert.equal(flat.value,20);assert.equal(flat.refs.length,2);
- await page.locator("#extrude").click();
+ await extrudeSketch();
  await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-2000*Math.sqrt(3))<.1);
  await page.locator("#solid-cancel").click();
  console.log("PASS dedicated hexagon and exact across-flats dimension");
@@ -895,7 +908,7 @@ try {
  const cadText=Object.values((await finishDrawing()).entities)[0];
  assert.equal(cadText.text,"Ф8");assert.equal(cadText.expr,"#mark");assert.equal(cadText.angle,0);
  assert(cadText.bold&&cadText.italic);assert.equal(cadText.font,"Liberation Serif");
- await page.locator("#extrude").click();
+ await extrudeSketch();
  await page.locator("#solid-dialog").waitFor({state:"visible"});
  const glyphs=page.locator("#solid-regions input:checked");
  assert.equal(await glyphs.count(),2);

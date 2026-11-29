@@ -438,7 +438,7 @@ async function openSolid(kind,id=null){
  const fid=saved.profiles?.[0]?.sketch||saved.curves?.find(r=>r.sketch)?.sketch||(sketches.includes(selected)?selected:sketches.at(-1))||"";
  $("solid-sketch").value=fid;
  if(id){for(const r of saved.profiles||[]){const list=solidProfiles.get(r.sketch)||[];list.push(r.index);solidProfiles.set(r.sketch,list);}}
- else if(fid&&!facePick&&!edgePicks.length&&!sketchCurvePicks.length)solidProfiles.set(fid,Array.from({length:c.sketches[fid].regions},(_,i)=>i));
+ else if(profile&&fid&&fid===selected&&!facePick&&!edgePicks.length&&!sketchCurvePicks.length)solidProfiles.set(fid,Array.from({length:c.sketches[fid].regions},(_,i)=>i));
  options("solid-faces",cat.faces,saved.faces||(!id&&facePick?[facePick]:[]));options("solid-curves",cat.curves,saved.curves||(!id&&profile&&!facePick?[...edgePicks.map(p=>({kind:"edge",...p})),...sketchCurvePicks]:[]));
  // Preserve loaded chain / region-edge selections not directly represented by the one-curve catalogue.
  for(const r of saved.curves||[])if(![...$("solid-curves").options].some(o=>o.value===j(r))){const o=new Option("Сохранённая кривая · "+(r.entity||r.sketch||r.part),j(r),true,true);$("solid-curves").append(o);}

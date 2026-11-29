@@ -121,7 +121,8 @@ def run(output, reload_web=False):
             if case.get("webOnly"):
                 continue
             name = case["tool"]
-            prefix = f"{case.get('stage', 'B')}-{name}"
+            case_id = case.get("id", name)
+            prefix = f"{case.get('stage', 'B')}-{case_id}"
             sketch_setup()
             if "line" in case:
                 activate_tool("line")
@@ -141,10 +142,13 @@ def run(output, reload_web=False):
             if "qtParameter" in case:
                 editor = window.sketcher._editor
                 assert editor is not None, name
+                capture(f"{prefix}-parameters")
                 type_value(editor, case["qtParameter"])
                 QTest.keyClick(editor, Qt.Key_Return)
             if case.get("enter"):
                 QTest.keyClick(view, Qt.Key_Return)
+            if case.get("escape"):
+                QTest.keyClick(view, Qt.Key_Escape)
             if window.sketcher._editor:
                 capture(f"{prefix}-offer")
                 QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
@@ -156,7 +160,9 @@ def run(output, reload_web=False):
                 assert types.count(case["type"]) == case["count"], (name, types)
             if "text" in case:
                 assert any(e.get("text") == case["text"] for e in sketch.entities.values())
-            results[name] = {"types": types, "constraints": [c["type"] for c in sketch.constraints]}
+            if "closed" in case:
+                assert any(e["type"] == "spline" and e["closed"] == case["closed"] for e in sketch.entities.values())
+            results[case_id] = {"types": types, "constraints": [c["type"] for c in sketch.constraints]}
             dialog_action("cancel")
         return results
 
@@ -170,17 +176,18 @@ def run(output, reload_web=False):
             assert not window.doc.errors
             before = volume()
             capture(f"G-{name}-opened")
-            operations = (("F3", "fillet"), ("F8", "chamfer")) if name == "bracket" else (("F6", "extrude"),)
-            for feature, tool in operations:
+            operations = (("F3", "fillet", None), ("F8", "chamfer", None), ("F2", "extrude", 42)) \
+                if name == "bracket" else (("F6", "extrude", 25),)
+            for feature, tool, depth in operations:
                 choose_feature(feature, edit=True)
                 assert window.dialog is not None and window.dialog.ftype == tool
                 QTest.qWait(650)
                 capture(f"G-{name}-{tool}-edit")
-                if name == "hinge_parts":
-                    type_value(window.dialog.widgets["depth"], 25)
+                if depth is not None:
+                    type_value(window.dialog.widgets["depth"], depth)
                     QTest.qWait(450)
                     dialog_action("ok")
-                    assert window.doc.feature(feature)["params"]["depth"] == 25
+                    assert window.doc.feature(feature)["params"]["depth"] == depth
                 else:
                     dialog_action("cancel")
             assert not window.doc.errors

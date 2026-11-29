@@ -300,3 +300,14 @@ CAD text uses bundled Liberation fonts and native OpenCascade contours. It
 supports Cyrillic, styles, rotation, text expressions and editing. Unsupported
 font families from older files use the local Liberation Sans fallback.
 The preview includes functional checks and enters the practical Qt/Chromium audit.
+
+## 0.4.1-preview.2 — first comparative desktop audit
+
+The sketch viewport follows the desktop light palette and shows the scale,
+size fields and constraint badges on the geometry. Polygon side count is
+entered after choosing the size. Extrude waits for a profile when the user
+opens it without a preselection. The previous preview remains available as
+`wasm-0.4.1-preview.1`.
+
+See the [paired audit](audit/README.md) for confirmed scenarios, screenshots
+and open differences. The preview covers part of the desktop workflow.

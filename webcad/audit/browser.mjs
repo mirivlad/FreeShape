@@ -125,12 +125,16 @@ try{
  await capture("C-05-constraint-restored");
  await page.locator("#sk-finish").click();await cv.waitFor({state:"hidden"});
  await capture("F-01-sketch-committed");
+ await page.locator('[data-view="top"]').click();await page.locator("#fit").click();
  await page.locator("#extrude").click();
- await page.locator("#solid-dialog").waitFor({state:"visible"});
- const area=Number(await page.locator("#solid-regions input:checked").getAttribute("data-area"));
- const defaultDepth=Number(await page.locator("#solid-value").inputValue());
- await page.waitForFunction(v=>Math.abs(Number(document.body.dataset.previewVolume)-v)<.01,area*defaultDepth);
+ const solidDialog=page.locator("#solid-dialog");await solidDialog.waitFor({state:"visible"});
+ assert.equal((await solidDialog.boundingBox()).width,300);
+ assert.equal(await page.locator("#solid-regions input:checked").count(),0);
+ assert.equal(await page.locator("body").getAttribute("data-preview-volume"),null);
  await capture("E-01-extrude-dialog");
+ const model=await page.locator("#view > canvas").first().boundingBox();
+ await page.mouse.click(model.x+model.width/2-44,model.y+model.height/2+38);
+ const area=Number(await page.locator("#solid-regions input:checked").getAttribute("data-area"));
  await page.locator("#solid-value").fill("10");
  await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-6000)<.01);
  await capture("E-02-extrude-preview");
@@ -142,7 +146,7 @@ try{
  assert(Math.abs(area-600)<1e-4);
  const drawing={};
  for(const test of JSON.parse(await fs.readFile(new URL("./drawing.json",import.meta.url),"utf8"))){
-  const name=test.tool,prefix=`${test.stage||"B"}-${name}`;
+  const name=test.tool,id=test.id||name,prefix=`${test.stage||"B"}-${id}`;
   await documentMenu("new");await volume(0);await startSketch();
   if(test.line){
    await activateTool("line");for(const point of test.line)await page.mouse.click(...await pixel(...point));
@@ -158,6 +162,12 @@ try{
   if(test.webParameter){
    await page.locator("#sk-op-value").fill(test.webParameter);await page.locator("#sk-op-apply").click();
   }
+  if(name==="polygon"||name==="polygon_out"){
+   const sides=page.locator("#sk-sides");await sides.waitFor({state:"visible"});
+   assert(await sides.evaluate(input=>input===document.activeElement));
+   await capture(`${prefix}-parameters`);
+   await sides.fill(test.qtParameter);await sides.press("Enter");
+  }
   if(test.text){
    await page.locator("#sk-op-font").selectOption(test.font);
    await page.locator("#sk-op-text").fill(test.text);
@@ -166,6 +176,7 @@ try{
    await page.locator("#sk-op-apply").click();
   }
   if(test.enter)await page.keyboard.press("Enter");
+  if(test.escape)await page.keyboard.press("Escape");
   await page.waitForFunction(r=>document.querySelector("#sk-info").getAttribute("data-revision")!==r
    && document.body.dataset.status==="Готово",revision);
   if(await offer.isVisible()){await capture(`${prefix}-offer`);await offer.press("Escape");}
@@ -177,23 +188,24 @@ try{
   assert(types.includes(test.type),`${name}: ${types}`);
   if(test.count)assert.equal(types.filter(type=>type===test.type).length,test.count,name);
   if(test.text)assert(Object.values(sketch.entities).some(entity=>entity.text===test.text));
-  drawing[name]={types,constraints:sketch.constraints.map(c=>c.type)};
+  if(Object.hasOwn(test,"closed"))assert(Object.values(sketch.entities).some(entity=>entity.type==="spline"&&entity.closed===test.closed));
+  drawing[id]={types,constraints:sketch.constraints.map(c=>c.type)};
  }
  const projects={};
  if(process.env.CAD_EXAMPLES){
-  const settings={bracket:{before:22426.812073,operations:[["F3","fillet"],["F8","chamfer"]]},
-   hinge_parts:{before:28229.261008,edited:27990.342887,operations:[["F6","extrude"]]}};
+  const settings={bracket:{before:22426.812073,edited:23621.542165,operations:[["F3","fillet"],["F8","chamfer"],["F2","extrude",42,24948]]},
+   hinge_parts:{before:28229.261008,edited:27990.342887,operations:[["F6","extrude",25,27990.342887]]}};
   for(const [name,{before,edited,operations}] of Object.entries(settings)){
    await openDocument(path.join(process.env.CAD_EXAMPLES,name+".fshape"));
    await volume(before);await capture(`G-${name}-opened`);
-   for(const [id,tool] of operations){
+   for(const [id,tool,depth,previewVolume] of operations){
     await page.locator(`[data-feature="${id}"]`).dblclick();
     await page.locator("#solid-dialog").waitFor({state:"visible"});
     await page.waitForFunction(()=>document.body.dataset.previewVolume!==undefined);
     await capture(`G-${name}-${tool}-edit`);
-    if(edited){
-     await page.locator("#solid-value").fill("25");
-     await page.waitForFunction(v=>Math.abs(Number(document.body.dataset.previewVolume)-v)<.01,edited);
+    if(depth){
+     await page.locator("#solid-value").fill(String(depth));
+     await page.waitForFunction(v=>Math.abs(Number(document.body.dataset.previewVolume)-v)<.01,previewVolume);
      await page.locator("#solid-apply").click();await volume(edited);
     }else await page.locator("#solid-cancel").click();
    }
