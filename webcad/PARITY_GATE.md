@@ -37,3 +37,12 @@ features for the nine tools. Known interface difference: one anchored input
 card with explicit confirmation instead of chained desktop popups. Large
 patterns have a browser resource bound. Unverified or missing desktop
 geometry types from prior stages are not made complete by this release.
+
+## 0.4.0-r1 follow-up
+
+The source audit in [DESKTOP_PARITY.md](DESKTOP_PARITY.md) keeps this gate
+open. The revision covers persisted profile provenance, explicit replacement
+of unresolved references, cursor offsets, dimension preview and redundancy,
+and document units. Still compare model-derived automatic dimensions, curve
+and occlusion picking, sketch operation modes, and remaining native dialog
+combinations before accepting the stage.

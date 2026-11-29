@@ -232,3 +232,23 @@ expression. Multi-value tools use a single anchored card with Enter to move
 between fields, rather than separate desktop text popups. Esc cancels without
 modifying geometry. Pattern requests have a bounded size (256 instances /
 4096 selected-entity instances) to avoid exhausting the browser.
+
+## 0.4.0-r1 — editing and reference fixes
+
+An intermediate update on the 0.4.0 line. Extrude and Revolve keep the
+native source region or face for each converted boundary edge. After
+reopening a Surface or Thin feature, switch back to Solid to recover any
+complete source profile. Click a selected edge in the viewport to remove
+it. The editor highlights selected references and requires an explicit
+replacement when any saved reference cannot be resolved.
+
+Point drags preserve the offset between the point and the cursor. Auto
+Dimension shows the native proposal before placement and rejects redundant
+dimensions. Sketch dimensions, solid inputs and drag arrows use the
+document unit. Change it using the units selector in the footer. The
+native file still records geometry in millimetres. Sketch shortcuts expand
+to the desktop constraint commands, with a physical-key fallback for
+non-Latin layouts.
+
+See [the parity matrix](DESKTOP_PARITY.md) for checked scenarios and
+outstanding differences. The 0.4.1 sketch construction stage is pending.

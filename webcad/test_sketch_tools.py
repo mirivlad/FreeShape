@@ -357,6 +357,16 @@ class SketchTools(unittest.TestCase):
         bridge.call({"op":"sketch_undo"})
         self.assertEqual(bridge.draft["sketch"].to_dict(),before)
 
+    def test_point_drag_retains_offset_from_cursor(self):
+        r=self.draw("point",[(10,10)])
+        pid=next(p for p in r["draft"]["points"] if p!="origin")
+        req={"id":pid,"start":[11,11],"uv":[21,31]}
+        preview=bridge.call({"op":"sketch_drag_preview",**req})
+        self.assertEqual(preview["draft"]["points"][pid],[20,30])
+        self.assertEqual(r["draft"]["points"][pid],[10,10])
+        committed=bridge.call({"op":"sketch_drag",**req})
+        self.assertEqual(preview["draft"],committed["draft"])
+
     def test_circle_drag_radius_and_fixed_fallback(self):
         r=self.draw("circle",[(10,10),(15,10)])
         eid=next(iter(r["draft"]["entities"]))
@@ -383,6 +393,26 @@ class SketchTools(unittest.TestCase):
         self.assertEqual(c["value"],20)
         self.assertEqual(c["refs"][1],a)
         self.assertFalse(r["bad"])
+
+    def test_dimension_preview_and_redundancy_in_document_units(self):
+        bridge.doc.units="in"
+        r=self.draw("line",[(10,10),(30,10)])
+        eid=next(iter(r["draft"]["entities"]))
+        req={"refs":[eid],"pos":[20,30]}
+        before=bridge.sketch_snapshot()
+        count=len(bridge.draft["undo"])
+        probe=bridge.call({"op":"sketch_dimension_probe","kind":"auto",**req})
+        self.assertEqual((probe["type"],probe["value"],probe["pos"]),("distance",20,[20,30]))
+        self.assertEqual(bridge.sketch_snapshot(),before)
+        r=bridge.call({"op":"sketch_constraint","kind":"distance","value":"2",**req})
+        self.assertAlmostEqual(r["draft"]["constraints"][-1]["value"],50.8)
+        before=bridge.sketch_snapshot()
+        with self.assertRaisesRegex(ValueError,"уже задан"):
+            bridge.call({"op":"sketch_constraint","kind":"distance","value":"50.8 mm",**req})
+        self.assertEqual(bridge.sketch_snapshot(),before)
+        self.assertEqual(len(bridge.draft["undo"]),count+1)
+        with self.assertRaises(ValueError):
+            bridge.call({"op":"sketch_constraint","kind":"distance","value":"90 deg",**req})
 
     def test_variable_driven_dimension_rebuild_and_invalid_expression(self):
         bridge.call({"op":"new"})

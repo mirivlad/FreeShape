@@ -35,11 +35,11 @@ def _depth(doc, e, value):
 
 
 def test_check_units():
-    kinds = {"w": "length", "a": "angle", "s": "area", "n": "number", "old": "any"}
+    kinds = {"w": "length", "size": "length", "a": "angle", "s": "area", "n": "number", "old": "any"}
     assert check_units("90 deg", "length") and check_units("10 mm", "angle")
     assert check_units("#a", "length", kinds) and check_units("10 mm + 5 deg", "length")
     assert check_units("3 mm", "number")
-    for ok, want in (("10", "length"), ("1 m", "length"), ("#w * 2", "length"), ("2 rad", "angle"),
+    for ok, want in (("10", "length"), ("1 m", "length"), ("#w * 2", "length"), ("#size + 1/2 in", "length"), ("2 rad", "angle"),
                      ("sin(30 deg) * #w", "length"), ("sqrt(#s)", "length"), ("#n * 3", "length"),
                      ("#old", "length"), ("1/2 in", "length"), ("(10 + 5) mm", "length")):
         assert check_units(ok, want, kinds) is None, ok

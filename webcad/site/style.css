@@ -19,3 +19,5 @@
 #sk-op-prompt[hidden]{display:none}
 
 #dimension-overlay.operation-preview *{pointer-events:none!important}
+
+#sk-dimension-preview{pointer-events:none;border-color:#a4c9f2;color:#e0efff}

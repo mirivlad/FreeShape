@@ -103,14 +103,14 @@ def number(value, minimum=None):
     return n
 
 
-def transaction(fn):
+def transaction(fn, must_succeed=()):
     """Keep native undo history; roll back a failed feature edit."""
     before = doc._snapshot()
     undo, redo, dirty = list(doc._undo), list(doc._redo), doc.dirty
     previous = set(doc.errors)
     try:
         fn()
-        bad = set(doc.errors) - previous
+        bad = (set(doc.errors) - previous) | (set(doc.errors) & set(must_succeed))
         if bad:
             raise ValueError(str({k: doc.errors[k] for k in bad}))
     except Exception:
@@ -528,6 +528,8 @@ def drag_geometry(s, req, old_bad):
     if pid in s.points:
         if pid == "origin":
             return
+        if "start" in req:
+            target = s.P(pid) + target - np.asarray([number(v) for v in req["start"]])
         targets = {pid: target.tolist()}
     elif pid in s.entities:
         ent = s.entities[pid]
@@ -566,16 +568,23 @@ def drag_preview(req):
         draft["sketch"]=original
 
 
-def dimension_value(value,kind):
+def parse_dimension(value,kind):
     if len(str(value))>256:
         raise ValueError("Dimension expression is too long")
+    unit_kind="angle" if kind=="angle" else "length"
+    if isinstance(value,str):
+        if unit_kind=="length":
+            value=with_unit(value,doc.units,draft["variable_kinds"])
+        why=text_problem(value,draft["variables"]) or check_units(value,unit_kind,draft["variable_kinds"])
+        if why:
+            raise ValueError(why)
     val=parse_number(value,angle=kind=="angle",variables=draft["variables"])
     if val is None:
         raise ValueError("Invalid expression or unknown variable")
     val=number(val,1e-8)
     if kind=="angle" and val>180:
         raise ValueError("Angle must not exceed 180 degrees")
-    return val
+    return val,value
 
 
 def set_dimension(s, kind, refs, value, pos=None):
@@ -636,7 +645,8 @@ def set_dimension(s, kind, refs, value, pos=None):
         current=math.degrees(math.atan2(abs(float(u[0]*v[1]-u[1]*v[0])),float(u@v)))
     else:raise ValueError("Invalid dimension selection")
     value=current if value is None else value
-    c=s.add_constraint(kind,*refs,value=dimension_value(value,kind))
+    n,value=parse_dimension(value,kind)
+    c=s.add_constraint(kind,*refs,value=n)
     if has_vars(str(value)):c["expr"]=str(value)
     if pos is not None:c["pos"]=[number(v) for v in pos]
     return c
@@ -672,7 +682,7 @@ def stage_variable(req):
     if kind not in ("distance","hdistance","vdistance","radius","diameter","angle"):
         raise ValueError("Select a length or angle dimension")
     mtype="fixed_angle" if kind=="angle" else "fixed_length"
-    params=dict(MV.DEFAULTS,name=name,mtype=mtype,expr=expr,unit="mm",aunit="deg",entities=[])
+    params=dict(MV.DEFAULTS,name=name,mtype=mtype,expr=expr,unit=doc.units,aunit="deg",entities=[])
     state=F.ModelState(vars=dict(draft["variables"]),var_kinds=dict(draft["variable_kinds"]))
     value,vkind=MV.fixed_value(state,params)
     number(value)
@@ -769,6 +779,7 @@ def sketch_edit(req):
     weights = None
     offers = []
     chain_end = None
+    initial_dimension_dof = None
     try:
         op = req["op"]
         stage_variable(req)
@@ -929,17 +940,22 @@ def sketch_edit(req):
             if not ((kind == "distance" and typ == "line") or
                     (kind in ("radius","diameter") and typ in ("circle","arc","ellipse"))):
                 raise ValueError("Invalid drawing dimension")
+            initial_dimension_dof=s.status.get("dof")
             set_dimension(s,kind,[eid],req["value"],req.get("pos"))
         elif op == "sketch_dimension":
             c = next(c for c in s.constraints if c["id"] == req["id"])
             if c["type"] not in ("distance","hdistance","vdistance","radius","diameter","angle"):
                 raise ValueError("This dimension cannot be edited here")
-            c["value"] = dimension_value(req["value"],c["type"])
-            if has_vars(str(req["value"])):c["expr"]=str(req["value"])
+            c["value"],raw = parse_dimension(req["value"],c["type"])
+            if has_vars(str(raw)):c["expr"]=str(raw)
             else:c.pop("expr",None)
             old_bad.discard(c["id"])
         elif op == "sketch_delete":
             s.delete(req["ids"])
+        elif op == "sketch_construction":
+            for eid in dict.fromkeys(req["ids"]):
+                e=s.entities[eid]
+                e["construction"]=not e.get("construction",False)
         elif op == "sketch_constraint":
             kind = req["kind"]
             refs = req["refs"]
@@ -951,11 +967,14 @@ def sketch_edit(req):
                 if not SketchConstraintSelection(s).apply(kind, refs):
                     raise ValueError("Invalid selection for " + kind)
             elif kind in ("distance","hdistance","vdistance","radius","diameter","angle","auto"):
+                initial_dimension_dof=s.status.get("dof")
                 set_dimension(s,kind,refs,req.get("value"),req.get("pos"))
             else:
                 raise ValueError("Unsupported constraint")
         if not s.solve(weights=weights, ignore=old_bad) and set(s.status.get("bad", [])) - old_bad:
             raise ValueError("Constraint cannot be solved")
+        if initial_dimension_dof is not None and s.status["dof"]>=initial_dimension_dof:
+            raise ValueError("Этот размер уже задан другими размерами или ограничениями")
         # Build the browser geometry before recording the change. If OCP cannot
         # render a new entity, the sketch and its history must stay unchanged.
         result = sketch_view()
@@ -1085,7 +1104,9 @@ def solid_catalog(state):
              "faces":[{"index":i,"planar":K.planar_face_plane(f) is not None,"edges":[j for j,e in enumerate(K.edges(p.shape)) if any(e.IsSame(x) for x in K.edges(f))]} for i,f in enumerate(K.faces(p.shape))],
              "edges":[{"index":i,"axis":K.edge_line(e) is not None or "axis" in K.edge_info(e)} for i,e in enumerate(K.edges(p.shape))],
              "vertices":len(K.vertex_points(p.shape))})
-    result["planes"]=list(state.planes)
+    planes={**{name:K.std_plane(name) for name in ("Top","Front","Right")},**state.planes}
+    result["planes"]={key:[list(map(float,p)) for p in (plane.origin,plane.xdir,plane.ydir)]
+                      for key,plane in planes.items()}
     return result
 
 
@@ -1126,6 +1147,16 @@ def saved_solid_picks(state,p):
         except (K.KernelError,KeyError,IndexError,ValueError,TypeError,StopIteration):
             missing.append(label);return None
     def curve(r):
+        result=curve_pick(r)
+        src=r.get("from")
+        if src:
+            origin=recover(
+                region if src["of"]=="region" else lambda ref:pick(ref,"face"),
+                "profile origin",src["ref"])
+            if origin is not None:
+                result["from"]={"of":src["of"],"ref":origin,"n":src["n"]}
+        return result
+    def curve_pick(r):
         k=r["kind"]
         if k=="sketch_chain":
             sr=state.sketches[r["sketch"]]
@@ -1142,11 +1173,14 @@ def saved_solid_picks(state,p):
         return {"kind":"edge",**pick(r["edge"],"edge")} if r["kind"]=="edge" else r
     def batch(fn,label,items):
         return [x for r in items if (x:=recover(fn,label,r)) is not None]
+    old_scope=p.get("scope") or []
+    scope=[pid for pid in old_scope if pid in state.parts]
+    missing.extend(["merge scope"]*(len(old_scope)-len(scope)))
     return {"profiles":batch(region,"region",p.get("regions",[])),
             "faces":batch(lambda r:pick(r,"face"),"face",p.get("faces",[])),
             "curves":batch(curve,"curve",p.get("curves",[])),
             "edges":batch(lambda r:pick(r,"edge"),"edge",p.get("edges",[])),
-            "scope":[i for i in (p.get("scope") or []) if i in state.parts],
+            "scope":scope,
             "axis":recover(axis_pick,"axis",p["axis"]) if p.get("axis") else None,
             "target":recover(target,"target",p["up_to"]) if p.get("up_to") else None,
             "target2":recover(target,"target2",p["up_to2"]) if p.get("up_to2") else None,
@@ -1182,6 +1216,8 @@ def build_solid(req,base=None):
     kind=req["kind"]
     if kind not in SOLID_KINDS:raise ValueError("Unsupported feature")
     state,index,old=base if base is not None else solid_base(req)
+    if old and not req.get("replace_missing") and saved_solid_picks(state,old["params"])["missing"]:
+        raise ValueError("Укажите замену утраченных ссылок перед применением")
     f=copy.deepcopy(old) if old else doc.make_feature(kind,state)
     p=f["params"]
     def choice(key,options,default):
@@ -1225,6 +1261,23 @@ def build_solid(req,base=None):
                 if not 0<=i<len(es):raise ValueError("Invalid region edge")
                 ref={"kind":k,"region":rr,"c":K.edge_info(es[i])["c"]}
             else:raise ValueError("Invalid profile curve")
+            src=r.get("from")
+            if src:
+                of=src["of"]
+                n=number(src["n"],1)
+                if n!=int(n):
+                    raise ValueError("Invalid profile edge count")
+                if k=="region_edge" and of=="region" and region(src["ref"])==ref["region"]:
+                    original=ref["region"]
+                elif k=="edge" and of=="face":
+                    original=ref_for_pick(state,src["ref"],"face")
+                    owner,face=F.resolve(state,original,"face")
+                    pid,edge=F.resolve(state,ref["edge"],"edge")
+                    if pid!=owner or not any(edge.IsSame(e) for e in K.edges(face)):
+                        raise ValueError("Edge does not belong to its source face")
+                else:
+                    raise ValueError("Invalid profile edge origin")
+                ref["from"]={"of":of,"ref":original,"n":int(n)}
             if ref not in p["curves"]:p["curves"].append(ref)
         if not (p["regions"] or p["faces"] or p["curves"]):raise ValueError("Select profiles")
         p.update(op=choice("operation",("new","add","remove","intersect"),"new"),
@@ -1325,9 +1378,9 @@ def solid_manipulators(state,f):
                 if p["op"] in ("remove","intersect") and not p["regions"]:n=-n
                 symmetric=end=="symmetric";flip=p["flip"];depth=p["depth"]
                 if end in F.UP_TO:arrow("flip",o,n,-1 if flip else 1,screen=True,drag=False,flip=True,label=end)
-                else:arrow("value",o,n,depth/2 if symmetric else -depth if flip else depth,drag=True,flip=not symmetric,factor=2 if symmetric else 1,positive=symmetric,label=str(round(depth,4))+" mm")
+                else:arrow("value",o,n,depth/2 if symmetric else -depth if flip else depth,drag=True,flip=not symmetric,factor=2 if symmetric else 1,positive=symmetric,label=U.length(depth,4,doc.units))
                 if p.get("second") and end not in ("symmetric","through") and p.get("end2")=="blind":
-                    arrow("depth2",o,n if flip else -n,p["depth2"],drag=True,positive=True,factor=1,label=str(round(p["depth2"],4))+" mm")
+                    arrow("depth2",o,n if flip else -n,p["depth2"],drag=True,positive=True,factor=1,label=U.length(p["depth2"],4,doc.units))
             elif end in ("one","two")+F.UP_TO:
                 a,d=F.resolve_axis(state,p["axis"]);d=np.asarray(d)/np.linalg.norm(d)
                 if p["flip"]:d=-d
@@ -1342,7 +1395,7 @@ def solid_manipulators(state,f):
                 half=.5*(math.pi-math.acos(max(-1,min(1,float(n1@n2)))))
                 k=1/max(math.sin(half),1e-6)-1
                 if k>1e-6 and np.linalg.norm(inward)>1e-9:
-                    arrow("value",o,inward/np.linalg.norm(inward),p["radius"]*k,drag=True,positive=True,factor=1/k,label=str(round(p["radius"],4))+" mm")
+                    arrow("value",o,inward/np.linalg.norm(inward),p["radius"]*k,drag=True,positive=True,factor=1/k,label=U.length(p["radius"],4,doc.units))
     except (K.KernelError,KeyError,IndexError,ValueError,TypeError):return []
     return out
 
@@ -1375,7 +1428,7 @@ def add_solid(req):
     base,extra=solid_pending(base,req)
     f=build_solid(req,(base,index,old))
     if not extra:
-        transaction(lambda:doc.replace_feature(f) if old else doc.add_feature(f))
+        transaction(lambda:doc.replace_feature(f) if old else doc.add_feature(f), (f["id"],))
         return
     def commit():
         doc.checkpoint()
@@ -1384,7 +1437,7 @@ def add_solid(req):
             doc.rollback+=len(extra)+(0 if old else 1)
             if doc.rollback>=len(doc.features):doc.rollback=None
         doc.rebuild()
-    transaction(commit)
+    transaction(commit, (f["id"],))
 
 
 def call(request):
@@ -1424,7 +1477,7 @@ def call(request):
         transaction(lambda: doc.replace_feature(f))
     elif op == "begin_sketch":
         return begin_sketch(request)
-    elif op in ("sketch_draw","sketch_delete","sketch_constraint","sketch_drag","sketch_dimension","sketch_modify","sketch_offer_dimension","sketch_dimension_pos","sketch_operation"):
+    elif op in ("sketch_draw","sketch_delete","sketch_construction","sketch_constraint","sketch_drag","sketch_dimension","sketch_modify","sketch_offer_dimension","sketch_dimension_pos","sketch_operation"):
         return sketch_edit(request)
     elif op in ("sketch_undo","sketch_redo"):
         source,target = ("undo","redo") if op=="sketch_undo" else ("redo","undo")
@@ -1434,7 +1487,7 @@ def call(request):
         return sketch_view()
     elif op == "sketch_dimension_probe":
         c=set_dimension(draft["sketch"].copy(),request["kind"],request["refs"],None,request.get("pos"))
-        return {"kind":c["type"],"value":c["value"]}
+        return {**c,"kind":c["type"]}
     elif op == "sketch_operation_preview":
         return sketch_operation_preview(request)
     elif op == "sketch_drag_preview":
@@ -1461,6 +1514,13 @@ def call(request):
         return preview_solid(request)
     elif op == "solid":
         add_solid(request)
+    elif op == "units":
+        unit=request["unit"]
+        if unit not in U.FACTORS:
+            raise ValueError("Invalid document unit")
+        if doc.units!=unit:
+            doc.units=unit
+            doc.dirty=True
     elif op == "undo":
         doc.undo()
     elif op == "redo":

@@ -13,7 +13,10 @@ try {
  async function ready(){await page.waitForFunction(()=>document.body.dataset.ready!==undefined,{},{timeout:240000});assert.equal(await page.locator("body").getAttribute("data-ready"),"true",await page.locator("#errors").textContent());}
  async function menuCommand(id){const button=page.locator("#"+id);if(!(await button.isVisible()))await button.locator("xpath=ancestor::details[1]/summary").click();await button.click();}
  async function save(){const pending=page.waitForEvent("download",{timeout:90000});await menuCommand("save");return fs.readFile(await (await pending).path());}
- async function open(data){await page.locator("#file").setInputFiles({name:"test.fshape",mimeType:"application/json",buffer:data});}
+ async function open(data){
+  await page.locator("#file").setInputFiles({name:"test.fshape",mimeType:"application/json",buffer:data});
+  await page.waitForFunction(()=>document.querySelector("#file").files.length===0);
+ }
  await page.goto(process.env.CAD_URL||"http://localhost:8086");
  await ready();await volume(0);
  assert(await page.locator("#main-tools").isVisible());assert(!(await page.locator("#sketch-tools").isVisible()));
@@ -265,7 +268,7 @@ try {
  await page.locator('[data-tool="arc"]').click();await parityAt(0,0);await parityAt(-20,0);await parityAt(-10,10);await objects(2);
  await page.locator('[data-tool="select"]').click();
  const dragRev=await page.locator("#sk-info").getAttribute("data-revision");
- await page.mouse.move(...await screenPoint(-10,10));await page.mouse.down();await page.mouse.move(...await screenPoint(-10,6),{steps:5});await page.mouse.up();
+ await page.mouse.move(...await screenPoint(-9.5,10.5));await page.mouse.down();await page.mouse.move(...await screenPoint(-9.5,6.5),{steps:5});await page.mouse.up();
  await page.waitForFunction(rev=>document.querySelector("#sk-info").dataset.revision!==rev&&document.body.dataset.status==="Готово",dragRev);await noError();
  await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
  const arcShape=JSON.parse((await save()).toString()).features[0].params.sketch;
@@ -292,7 +295,8 @@ try {
  await conAt(-7,0,true);await conAt(-3,0,true);await objects(2);
  await page.locator('[data-tool="select"]').click();await conAt(-25,6);
  await page.locator('[data-constraint="fix"]').click();await conCount("fix",1);await conCount("radius",1);
- await page.locator('[data-constraint="equal"]').click();
+ await page.locator("#sketch-canvas").focus();await page.keyboard.press("e");
+ assert(await page.locator('[data-constraint="equal"]').evaluate(b=>b.classList.contains("active")));
  await conAt(-25,6);await conAt(-7,4);await conCount("equal",1);
  // After equal, the second radius is 6. The two-circle tangent must bring the centers 12 apart.
  await page.locator('[data-constraint="tangent"]').click();
@@ -495,6 +499,84 @@ try {
  await page.locator("#solid-apply").click();await page.waitForFunction(()=>document.querySelector("#solid-dialog").hidden);await noError();
  const blend=JSON.parse((await save()).toString()).features.at(-1);assert.equal(blend.params.type,"two");assert.equal(blend.params.distance2,.5);
  console.log("PASS variable fillet and two-distance chamfer");
+ // Convert a picked face to individual boundary edges and persist the original face.
+ await menuCommand("demo");await volume(12000);
+ await page.locator('[data-view="top"]').click();
+ await page.locator("#extrude").click();
+ await page.locator("#solid-regions input:checked").uncheck();
+ await page.locator("#solid-sketch").selectOption("");
+ const viewBox=await page.locator("#view").boundingBox();
+ await page.mouse.click(viewBox.x+viewBox.width/2,viewBox.y+viewBox.height/2);
+ assert.equal(await page.locator("#solid-faces option:checked").count(),1);
+ await page.locator("#solid-creation").selectOption("surface");
+ assert.equal(await page.locator("#solid-curves option:checked").count(),4);
+ await page.waitForFunction(()=>Number(document.body.dataset.previewArea)>0);
+ await page.locator("#solid-apply").click();
+ await page.locator("#solid-dialog").waitFor({state:"hidden"});
+ const surfaceFile=await save();
+ const faceCurves=JSON.parse(surfaceFile.toString()).features.at(-1).params.curves;
+ assert.deepEqual(faceCurves.map(r=>r.from?.of),Array(4).fill("face"));
+ assert(faceCurves.every(r=>r.from.ref.part===faceCurves[0].from.ref.part&&r.from.n===4));
+ await open(surfaceFile);await volume(12000);
+ await page.locator("#features button").last().dblclick();
+ await page.locator("#solid-dialog").waitFor({state:"visible"});
+ await page.locator("#solid-creation").selectOption("thin");
+ assert.equal(await page.locator("#solid-curves option:checked").count(),4);
+ await page.locator("#solid-creation").selectOption("solid");
+ assert.equal(await page.locator("#solid-faces option:checked").count(),1);
+ await page.locator("#solid-creation").selectOption("surface");
+ await page.locator('[data-view="top"]').click();
+ await page.screenshot({path:"webcad-solid-profile.png"});
+ const fitted=await page.locator("#view").boundingBox(),projection=fitted.height/(1.45*Math.hypot(40,30,10));
+ await page.mouse.click(fitted.x+fitted.width/2,fitted.y+fitted.height/2-15*projection);
+ assert.equal(await page.locator("#solid-curves option:checked").count(),3);
+ await page.locator("#solid-creation").selectOption("solid");
+ assert.equal(await page.locator("#solid-faces option:checked").count(),0);
+ assert.match(await page.locator("#solid-profile-notice").textContent(),/Неполные контуры/);
+ await page.locator("#solid-cancel").click();
+ assert.deepEqual(JSON.parse((await save()).toString()).features.at(-1).params.curves,faceCurves);
+ console.log("PASS face-boundary provenance across body modes, native save/open and cancel");
+
+ const broken=JSON.parse(surfaceFile.toString());
+ broken.features.at(-1).params.curves.push({kind:"edge",edge:{...faceCurves[0].edge,part:"missing-part",len:1000000}});
+ await open(Buffer.from(JSON.stringify(broken)));
+ await page.waitForFunction(()=>document.querySelector("#errors").textContent.includes("Missing edge reference"));
+ await page.locator("#features button").last().dblclick();
+ await page.locator("#solid-missing-list").waitFor({state:"visible"});
+ assert(await page.locator("#solid-apply").isDisabled());
+ await page.locator("#solid-cancel").click();
+ assert.equal(JSON.parse((await save()).toString()).features.at(-1).params.curves.length,5);
+ await page.locator("#features button").last().dblclick();
+ await page.locator("#solid-replace-missing").check();
+ await page.waitForFunction(()=>Number(document.body.dataset.previewArea)>0);
+ await page.locator("#solid-apply").click();
+ await page.locator("#solid-dialog").waitFor({state:"hidden"});
+ assert.deepEqual(JSON.parse((await save()).toString()).features.at(-1).params.curves,faceCurves);
+ console.log("PASS lost-reference warning, cancel and explicit repair");
+
+ // In an inch document the uncommitted preview and editor use inches; the .fshape stores millimetres.
+ await menuCommand("new");await volume(0);
+ await page.locator("#units").selectOption("in");
+ await page.waitForFunction(()=>document.querySelector("#units").value==="in"&&document.body.dataset.status==="Готово");
+ assert.equal(JSON.parse((await save()).toString()).units,"in");
+ await page.locator("#sketch").click();await page.locator("#sketch-canvas").waitFor({state:"visible"});
+ await page.locator('[data-tool="line"]').click();await conAt(-25,-10,true);await conAt(-5,-10,true);await objects(1);
+ await page.locator(".tool-menu summary").click();await page.locator('[data-tool="dimension"]').click();
+ const beforeDimension=await page.locator("#sk-info").getAttribute("data-revision");
+ await conAt(-15,-10,true);
+ await page.mouse.move(...await screenPoint(-15,-20));
+ const ghost=page.locator("#sk-dimension-preview");
+ await ghost.waitFor({state:"visible"});assert.match(await ghost.textContent(),/ in$/);
+ assert.equal(await page.locator("#sk-info").getAttribute("data-revision"),beforeDimension);
+ assert.equal(await page.locator("#sk-constraints input").count(),0);
+ await conAt(-15,-20,true);
+ const inchDimension=page.locator("#dimension-overlay .dimension-input");
+ await inchDimension.fill("2");await inchDimension.press("Enter");
+ await page.waitForFunction(()=>document.querySelector("#sk-constraints input")?.value==="2"&&document.body.dataset.status==="Готово");
+ await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
+ assert.equal(JSON.parse((await save()).toString()).features[0].params.sketch.constraints.at(-1).value,50.8);
+ console.log("PASS dimension placement preview, native inches and exact millimetres in saved sketch");
+
  // Parity follow-up: native arrows, expression variables and switching profile types.
  await menuCommand("new");await volume(0);
  await page.locator("#sketch").click();await page.locator("#sketch-canvas").waitFor({state:"visible"});

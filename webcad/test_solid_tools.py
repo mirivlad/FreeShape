@@ -152,6 +152,55 @@ class SolidTools(unittest.TestCase):
         r=self.op("extrude",creation="surface",curves=curves,value=15)
         self.assertEqual(r["volume"],0)
 
+    def test_profile_origin_survives_native_file_roundtrip(self):
+        sid,_=self.sketch("rect",[(10,0),(30,10)])
+        self.op("extrude",sketch=sid,regions=[0],value=5)
+        catalog=b.call({"op":"solid_context","kind":"extrude"})["catalog"]
+        part=catalog["parts"][0]
+        z_face=next(i for i,f in enumerate(K.faces(b.doc.state.parts[part["id"]].shape))
+                    if abs(K.face_info(f)["c"][2]-5)<1e-6)
+        face={"part":part["id"],"index":z_face}
+        region={"sketch":sid,"index":0}
+        edges=part["faces"][z_face]["edges"]
+        face_source={"of":"face","ref":face,"n":len(edges)}
+        region_source={"of":"region","ref":region,"n":4}
+        face_edges=[{"kind":"edge","part":face["part"],"index":i,"from":face_source} for i in edges]
+        region_edges=[{"kind":"region_edge",**region,"edge":i,"from":region_source} for i in range(4)]
+        curves=face_edges+region_edges
+        self.op("extrude",creation="surface",curves=curves,value=3)
+        f=b.doc.features[-1]
+        saved=f["params"]["curves"]
+        self.assertEqual(saved[0]["from"]["ref"],b.ref_for_pick(b.doc.state_before(2),face,"face"))
+        self.assertEqual(saved[-1]["from"]["ref"],saved[-1]["region"])
+        b.call({"op":"open","content":b.doc.to_json()})
+        ctx=b.call({"op":"solid_context","kind":"extrude","id":f["id"]})
+        self.assertEqual(ctx["picks"]["curves"],curves)
+        self.assertEqual(ctx["picks"]["missing"],[])
+
+    def test_unresolved_saved_reference_requires_explicit_replacement(self):
+        b.call({"op":"demo"})
+        part=next(iter(b.doc.state.parts.values()))
+        pick={"part":part.id,"index":0}
+        self.op("chamfer",edges=[pick],value=1)
+        f=b.doc.features[-1]
+        f["params"]["edges"].append({**f["params"]["edges"][0],"part":"missing-part","len":1000000})
+        b.doc.rebuild()
+        self.assertIn(f["id"],b.doc.errors)
+        ctx=b.call({"op":"solid_context","kind":"chamfer","id":f["id"]})
+        self.assertEqual(ctx["picks"]["edges"],[pick])
+        self.assertEqual(ctx["picks"]["missing"],["edge"])
+        before=b.doc.to_json()
+        with self.assertRaisesRegex(ValueError,"утраченных ссылок"):
+            self.op("chamfer",id=f["id"],edges=[pick],value=.5)
+        self.assertEqual(b.doc.to_json(),before)
+        with self.assertRaises(ValueError):
+            self.op("chamfer",id=f["id"],edges=[pick],value=100,replace_missing=True)
+        self.assertEqual(b.doc.to_json(),before)
+        self.op("chamfer",id=f["id"],edges=[pick],value=.5,replace_missing=True)
+        self.assertNotIn(f["id"],b.doc.errors)
+        b.call({"op":"undo"})
+        self.assertEqual(b.doc.to_json(),before)
+
     def test_document_length_units(self):
         sid,_=self.sketch("rect",[(10,0),(30,10)])
         b.doc.units="cm"

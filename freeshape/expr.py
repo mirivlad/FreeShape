@@ -56,7 +56,8 @@ def _split_terms(t):
             depth -= 1
         elif ch in "+-" and depth == 0:
             prev = t[:i].rstrip()
-            if prev and prev[-1] not in "*/(+-eE":
+            exponent = re.search(r"(?<![\w.])(?:\d+(?:\.\d*)?|\.\d+)[eE]$", t[:i])
+            if prev and prev[-1] not in "*/(+-" and not exponent:
                 out.append((sign, t[start:i]))
                 sign = 1 if ch == "+" else -1
                 start = i + 1
@@ -215,6 +216,12 @@ def expr_dims(text, kinds=None):
     if isinstance(text, (int, float)) or text is None:
         return (0, 0)
     t = str(text).strip().replace(",", ".").replace("×", "*")
+    terms = _split_terms(t)
+    if len(terms) > 1:
+        dims = (0, 0)
+        for _, term in terms:
+            dims = _add_dims(dims, expr_dims(term, kinds))
+        return dims
     t = VAR_RE.sub(lambda m: f"V_{m.group(1)}", t)
     units_alt = "|".join(re.escape(u) for u in sorted(_UNITS, key=len, reverse=True))
     m = re.match(r"^(.*?)\s*(" + units_alt + r")$", t)
