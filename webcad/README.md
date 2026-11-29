@@ -277,3 +277,13 @@ Click to select the highlighted face, including one behind a nearer face.
 Opening a blend dialog no longer changes the global edge-selection mode.
 Additional checks compare the native volume for end conditions and mirrored
 second ends in extrusion and revolution.
+
+## 0.4.0-r4 — hidden edges and multiple sketches
+
+The viewport highlights eligible model edges. A face blocks a hidden edge
+during ordinary picking. Tab and Shift+Tab can expose and select that edge.
+The picker reuses screen-space edge coordinates while the camera is still.
+
+Solid profiles can be picked across several visible sketches directly in the
+viewport. The native operation retains each source sketch. A hidden sketch
+can still be chosen explicitly from the profile dialog.

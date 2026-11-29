@@ -35,7 +35,7 @@ scene.add(new THREE.HemisphereLight(0xffffff,0x879ab1,2.2));
 const light=new THREE.DirectionalLight(0xffffff,2);light.position.set(80,-100,180);scene.add(light);
 function resize(){if(!renderer)return;const w=Math.max(1,$("view").clientWidth),h=Math.max(1,$("view").clientHeight),a=w/h;camera.left=-span*a/2;camera.right=span*a/2;camera.top=span/2;camera.bottom=-span/2;camera.updateProjectionMatrix();renderer.setSize(w,h);invalidate();}
 new ResizeObserver(resize).observe($("view"));
-function fit(){if(!controls)return;const box=new THREE.Box3().setFromObject(previewGroup.children.length?previewGroup:group);if(!previewGroup.children.length)box.expandByObject(regionGroup);if(box.isEmpty())return;const c=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3()).length(),direction=camera.position.clone().sub(controls.target).normalize();span=Math.max(size*1.45,1);camera.zoom=1;controls.target.copy(c);camera.position.copy(c).addScaledVector(direction,Math.max(size*2,10));resize();controls.update();invalidate();}
+function fit(){if(!controls)return;const box=new THREE.Box3().setFromObject(previewGroup.children.length?previewGroup:group);if(!previewGroup.children.length||profileMode())box.expandByObject(regionGroup);if(box.isEmpty())return;const c=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3()).length(),direction=camera.position.clone().sub(controls.target).normalize();span=Math.max(size*1.45,1);camera.zoom=1;controls.target.copy(c);camera.position.copy(c).addScaledVector(direction,Math.max(size*2,10));resize();controls.update();invalidate();}
 function view(name){if(!controls)return;const d={iso:[1,-1,1],top:[0,0,1],front:[0,-1,0],right:[1,0,0]}[name];camera.up.set(0,name==="top"?1:0,name==="top"?0:1);camera.position.copy(controls.target).addScaledVector(new THREE.Vector3(...d).normalize(),Math.max(camera.position.distanceTo(controls.target),10));controls.update();invalidate();}
 function dispose(g){for(const item of [...g.children]){item.geometry.dispose();item.material.dispose();g.remove(item);}}
 function lineGeometry(v){const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.Float32BufferAttribute(v,3));return g;}
@@ -74,30 +74,31 @@ function profileMode(){return solidKind==="extrude"||solidKind==="revolve";}
 function regionSketch(){return profileMode()?$("solid-sketch").value:selectedFeature()?.type==="sketch"?selected:!current?.meshes.length?current?.features.filter(f=>f.type==="sketch"&&!f.suppressed).at(-1)?.id:null;}
 function drawRegions(){
  dispose(regionGroup);const fid=regionSketch(),regions=current?.sketch_regions?.[fid]||[];
- const checked=new Set([...$("solid-regions").querySelectorAll("input:checked")].map(x=>Number(x.value)));
- for(let i=0;i<regions.length;i++){
-  const r=regions[i],g=lineGeometry(r.vertices.flat());g.setIndex(r.triangles.flat());
-  const active=profileMode()&&checked.has(i);
-  const mesh=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:active?0xe8b34c:0x8dbde8,opacity:active?.38:.22,transparent:true,side:THREE.DoubleSide,depthWrite:false,depthTest:!profileMode(),polygonOffset:true,polygonOffsetFactor:-2}));
-  mesh.userData={region:i,sketch:fid};mesh.renderOrder=4;regionGroup.add(mesh);
+ const visibleSketches=profileMode()?Object.keys(current?.sketch_regions||{}).filter(sketch=>
+  sketch===fid||solidProfiles.get(sketch)?.length||fid&&!current.hidden_sketches?.includes(sketch)):(fid?[fid]:[]);
+ for(const sketch of visibleSketches)for(const [i,r] of (current.sketch_regions[sketch]||[]).entries()){
+  const g=lineGeometry(r.vertices.flat());g.setIndex(r.triangles.flat());
+  const active=profileMode()&&(solidProfiles.get(sketch)||[]).includes(i);
+  const mesh=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:active?0xe8b34c:0x8dbde8,opacity:active?.38:.22,transparent:true,side:THREE.DoubleSide,depthWrite:false,depthTest:!active,polygonOffset:true,polygonOffsetFactor:-2}));
+  mesh.userData={region:i,sketch};mesh.renderOrder=4;regionGroup.add(mesh);
   const lines=[];for(const v of r.edges)segments(v,lines);
-  if(lines.length){const edge=new THREE.LineSegments(lineGeometry(lines),new THREE.LineBasicMaterial({color:active?0xf8cf80:0x9fcfff,depthTest:!profileMode()}));edge.renderOrder=5;regionGroup.add(edge);}
+  if(lines.length){const edge=new THREE.LineSegments(lineGeometry(lines),new THREE.LineBasicMaterial({color:active?0xf8cf80:0x9fcfff,depthTest:!active}));edge.renderOrder=5;regionGroup.add(edge);}
  }
- if(profileMode()&&solidContext){for(const [sketch,s] of Object.entries(solidContext.catalog.sketches)){if(sketch!==fid&&$("solid-pick").value!=="axis"&&!vals("solid-curves").some(r=>r.sketch===sketch)&&val("solid-axis")?.sketch!==sketch)continue;for(const c of s.curves){const lines=[];for(const path of c.paths)segments(path.flat(),lines);if(!lines.length)continue;const selectedCurve=vals("solid-curves").some(r=>r.sketch===sketch&&(r.only?r.only.includes(c.id):r.entity===c.id||s.curves.find(x=>x.id===r.entity)?.chain?.includes(c.id))),axis=val("solid-axis"),active=selectedCurve||(axis?.sketch===sketch&&axis.line===c.id);const l=new THREE.LineSegments(lineGeometry(lines),new THREE.LineBasicMaterial({color:active?0xf8cf80:c.construction?0xa4a9b1:0x9fcfff,depthTest:false}));l.renderOrder=6;regionGroup.add(l);}}}
+ if(profileMode()&&solidContext){for(const [sketch,s] of Object.entries(solidContext.catalog.sketches)){if(!visibleSketches.includes(sketch)&&$("solid-pick").value!=="axis"&&!vals("solid-curves").some(r=>r.sketch===sketch)&&val("solid-axis")?.sketch!==sketch)continue;for(const c of s.curves){const lines=[];for(const path of c.paths)segments(path.flat(),lines);if(!lines.length)continue;const selectedCurve=vals("solid-curves").some(r=>r.sketch===sketch&&(r.only?r.only.includes(c.id):r.entity===c.id||s.curves.find(x=>x.id===r.entity)?.chain?.includes(c.id))),axis=val("solid-axis"),active=selectedCurve||(axis?.sketch===sketch&&axis.line===c.id);const l=new THREE.LineSegments(lineGeometry(lines),new THREE.LineBasicMaterial({color:active?0xf8cf80:c.construction?0xa4a9b1:0x9fcfff,depthTest:false}));l.renderOrder=6;regionGroup.add(l);}}}
  if(!profileMode()&&fid){for(const c of current?.sketch_curves?.[fid]||[]){const lines=[];for(const path of c.paths)segments(path.flat(),lines);if(!lines.length)continue;const active=sketchCurvePicks.some(r=>r.sketch===fid&&r.entity===c.id);const l=new THREE.LineSegments(lineGeometry(lines),new THREE.LineBasicMaterial({color:active?0xf8cf80:c.construction?0xa4a9b1:0x9fcfff,depthTest:false}));l.renderOrder=6;regionGroup.add(l);}}
  document.body.dataset.regions=String(regions.length);invalidate();
 }
-function pickRegion(e){
+function pickRegion(){
  if(!profileMode()||$("solid-pick").value!=="profile")return false;
  const hit=raycaster.intersectObjects(regionGroup.children.filter(x=>x.isMesh),false)[0];if(!hit)return false;
  const face=raycaster.intersectObjects(pickables,false)[0];
  if(face&&face.distance<hit.distance-1e-6)return false;
- const index=hit.object.userData.region;
- const boxes=[...$("solid-regions").querySelectorAll("input")],box=boxes.find(x=>Number(x.value)===index);
- if(!box)return false;
- if(e.shiftKey)box.checked=!box.checked;
- else box.checked=!box.checked;
- saveRegionChecks();drawRegions();schedulePreview();return true;
+ const {region:index,sketch}=hit.object.userData;
+ saveRegionChecks();
+ const chosen=new Set(solidProfiles.get(sketch)||[]);
+ if(chosen.has(index))chosen.delete(index);else chosen.add(index);
+ solidProfiles.set(sketch,[...chosen]);
+ $("solid-sketch").value=sketch;fillRegions();schedulePreview();return true;
 }
 function modelRay(x,y){
  const r=renderer.domElement.getBoundingClientRect();
@@ -105,15 +106,56 @@ function modelRay(x,y){
  camera.updateMatrixWorld();raycaster.setFromCamera(mouse,camera);return r;
 }
 function modelFace(hit){return {part:hit.object.userData.part,index:hit.object.userData.tri_face[hit.faceIndex]};}
+let edgeProjection=null;
+function screenEdges(r){
+ const matrix=new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+ if(edgeProjection&&edgeProjection.matrix.equals(matrix)&&edgeProjection.width===r.width&&edgeProjection.height===r.height)return edgeProjection.edges;
+ const vector=new THREE.Vector3();
+ const edges=edgeData.map(edge=>{
+  const points=[],bounds=[Infinity,Infinity,-Infinity,-Infinity];
+  for(let i=0;i<edge.v.length;i+=3){
+   vector.fromArray(edge.v,i).applyMatrix4(matrix);
+   const x=(vector.x+1)*r.width/2,y=(1-vector.y)*r.height/2;
+   points.push([x,y,vector.z]);
+   bounds[0]=Math.min(bounds[0],x);bounds[1]=Math.min(bounds[1],y);
+   bounds[2]=Math.max(bounds[2],x);bounds[3]=Math.max(bounds[3],y);
+  }
+  return {edge,points,bounds};
+ });
+ edgeProjection={matrix,width:r.width,height:r.height,edges};
+ return edges;
+}
+function modelEdgeHits(x,y,r,{includeHidden=false}={}){
+ const qx=x-r.left,qy=y-r.top,limit=8,mode=solidKind?$("solid-pick").value:"edge";
+ const closest=raycaster.intersectObjects(pickables,false)[0];
+ const faceDepth=closest?closest.point.clone().project(camera).z:Infinity;
+ const allowance=2*span*12/(camera.zoom*r.height*(camera.far-camera.near));
+ const axes=mode==="axis"?new Set(solidContext.catalog.parts.flatMap(p=>p.edges.filter(e=>e.axis).map(e=>p.id+":"+e.index))):null;
+ const hits=[];
+ for(const {edge,points,bounds} of screenEdges(r)){
+  if(qx<bounds[0]-limit||qx>bounds[2]+limit||qy<bounds[1]-limit||qy>bounds[3]+limit)continue;
+  if(axes&&!axes.has(edge.part+":"+edge.index))continue;
+  let closestSegment=null;
+  for(let i=1;i<points.length;i++){
+   const a=points[i-1],b=points[i],dx=b[0]-a[0],dy=b[1]-a[1];
+   const t=Math.max(0,Math.min(1,((qx-a[0])*dx+(qy-a[1])*dy)/Math.max(dx*dx+dy*dy,1e-9)));
+   const d=Math.hypot(qx-a[0]-t*dx,qy-a[1]-t*dy),z=a[2]+t*(b[2]-a[2]);
+   const visible=z<=faceDepth+allowance;
+   if(d<limit&&(visible||includeHidden)&&(!closestSegment||d<closestSegment.d))closestSegment={edge,d,z,visible};
+  }
+  if(closestSegment)hits.push(closestSegment);
+ }
+ return hits.sort((a,b)=>Number(b.visible)-Number(a.visible)||Math.round(a.d)-Math.round(b.d)||a.z-b.z||a.d-b.d);
+}
 function pick(e){
  if(!current||sketchEditor.active||busy||!renderer)return;
  const r=modelRay(e.clientX,e.clientY);
- const override=faceCycle?.items[faceCycle.index],nearCycle=override&&Math.hypot(e.clientX-faceCycle.x,e.clientY-faceCycle.y)<4;
+ const cycle=viewCycle,override=cycle?.items[cycle.index],nearCycle=override&&Math.hypot(e.clientX-cycle.x,e.clientY-cycle.y)<4;
  clearModelHover();
- const firstFace=()=>nearCycle?override:raycaster.intersectObjects(pickables,false)[0];
- partPick=null;if(!nearCycle&&pickRegion(e))return;
+ const firstFace=()=>nearCycle&&cycle.kind==="face"?override:raycaster.intersectObjects(pickables,false)[0];
+ partPick=null;if(!nearCycle&&pickRegion())return;
  const mode=solidKind?$("solid-pick").value:"";
- if(!solidKind&&$("edge-mode").checked){
+ if(!nearCycle&&!solidKind&&$("edge-mode").checked){
   const fid=regionSketch(),q=[e.clientX-r.left,e.clientY-r.top];let best=null;
   for(const c of current?.sketch_curves?.[fid]||[])if(!c.construction)for(const path of c.paths)for(let i=1;i<path.length;i++){
    const a=arrowProject(path[i-1]),b=arrowProject(path[i]),dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((q[0]-a[0])*dx+(q[1]-a[1])*dy)/Math.max(dx*dx+dy*dy,1e-9))),d=Math.hypot(q[0]-a[0]-t*dx,q[1]-a[1]-t*dy);
@@ -123,7 +165,7 @@ function pick(e){
  }
  if(mode==="scope"){const hit=firstFace();if(hit){setPicked("solid-scope",hit.object.userData.part,true);solidAutoOp=false;syncSolidHighlights();schedulePreview();}return;}
  if(solidKind&&["target","target2"].includes(mode)){const suffix=mode==="target2"?"2":"",end=$("solid-end"+suffix).value;if(end==="up_to_vertex"){const q=[e.clientX-r.left,e.clientY-r.top];let best=null;const offer=(p,pick)=>{const v=new THREE.Vector3(...p).project(camera),d=Math.hypot(q[0]-(v.x+1)*r.width/2,q[1]-(1-v.y)*r.height/2);if(d<10&&(!best||d<best.d))best={d,pick};};for(const m of current.meshes)for(const [index,p] of (m.points||[]).entries())offer(p,{kind:"vertex",part:m.id,index});for(const [sketch,s] of Object.entries(solidContext.catalog.sketches))for(const [point,p] of Object.entries(s.points))offer(p,{kind:"sketch_point",sketch,point});if(best){setPicked("solid-target"+suffix,best.pick);solidAutoDirection=true;syncSolidHighlights();}schedulePreview();return;}const hit=firstFace();if(hit){const part=hit.object.userData.part;setPicked("solid-target"+suffix,end==="up_to_part"?{kind:"part",id:part}:{kind:"face",part,index:hit.object.userData.tri_face[hit.faceIndex]});solidAutoDirection=true;syncSolidHighlights();schedulePreview();}return;}
- if(mode==="curve"){
+ if(!nearCycle&&mode==="curve"){
   const q=[e.clientX-r.left,e.clientY-r.top];
   for(const ref of vals("solid-curves")){
    const raw=ref.kind==="region_edge"?current.sketch_regions[ref.sketch]?.[ref.index]?.edges[ref.edge]:
@@ -139,11 +181,9 @@ function pick(e){
    }
   }
  }
- if(solidKind&&["axis","curve"].includes(mode)){const q=[e.clientX-r.left,e.clientY-r.top];let best=null;for(const [sketch,s] of Object.entries(solidContext.catalog.sketches))for(const c of s.curves){if(mode==="axis"?c.type!=="line":c.construction)continue;for(const path of c.paths)for(let i=1;i<path.length;i++){const project=p=>{const v=new THREE.Vector3(...p).project(camera);return [(v.x+1)*r.width/2,(1-v.y)*r.height/2];},a=project(path[i-1]),b=project(path[i]),dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((q[0]-a[0])*dx+(q[1]-a[1])*dy)/Math.max(dx*dx+dy*dy,1e-9))),d=Math.hypot(q[0]-a[0]-t*dx,q[1]-a[1]-t*dy);if(d<8&&(!best||d<best.d))best={d,pick:mode==="axis"?{kind:"sketch_line",sketch,line:c.id}:{kind:"sketch_chain",sketch,entity:e.shiftKey||c.chain?.length<=1?c.id:[...c.chain].sort()[0],...(e.shiftKey||c.chain?.length<=1?{only:[c.id]}:{})}};}}if(best){setPicked(mode==="axis"?"solid-axis":"solid-curves",best.pick,e.shiftKey);syncSolidHighlights();schedulePreview();return;}}
+ if(!nearCycle&&solidKind&&["axis","curve"].includes(mode)){const q=[e.clientX-r.left,e.clientY-r.top];let best=null;for(const [sketch,s] of Object.entries(solidContext.catalog.sketches))for(const c of s.curves){if(mode==="axis"?c.type!=="line":c.construction)continue;for(const path of c.paths)for(let i=1;i<path.length;i++){const project=p=>{const v=new THREE.Vector3(...p).project(camera);return [(v.x+1)*r.width/2,(1-v.y)*r.height/2];},a=project(path[i-1]),b=project(path[i]),dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((q[0]-a[0])*dx+(q[1]-a[1])*dy)/Math.max(dx*dx+dy*dy,1e-9))),d=Math.hypot(q[0]-a[0]-t*dx,q[1]-a[1]-t*dy);if(d<8&&(!best||d<best.d))best={d,pick:mode==="axis"?{kind:"sketch_line",sketch,line:c.id}:{kind:"sketch_chain",sketch,entity:e.shiftKey||c.chain?.length<=1?c.id:[...c.chain].sort()[0],...(e.shiftKey||c.chain?.length<=1?{only:[c.id]}:{})}};}}if(best){setPicked(mode==="axis"?"solid-axis":"solid-curves",best.pick,e.shiftKey);syncSolidHighlights();schedulePreview();return;}}
  if(solidKind?["edge","axis","curve"].includes(mode):$("edge-mode").checked){
-  const q=[e.clientX-r.left,e.clientY-r.top];let best=null;
-  const screen=(x,y,z)=>{const p=new THREE.Vector3(x,y,z).project(camera);return [(p.x+1)*r.width/2,(1-p.y)*r.height/2,p.z];};
-  for(const edge of edgeData)for(let i=3;i<edge.v.length;i+=3){const a=screen(...edge.v.slice(i-3,i)),b=screen(...edge.v.slice(i,i+3)),dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((q[0]-a[0])*dx+(q[1]-a[1])*dy)/Math.max(dx*dx+dy*dy,1e-9))),d=Math.hypot(q[0]-a[0]-t*dx,q[1]-a[1]-t*dy),z=a[2]+t*(b[2]-a[2]);if(d<8&&(!best||d<best.d-1||(Math.abs(d-best.d)<=1&&z<best.z)))best={part:edge.part,index:edge.index,d,z};}
+  const best=(nearCycle&&cycle.kind==="edge"?override:modelEdgeHits(e.clientX,e.clientY,r)[0])?.edge;
   if(solidKind&&best){const p={part:best.part,index:best.index};setPicked(mode==="axis"?"solid-axis":mode==="curve"?"solid-curves":"solid-edges",mode==="edge"?p:{kind:"edge",...p},e.shiftKey);syncSolidHighlights();schedulePreview();return;}
   if(solidKind&&mode==="curve"&&!best){
    const region=raycaster.intersectObjects(regionGroup.children.filter(x=>x.isMesh),false)[0];
@@ -154,9 +194,9 @@ function pick(e){
  }else{edgePicks=[];const hit=firstFace();facePick=hit?{part:hit.object.userData.part,index:hit.object.userData.tri_face[hit.faceIndex]}:null;if(facePick?.index===undefined)facePick=null;if(solidKind&&facePick){setPicked(mode==="edge_face"?"solid-edge-faces":"solid-faces",facePick,e.shiftKey);syncSolidHighlights();schedulePreview();return;}}
  updateSelection();schedulePreview();
 }
-let down=null,hoverPoint=null,hoverFrame=0,hoverKey="",faceCycle=null;
+let down=null,hoverPoint=null,hoverFrame=0,hoverKey="",viewCycle=null;
 function clearModelHover(){
- faceCycle=null;
+ viewCycle=null;
  if(!hoverKey)return;
  hoverKey="";dispose(hoverGroup);invalidate();
 }
@@ -167,6 +207,16 @@ function showHoverFace(hit,xray){
  if(face)highlightFace(face,hoverGroup,0xffe2a5,xray);
  invalidate();
 }
+function showHoverEdge(item){
+ const edge=item?.edge,key=edge?"e"+edge.part+":"+edge.index:"";
+ if(key===hoverKey)return;
+ hoverKey=key;dispose(hoverGroup);
+ if(edge)outline(edge.v,hoverGroup,0xffe2a5);
+ invalidate();
+}
+function modelEdgePicking(){
+ return solidKind?["edge","axis","curve"].includes($("solid-pick").value):$("edge-mode").checked;
+}
 function modelFacePicking(){
  if(!solidKind)return !$("edge-mode").checked;
  const mode=$("solid-pick").value;
@@ -175,10 +225,11 @@ function modelFacePicking(){
 }
 function updateModelHover(){
  hoverFrame=0;
- if(!hoverPoint||down||busy||sketchEditor.active||!modelFacePicking()){clearModelHover();return;}
- if(faceCycle&&Math.hypot(hoverPoint[0]-faceCycle.x,hoverPoint[1]-faceCycle.y)<4)return;
- faceCycle=null;
- modelRay(...hoverPoint);
+ if(!hoverPoint||down||busy||sketchEditor.active||!modelFacePicking()&&!modelEdgePicking()){clearModelHover();return;}
+ if(viewCycle&&Math.hypot(hoverPoint[0]-viewCycle.x,hoverPoint[1]-viewCycle.y)<4)return;
+ viewCycle=null;
+ const r=modelRay(...hoverPoint);
+ if(modelEdgePicking()){showHoverEdge(modelEdgeHits(...hoverPoint,r)[0]);return;}
  const hit=raycaster.intersectObjects(pickables,false)[0];
  const region=profileMode()&&$("solid-pick").value==="profile"?raycaster.intersectObjects(regionGroup.children.filter(o=>o.isMesh),false)[0]:null;
  if(!region||hit?.distance<region.distance-1e-6){showHoverFace(hit,false);return;}
@@ -189,30 +240,34 @@ function updateModelHover(){
  invalidate();
 }
 if(renderer){
- const canvas=renderer.domElement;canvas.tabIndex=0;canvas.setAttribute("aria-label","Трёхмерная сцена. Tab — переключить грань под курсором");
+ const canvas=renderer.domElement;canvas.tabIndex=0;canvas.setAttribute("aria-label","Трёхмерная сцена. Tab — переключить геометрию под курсором");
  canvas.addEventListener("pointermove",e=>{hoverPoint=[e.clientX,e.clientY];if(!hoverFrame&&!down)hoverFrame=requestAnimationFrame(updateModelHover);});
  canvas.addEventListener("pointerleave",()=>{hoverPoint=null;clearModelHover();});
  canvas.addEventListener("pointerdown",e=>{down=[e.clientX,e.clientY,e.button];canvas.focus({preventScroll:true});});
  canvas.addEventListener("pointerup",e=>{if(down&&down[2]===0&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<4)pick(e);down=null;});
  canvas.addEventListener("pointercancel",()=>{down=null;clearModelHover();});
  canvas.addEventListener("keydown",e=>{
-  if(e.key!=="Tab"||e.ctrlKey||e.altKey||e.metaKey||!hoverPoint||busy||!modelFacePicking())return;
-  if(!faceCycle){
-   const [x,y]=hoverPoint,seen=new Set();modelRay(x,y);
-   const items=raycaster.intersectObjects(pickables,false).filter(hit=>{
+  if(e.key!=="Tab"||e.ctrlKey||e.altKey||e.metaKey||!hoverPoint||busy||!modelFacePicking()&&!modelEdgePicking())return;
+  const kind=modelEdgePicking()?"edge":"face";
+  if(viewCycle?.kind!==kind){
+   const [x,y]=hoverPoint,seen=new Set(),r=modelRay(x,y);
+   let items;
+   if(kind==="edge")items=modelEdgeHits(x,y,r,{includeHidden:true});
+   else items=raycaster.intersectObjects(pickables,false).filter(hit=>{
     const {part,index}=modelFace(hit),key=part+":"+index;
     if(seen.has(key))return false;seen.add(key);return true;
    });
-   if(items.length<2)return;
-   faceCycle={x,y,items,index:0};
+   if(!items.length||items.length===1&&(kind==="face"||items[0].visible))return;
+   viewCycle={x,y,kind,items,index:items[0].visible===false?-1:0};
   }
   e.preventDefault();
-  faceCycle.index=(faceCycle.index+(e.shiftKey?-1:1)+faceCycle.items.length)%faceCycle.items.length;
-  showHoverFace(faceCycle.items[faceCycle.index],true);
+  const cycle=viewCycle,step=e.shiftKey?-1:1;
+  cycle.index=(cycle.index<0?(step<0?cycle.items.length-1:0):(cycle.index+step+cycle.items.length)%cycle.items.length);
+  if(kind==="edge")showHoverEdge(cycle.items[cycle.index]);else showHoverFace(cycle.items[cycle.index],true);
  });
 }
 function renderModel(result,refit=false){
- clearPreview();clearModelHover();current=result;dispose(group);dispose(highlight);pickables=[];edgeData=[];facePick=null;edgePicks=[];partPick=null;sketchCurvePicks=[];
+ clearPreview();clearModelHover();current=result;dispose(group);dispose(highlight);pickables=[];edgeData=[];edgeProjection=null;facePick=null;edgePicks=[];partPick=null;sketchCurvePicks=[];
  for(const m of result.meshes){
   const g=lineGeometry(m.vertices);g.setIndex(m.triangles);
   if(m.normals.length===m.vertices.length)g.setAttribute("normal",new THREE.Float32BufferAttribute(m.normals,3));else g.computeVertexNormals();
@@ -223,7 +278,7 @@ function renderModel(result,refit=false){
  $("name").textContent=result.name;$("tab-name").textContent=result.name;$("units").value=result.units;$("feature-count").textContent="("+result.features.length+")";$("part-count").textContent="("+result.parts.length+")";$("parts").replaceChildren(...result.parts.map(p=>{const b=treeButton("part",p.name);b.dataset.part=p.id;b.onclick=()=>{if(solidKind){const mode=$("solid-pick").value;if(mode==="scope"){setPicked("solid-scope",p.id,true);solidAutoOp=false;syncSolidHighlights();schedulePreview();return;}if(["target","target2"].includes(mode)){const suffix=mode==="target2"?"2":"";if($("solid-end"+suffix).value==="up_to_part"){setPicked("solid-target"+suffix,{kind:"part",id:p.id});solidAutoDirection=true;syncSolidHighlights();schedulePreview();return;}}}facePick=null;edgePicks=[];partPick=partPick===p.id?null:p.id;updateSelection();};return b;}));$("features").replaceChildren();
  if(!result.features.some(x=>x.id===selected))selected=null;
  for(const f of result.features){const b=treeButton(f.type,f.name+(f.suppressed?" (подавлено)":""));b.dataset.feature=f.id;b.className=f.id===selected?"selected":"";b.onclick=()=>{if(solidKind&&f.type==="plane"&&["target","target2"].includes($("solid-pick").value)){const suffix=$("solid-pick").value==="target2"?"2":"";if($("solid-end"+suffix).value==="up_to_face"){setPicked("solid-target"+suffix,{kind:"plane",id:f.id});solidAutoDirection=true;syncSolidHighlights();schedulePreview();return;}}selected=f.id;selectFeature();for(const n of $("features").children)n.classList.toggle("selected",n===b);};b.ondblclick=()=>{if(f.type==="sketch")startSketch(f.id);else if(["extrude","revolve","fillet","chamfer"].includes(f.type))openSolid(f.type,f.id);};$("features").append(b);}
- $("metrics").textContent="Объём: "+result.volume.toFixed(3)+" мм³ · деталей: "+result.meshes.length+" · "+result.ms+" мс";
+ $("metrics").textContent="Объём: "+(result.volume/unitFactor(result.units)**3).toFixed(3)+" "+displayUnit(result.units)+"³ · деталей: "+result.meshes.length+" · "+result.ms+" мс";
  $("errors").textContent=Object.entries(result.errors||{}).map(([id,msg])=>id+": "+msg).join("\n");
  $("hint").textContent="";$("errors").hidden=!$("errors").textContent;filterTree();
  selectFeature();updateSelection();if(refit)fit();invalidate();
@@ -233,7 +288,7 @@ function treeButton(kind,label){const b=document.createElement("button"),img=doc
 const ICON_NAMES=new Set(["part","origin","plane","sketch","extrude","revolve","fillet","chamfer","undo","redo","line","rect","circle","arc3","point","construction","dimension","horizontal","vertical","parallel","perpendicular","equal","fix","coincident","midpoint","concentric","delete","fit","iso","finish_sketch","error","select","history","folder","variable","hole","thread","shell","sweep","loft","mirror","boolean","split","move","linear_pattern","circular_pattern","derived","configs","offset_surface","thicken","rib","draft","delete_face","move_face","bounding_box","compound","explode_part","helix","measure_value","mate_connector","sm_base","sm_flange","ellipse","spline","polygon","polygon_out","center_rect","arc_center","sk_fillet","sk_chamfer","trim","use","offset","slot","sk_mirror","sk_lpattern","sk_cpattern"]);
 function filterTree(){const q=$("feature-filter").value.toLowerCase();for(const b of $("features").children)b.hidden=!b.textContent.toLowerCase().includes(q);}
 function selectedFeature(){return current?.features.find(x=>x.id===selected);}
-function selectFeature(){const f=selectedFeature();$("feature-actions").hidden=!f;$("edit-sketch").hidden=f?.type!=="sketch";$("edit-solid").hidden=!["extrude","revolve","fillet","chamfer"].includes(f?.type);$("suppress").textContent=f?.suppressed?"Восстановить":"Подавить";$("edit").hidden=sketchEditor.active||!(f?.type==="extrude"&&typeof f.depth==="number"&&(f.params?.end||"blind")==="blind")||!!solidKind;if(!$("edit").hidden)$("depth").value=f.depth;drawRegions();buttons();}
+function selectFeature(){const f=selectedFeature();$("feature-actions").hidden=!f;$("edit-sketch").hidden=f?.type!=="sketch";$("edit-solid").hidden=!["extrude","revolve","fillet","chamfer"].includes(f?.type);$("suppress").textContent=f?.suppressed?"Восстановить":"Подавить";$("edit").hidden=sketchEditor.active||!(f?.type==="extrude"&&typeof f.depth==="number"&&(f.params?.end||"blind")==="blind")||!!solidKind;if(!$("edit").hidden){const factor=unitFactor(current.units);$("depth").value=Number((f.depth/factor).toFixed(8));$("depth").min=.001/factor;$("quick-depth-label").textContent="Глубина, "+displayUnit(current.units);}drawRegions();buttons();}
 function buttons(){const active=sketchEditor?.active;
  for(const id of ["new","demo","open","save","step","stl","rebuild","variable","fit","apply","sketch","extrude","revolve","fillet","chamfer","undo","redo"]){
   const needsDoc=!["new","demo","open"].includes(id);
@@ -623,7 +678,7 @@ $("units").onchange=()=>run("units",{unit:$("units").value});
 $("new").onclick=()=>run("new",{},true);$("demo").onclick=()=>run("demo",{},true);$("open").onclick=()=>$("file").click();
 $("file").onchange=async()=>{const f=$("file").files[0];if(f){if(f.size>100*1024*1024)error("Файл больше 100 МиБ");else await run("open",{content:await f.text()},true);}$("file").value="";};
 $("save").onclick=()=>run("save");$("step").onclick=()=>run("export",{format:"step"});$("stl").onclick=()=>run("export",{format:"stl"});$("rebuild").onclick=()=>run("rebuild");$("fit").onclick=fit;
-$("edit").onsubmit=e=>{e.preventDefault();run("depth",{id:selected,value:Number($("depth").value)});};
+$("edit").onsubmit=e=>{e.preventDefault();run("depth",{id:selected,value:Number($("depth").value)*unitFactor(current.units)});};
 $("sketch").onclick=()=>startSketch();$("edit-sketch").onclick=()=>startSketch(selected);$("edit-solid").onclick=()=>{const f=selectedFeature();if(f)openSolid(f.type,f.id);};
 for(const kind of ["extrude","revolve","fillet","chamfer"])$(kind).onclick=()=>openSolid(kind);
 $("close-edit").onclick=()=>{$("edit").hidden=true;};$("feature-filter").oninput=filterTree;for(const b of document.querySelectorAll("[data-plane]"))b.onclick=()=>{if(sketchEditor.active)return;if(solidKind&&["target","target2"].includes($("solid-pick").value)){const suffix=$("solid-pick").value==="target2"?"2":"";if($("solid-end"+suffix).value==="up_to_face"){setPicked("solid-target"+suffix,{kind:"plane",name:b.dataset.plane});solidAutoDirection=true;syncSolidHighlights();schedulePreview();return;}}clearSelection();selected=null;$("plane").value=b.dataset.plane;for(const n of document.querySelectorAll("[data-plane]"))n.classList.toggle("selected",n===b);for(const n of $("features").children)n.classList.remove("selected");selectFeature();};$("fit-menu").onclick=fit;for(const n of ["iso","top","front","right"])$("view-"+n).onclick=()=>view(n);document.addEventListener("click",e=>{for(const d of document.querySelectorAll(".menu[open],.tool-menu[open]"))if(!d.contains(e.target)||e.target.closest("button"))d.open=false;});$("clear-selection").onclick=clearSelection;$("edge-mode").onchange=clearSelection;for(const b of document.querySelectorAll("[data-view]"))b.onclick=()=>view(b.dataset.view);

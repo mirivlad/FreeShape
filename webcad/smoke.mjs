@@ -572,6 +572,44 @@ try {
  await page.locator("#solid-cancel").click();await volume(12000);
  console.log("PASS viewport face profile, offset to a plane and mirrored second end");
 
+ // The back vertical edge lies behind the top face in this isometric view.
+ await page.locator('[data-view="iso"]').click();
+ const mode=page.locator("#edge-mode");
+ const viewMenu=mode.locator("xpath=ancestor::details[1]/summary");
+ await viewMenu.click();await mode.check();
+ const isoView=await page.locator("#view").boundingBox(),ppu=isoView.height/(1.45*Math.hypot(40,30,10));
+ const hiddenEdge=[
+  isoView.x+isoView.width/2+(-20+15)/Math.sqrt(2)*ppu,
+  isoView.y+isoView.height/2-(20+15-2)/Math.sqrt(6)*ppu
+ ];
+ await page.mouse.click(...hiddenEdge);
+ assert.equal(await page.locator("#selection-info").textContent(),"");
+ await page.keyboard.press("Tab");
+ await page.screenshot({path:"webcad-hidden-edge.png"});
+ await page.mouse.click(...hiddenEdge);
+ assert.equal(await page.locator("#selection-info").textContent(),"Рёбра: 1");
+ await viewMenu.click();await mode.uncheck();
+ console.log("PASS ordinary edge picking respects occlusion and Tab can choose the hidden edge");
+
+ await menuCommand("new");await volume(0);
+ for(const [x1,x2] of [[-26,-12],[12,26]]){
+  await page.locator("#sketch").click();await page.locator("#sketch-canvas").waitFor({state:"visible"});
+  await page.locator('[data-tool="rect"]').click();await conAt(x1,-6,true);await conAt(x2,6,true);await objects(4);
+  await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
+ }
+ await page.locator("#extrude").click();
+ const rightArea=Number(await page.locator("#solid-regions input:checked").getAttribute("data-area"));
+ await page.waitForFunction(a=>Math.abs(Number(document.body.dataset.previewVolume)-10*a)<.1,rightArea);
+ await page.locator('[data-view="top"]').click();
+ const multiView=await page.locator("#view").boundingBox(),multiScale=multiView.height/(1.45*Math.hypot(52,12,10));
+ await page.mouse.click(multiView.x+multiView.width/2-19*multiScale,multiView.y+multiView.height/2);
+ const leftArea=Number(await page.locator("#solid-regions input:checked").getAttribute("data-area"));
+ await page.waitForFunction(a=>Math.abs(Number(document.body.dataset.previewVolume)-10*a)<.1,rightArea+leftArea);
+ await page.locator("#solid-apply").click();await volume(10*(rightArea+leftArea),.1);
+ const selectedRegions=JSON.parse((await save()).toString()).features.at(-1).params.regions;
+ assert.equal(new Set(selectedRegions.map(r=>r.sketch)).size,2);
+ console.log("PASS extrude regions from two sketches using the viewport");
+
  // Convert a picked face to individual boundary edges and persist the original face.
  await menuCommand("demo");await volume(12000);
  await page.locator('[data-view="top"]').click();
@@ -649,6 +687,14 @@ try {
  await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
  assert.equal(JSON.parse((await save()).toString()).features[0].params.sketch.constraints.at(-1).value,50.8);
  console.log("PASS dimension placement preview, native inches and exact millimetres in saved sketch");
+ await menuCommand("demo");await volume(12000);
+ await page.locator("#units").selectOption("in");
+ await page.waitForFunction(()=>document.body.dataset.status==="Готово");
+ await page.locator("#features button").last().click();
+ assert.match(await page.locator("#quick-depth-label").textContent(),/ in$/);
+ assert(Math.abs(Number(await page.locator("#depth").inputValue())-10/25.4)<1e-7);
+ await page.locator("#depth").fill("2");await page.locator("#apply").click();await volume(60960,.1);
+ console.log("PASS quick depth preserves inch input and native extrusion volume");
 
  // Parity follow-up: native arrows, expression variables and switching profile types.
  await menuCommand("new");await volume(0);

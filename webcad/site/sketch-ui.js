@@ -479,7 +479,8 @@ export class SketchEditor {
   const pop=document.createElement("div");pop.className="variable-completion";pop.setAttribute("role","listbox");pop.id="variable-completion";
   for(const name of names){
    const b=document.createElement("button");b.type="button";b.setAttribute("role","option");b.dataset.variableName=name;
-   const val=typeof vars[name]==="number"?Number(vars[name].toFixed(6)):JSON.stringify(vars[name]),unit=kinds[name]==="length"?" мм":kinds[name]==="angle"?"°":"";
+   const kind=kinds[name],unit=kind==="length"?" "+this.state.units:kind==="angle"?"°":"";
+   const val=kind==="length"?this.dimensionNumber(vars[name]):typeof vars[name]==="number"?Number(vars[name].toFixed(6)):JSON.stringify(vars[name]);
    b.textContent="#"+name+" = "+val+unit;b.addEventListener("pointerdown",e=>e.preventDefault());b.onclick=()=>this.insertVariable(input,name);pop.append(b);
   }
   document.body.append(pop);const r=input.getBoundingClientRect(),w=Math.max(220,r.width);
