@@ -1,0 +1,215 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import path from "node:path";
+import {chromium} from "playwright";
+
+const output=process.argv[2];
+assert(output,"Usage: node browser.mjs OUTPUT_DIRECTORY");
+await fs.mkdir(output,{recursive:true});
+const browser=await chromium.launch({args:["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
+try{
+ const page=await browser.newPage({viewport:{width:1400,height:900}});
+ page.setDefaultTimeout(20000);
+ const actions=[];
+ async function capture(stage){
+  await page.screenshot({path:path.join(output,stage+"-web.png")});
+  actions.push(stage);
+ }
+ const cv=page.locator("#sketch-canvas");
+ async function pixel(x,y){
+  const b=await cv.boundingBox(),t=JSON.parse(await cv.getAttribute("data-transform"));
+  return [b.x+t.width/2+(x-t.center[0])*t.scale,b.y+t.height/2-(y-t.center[1])*t.scale];
+ }
+ async function startSketch(){
+  await page.locator('[data-plane="Top"]').click();
+  await page.locator("#sketch").click();
+  await cv.waitFor({state:"visible"});
+ }
+ async function documentMenu(id){
+  const control=page.locator("#"+id);
+  if(!(await control.isVisible()))await control.locator("xpath=ancestor::details[1]/summary").click();
+  await control.click();
+ }
+ async function saveDocument(){
+  const download=page.waitForEvent("download");await documentMenu("save");
+  return fs.readFile(await (await download).path());
+ }
+ async function openDocument(filename){
+  await page.locator("#file").setInputFiles(filename);
+  await page.waitForFunction(()=>document.querySelector("#file").files.length===0);
+  assert.equal((await page.locator("#errors").textContent()).trim(),"");
+ }
+ async function activateTool(name){
+  const control=page.locator(`[data-tool="${name}"]`);
+  if(!(await control.isVisible()))await control.locator("xpath=ancestor::details[1]/summary").click();
+  await control.click();
+ }
+ async function volume(expected){
+  await page.waitForFunction(value=>Math.abs(Number(document.body.dataset.volume)-value)<.01
+   && document.body.dataset.status==="Готово",expected);
+ }
+ async function viewportPixel(x,y){
+  return cv.evaluate((canvas,[x,y])=>{
+   const rect=canvas.getBoundingClientRect();
+   return [...canvas.getContext("2d").getImageData(Math.floor((x-rect.left)*canvas.width/rect.width),
+    Math.floor((y-rect.top)*canvas.height/rect.height),1,1).data].slice(0,3);
+  },await pixel(x,y));
+ }
+ await page.goto(process.env.CAD_URL||"http://127.0.0.1:18086");
+ await page.waitForFunction(()=>document.body.dataset.ready==="true",{},{timeout:240000});
+ await capture("A-00-launch");
+ await documentMenu("new");
+ await page.waitForFunction(()=>document.body.dataset.status==="Готово");
+ await capture("A-01-document");
+ await startSketch();
+ await capture("A-02-sketch");
+ for(const [button,stage] of [["sk-finish","A-03-finish-empty"],["sk-cancel","A-04-cancel-sketch"]]){
+  await page.locator("#"+button).click();await cv.waitFor({state:"hidden"});
+  assert.equal(await page.locator("#features button").count(),0);
+  assert(await page.locator("#undo").isDisabled());
+  await capture(stage);await startSketch();
+ }
+ const viewport=JSON.parse(await cv.getAttribute("data-transform"));
+ const background=await viewportPixel(25,28);
+ assert(background.every(channel=>channel>=230),`Sketch background RGB ${background}`);
+ const scaleBar=page.locator("#scale-bar");
+ assert.equal(await scaleBar.locator("b").textContent(),"10 мм");
+ assert(Math.abs((await scaleBar.locator("span").boundingBox()).width-10*viewport.scale)<1);
+ await page.locator('[data-tool="rect"]').click();
+ await capture("B-01-rectangle-ready");
+ await page.mouse.click(...await pixel(-16,-10));
+ await page.mouse.move(...await pixel(14,10));
+ const preview=await viewportPixel(0,10);
+ assert(preview[2]>200&&preview[0]<100,`Rectangle preview RGB ${preview}`);
+ await capture("B-02-rectangle-preview");
+ await page.mouse.click(...await pixel(14,10));
+ const offer=page.locator("#sk-offer-value");
+ await offer.waitFor({state:"visible"});
+ async function checkOffer(x,y,dx,dy){
+  const point=await pixel(x,y),box=await offer.boundingBox();
+  assert(Math.abs(box.x+box.width/2-point[0]-dx)<2,`Inline field x (${box.x}, ${point[0]})`);
+  assert(Math.abs(box.y+box.height/2-point[1]-dy)<2,`Inline field y (${box.y}, ${point[1]})`);
+  assert(await offer.evaluate(input=>input===document.activeElement && input.selectionEnd-input.selectionStart===input.value.length));
+ }
+ await checkOffer(-1,10,0,-14);
+ await capture("B-03-rectangle-width");
+ const dims=[];
+ for(const [value,stage] of [["30","B-04-rectangle-height"],["20","B-05-rectangle-dimensioned"]]){
+  await offer.fill(value);await offer.press("Enter");
+  await page.waitForFunction(n=>document.querySelectorAll('#sk-constraints [data-constraint-type="distance"]').length===n
+   && document.body.dataset.status==="Готово",dims.length+1);
+  if(!dims.length)await checkOffer(14,0,28,0);
+  await capture(stage);
+  dims.push(Number(value));
+ }
+ const constraints=await page.locator("#sk-constraints [data-constraint-type]").evaluateAll(rows=>rows.map(r=>r.dataset.constraintType));
+ const badges=page.locator("#constraint-overlay .constraint-badge");
+ assert.equal(await badges.count(),4);
+ assert.equal(await page.locator("#dimension-overlay .dimension-label").count(),2);
+ await activateTool("select");
+ await capture("C-01-constraints");
+ const label=page.locator("#dimension-overlay").getByRole("button",{name:"30",exact:true});
+ const labelBefore=await label.boundingBox();
+ const [lx,ly]=[labelBefore.x+labelBefore.width/2,labelBefore.y+labelBefore.height/2];
+ await page.mouse.move(lx,ly);await page.mouse.down();await page.mouse.move(lx+20,ly-25,{steps:4});await page.mouse.up();
+ await page.waitForFunction(x=>Math.abs([...document.querySelectorAll(".dimension-label")].find(n=>n.textContent==="30").getBoundingClientRect().x-x)>15,labelBefore.x);
+ await capture("C-02-dimension-moved");
+ await page.locator("#sk-undo").click();
+ await page.waitForFunction(x=>Math.abs([...document.querySelectorAll(".dimension-label")].find(n=>n.textContent==="30").getBoundingClientRect().x-x)<1,labelBefore.x);
+ await capture("C-03-dimension-undo");
+ await badges.first().click();
+ assert.equal(await badges.first().getAttribute("aria-pressed"),"true");
+ await page.keyboard.press("Delete");await badges.nth(3).waitFor({state:"detached"});
+ await capture("C-04-constraint-removed");
+ await page.locator("#sk-undo").click();await badges.nth(3).waitFor({state:"visible"});
+ await capture("C-05-constraint-restored");
+ await page.locator("#sk-finish").click();await cv.waitFor({state:"hidden"});
+ await capture("F-01-sketch-committed");
+ await page.locator("#extrude").click();
+ await page.locator("#solid-dialog").waitFor({state:"visible"});
+ const area=Number(await page.locator("#solid-regions input:checked").getAttribute("data-area"));
+ const defaultDepth=Number(await page.locator("#solid-value").inputValue());
+ await page.waitForFunction(v=>Math.abs(Number(document.body.dataset.previewVolume)-v)<.01,area*defaultDepth);
+ await capture("E-01-extrude-dialog");
+ await page.locator("#solid-value").fill("10");
+ await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-6000)<.01);
+ await capture("E-02-extrude-preview");
+ await page.locator("#solid-apply").click();await volume(6000);
+ await capture("E-03-extrude-committed");
+ for(const [control,expected,stage] of [["undo",0,"F-02-undo"],["redo",6000,"F-03-redo"]]){
+  await page.locator("#"+control).click();await volume(expected);await capture(stage);
+ }
+ assert(Math.abs(area-600)<1e-4);
+ const drawing={};
+ for(const test of JSON.parse(await fs.readFile(new URL("./drawing.json",import.meta.url),"utf8"))){
+  const name=test.tool,prefix=`${test.stage||"B"}-${name}`;
+  await documentMenu("new");await volume(0);await startSketch();
+  if(test.line){
+   await activateTool("line");for(const point of test.line)await page.mouse.click(...await pixel(...point));
+   await offer.waitFor({state:"visible"});await offer.press("Escape");
+  }
+  await activateTool(name);await capture(`${prefix}-ready`);
+  const revision=await page.locator("#sk-info").getAttribute("data-revision");
+  for(const [index,point] of test.points.entries()){
+   const step=String(index+1).padStart(2,"0"),position=await pixel(...point);
+   await page.mouse.move(...position);await page.waitForTimeout(180);await capture(`${prefix}-${step}-move`);
+   await page.mouse.click(...position);await page.waitForTimeout(180);await capture(`${prefix}-${step}-click`);
+  }
+  if(test.webParameter){
+   await page.locator("#sk-op-value").fill(test.webParameter);await page.locator("#sk-op-apply").click();
+  }
+  if(test.text){
+   await page.locator("#sk-op-font").selectOption(test.font);
+   await page.locator("#sk-op-text").fill(test.text);
+   const stage=`${prefix}-parameters`;
+   await page.locator("#sk-op-prompt").screenshot({path:path.join(output,stage+"-web.png")});actions.push(stage);
+   await page.locator("#sk-op-apply").click();
+  }
+  if(test.enter)await page.keyboard.press("Enter");
+  await page.waitForFunction(r=>document.querySelector("#sk-info").getAttribute("data-revision")!==r
+   && document.body.dataset.status==="Готово",revision);
+  if(await offer.isVisible()){await capture(`${prefix}-offer`);await offer.press("Escape");}
+  await capture(`${prefix}-result`);
+  await page.locator("#sk-finish").click();await cv.waitFor({state:"hidden"});
+  const saved=JSON.parse(await saveDocument());
+  const sketch=saved.features.find(feature=>feature.type==="sketch").params.sketch;
+  const types=Object.values(sketch.entities).map(entity=>entity.type);
+  assert(types.includes(test.type),`${name}: ${types}`);
+  if(test.count)assert.equal(types.filter(type=>type===test.type).length,test.count,name);
+  if(test.text)assert(Object.values(sketch.entities).some(entity=>entity.text===test.text));
+  drawing[name]={types,constraints:sketch.constraints.map(c=>c.type)};
+ }
+ const projects={};
+ if(process.env.CAD_EXAMPLES){
+  const settings={bracket:{before:22426.812073,operations:[["F3","fillet"],["F8","chamfer"]]},
+   hinge_parts:{before:28229.261008,edited:27990.342887,operations:[["F6","extrude"]]}};
+  for(const [name,{before,edited,operations}] of Object.entries(settings)){
+   await openDocument(path.join(process.env.CAD_EXAMPLES,name+".fshape"));
+   await volume(before);await capture(`G-${name}-opened`);
+   for(const [id,tool] of operations){
+    await page.locator(`[data-feature="${id}"]`).dblclick();
+    await page.locator("#solid-dialog").waitFor({state:"visible"});
+    await page.waitForFunction(()=>document.body.dataset.previewVolume!==undefined);
+    await capture(`G-${name}-${tool}-edit`);
+    if(edited){
+     await page.locator("#solid-value").fill("25");
+     await page.waitForFunction(v=>Math.abs(Number(document.body.dataset.previewVolume)-v)<.01,edited);
+     await page.locator("#solid-apply").click();await volume(edited);
+    }else await page.locator("#solid-cancel").click();
+   }
+   const saved=await saveDocument(),after=Number(await page.locator("body").getAttribute("data-volume"));
+   const qtFile=path.join(output,`${name}-qt.fshape`);
+   await fs.writeFile(path.join(output,`${name}-web.fshape`),saved);
+   await capture(`G-${name}-saved`);
+   await openDocument(qtFile);await volume(after);
+   const reexported=JSON.parse(await saveDocument()),fromQt=JSON.parse(await fs.readFile(qtFile));
+   assert.deepEqual(reexported.features,fromQt.features);
+   await capture(`G-${name}-from-qt`);
+   projects[name]={before_mm3:before,after_mm3:after,parts:Number(await page.locator("body").getAttribute("data-meshes"))};
+  }
+ }
+ await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
+  volume_mm3:6000,constraints,background,preview,drawing,projects},null,2));
+}finally{
+ await browser.close();
+}

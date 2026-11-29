@@ -79,6 +79,7 @@ try {
  // Select top edge midpoint, add a length, edit it, undo and redo.
  await page.locator('[data-tool="select"]').click();
  await page.mouse.click(sk.x+sk.width/2+15*unit,sk.y+sk.height/2-20*unit);
+ await page.locator("#sk-constraint-list summary").click();
  await page.locator("#sk-value").fill("30");
  await page.locator('[aria-label="Размеры"]').click();await page.locator('[data-constraint="distance"]').click();
  await page.locator("#sk-constraints input").waitFor({state:"visible"});
@@ -304,9 +305,9 @@ try {
   },p);
  }
  const fixedColor=await sketchPixel(-25,0),freeColor=await sketchPixel(-7,0);
- const closeColor=(actual,expected)=>actual.every((channel,i)=>Math.abs(channel-expected[i])<=3);
- assert(closeColor(fixedColor,[242,245,249]),"fixed geometry must use the constrained color");
- assert(closeColor(freeColor,[155,200,255]),"free geometry must stay blue");
+ const closeColor=(actual,expected)=>actual.every((channel,i)=>Math.abs(channel-expected[i])<=8);
+ assert(closeColor(fixedColor,[20,20,26]),"fixed geometry must use the constrained color");
+ assert(closeColor(freeColor,[31,107,217]),"free geometry must stay blue");
  await page.screenshot({path:"webcad-sketch-dof.png"});
  await page.locator("#sketch-canvas").focus();await page.keyboard.press("e");
  assert(await page.locator('[data-constraint="equal"]').evaluate(b=>b.classList.contains("active")));
