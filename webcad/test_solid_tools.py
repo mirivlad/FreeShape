@@ -8,8 +8,8 @@ class SolidTools(unittest.TestCase):
     def setUp(self):
         b.call({"op":"new"})
 
-    def sketch(self,tool,points):
-        b.call({"op":"begin_sketch","plane":"Top"})
+    def sketch(self,tool,points,plane="Top"):
+        b.call({"op":"begin_sketch","plane":plane})
         r=b.call({"op":"sketch_draw","tool":tool,"points":[{"uv":p,"free":True} for p in points]})
         b.call({"op":"sketch_finish"})
         return b.doc.features[-1]["id"],r
@@ -81,6 +81,48 @@ class SolidTools(unittest.TestCase):
         self.assertAlmostEqual(p["volume"],21600,places=4)
         p=self.preview("extrude",faces=[{"part":part.id,"index":top}],value=5,operation="add")
         self.assertAlmostEqual(p["volume"],18000,places=4)
+
+    def test_extrude_targets_and_mirrored_second_end(self):
+        b.call({"op":"demo"})
+        slab=next(iter(b.doc.state.parts.values()))
+        move=b.doc.make_feature("move")
+        move["params"].update(parts=[slab.id],dz=30)
+        b.doc.add_feature(move)
+        self.assertFalse(b.doc.errors)
+        slab=next(iter(b.doc.state.parts.values()))
+        faces,vertices=K.faces(slab.shape),K.vertex_points(slab.shape)
+        z_bottom=min(range(len(faces)),key=lambda i:K.face_info(faces[i])["c"][2])
+        z_top=max(range(len(vertices)),key=lambda i:vertices[i][2])
+        sid,_=self.sketch("circle",[(20,15),(25,15)])
+        area=25*math.pi
+        common=dict(sketch=sid,regions=[0],operation="new")
+        vertex={"kind":"vertex","part":slab.id,"index":z_top}
+        for end,target,reach,extra in [
+            ("up_to_next",None,30,{}),
+            ("up_to_part",{"kind":"part","id":slab.id},30,{}),
+            ("up_to_face",{"kind":"face","part":slab.id,"index":z_bottom},26,{"offset":"4 mm"}),
+            ("up_to_vertex",vertex,40,{}),
+            ("up_to_vertex",vertex,80,{"second":True,"end2":"symmetric"}),
+        ]:
+            with self.subTest(end=end,options=extra):
+                r=self.preview("extrude",**common,end=end,target=target,**extra)
+                self.assertAlmostEqual(r["volume"],12000+area*reach,places=3)
+        preview=self.preview("extrude",**common,end="up_to_next",second=True,end2="blind",depth2=5)
+        self.assertAlmostEqual(preview["volume"],12000+area*35,places=3)
+        self.assertEqual([m["key"] for m in preview["manipulators"]],["flip","depth2"])
+
+    def test_revolve_up_to_plane_with_mirrored_end(self):
+        sid,_=self.sketch("rect",[(10,0),(20,10)],plane="Front")
+        target={"kind":"plane","name":"Right"}
+        kw=dict(sketch=sid,regions=[0],axis="Z",end="up_to_face",target=target)
+        quarter=math.pi*(400-100)*10/4
+        self.assertAlmostEqual(self.preview("revolve",**kw)["volume"],quarter,places=3)
+        self.assertAlmostEqual(self.preview("revolve",**kw,mirror_end=True)["volume"],2*quarter,places=3)
+        self.op("revolve",**kw,mirror_end=True)
+        fid=b.doc.features[-1]["id"]
+        ctx=b.call({"op":"solid_context","kind":"revolve","id":fid})
+        self.assertEqual(ctx["picks"]["target"],target)
+        self.assertTrue(ctx["params"]["mirror_end"])
 
     def test_fillet_chamfer_and_edit(self):
         b.call({"op":"demo"})

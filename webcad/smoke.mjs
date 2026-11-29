@@ -9,7 +9,7 @@ try {
  page.on("pageerror",err=>console.error("page",err));
  page.on("requestfailed",req=>console.error("request",req.url(),req.failure()));
  async function noError(){const err=await page.locator("#errors").textContent();assert.equal(err.trim(),"",err);}
- async function volume(v,tol=1){await page.waitForFunction(([v,tol])=>Math.abs(Number(document.body.dataset.volume)-v)<tol||document.querySelector("#errors").textContent.trim().length>0,[v,tol],{timeout:30000}).catch(async e=>{throw Error("Expected volume "+v+"; got "+await page.locator("body").getAttribute("data-volume")+"; status "+await page.locator("#status").textContent()+"; "+await page.locator("#errors").textContent(),{cause:e});});await noError();assert(Math.abs(Number(await page.locator("body").getAttribute("data-volume"))-v)<tol);}
+ async function volume(v,tol=1){await page.waitForFunction(([v,tol])=>Math.abs(Number(document.body.dataset.volume)-v)<tol&&document.body.dataset.status==="Готово"||document.querySelector("#errors").textContent.trim().length>0,[v,tol],{timeout:30000}).catch(async e=>{throw Error("Expected volume "+v+"; got "+await page.locator("body").getAttribute("data-volume")+"; status "+await page.locator("#status").textContent()+"; "+await page.locator("#errors").textContent(),{cause:e});});await noError();assert(Math.abs(Number(await page.locator("body").getAttribute("data-volume"))-v)<tol);}
  async function ready(){await page.waitForFunction(()=>document.body.dataset.ready!==undefined,{},{timeout:240000});assert.equal(await page.locator("body").getAttribute("data-ready"),"true",await page.locator("#errors").textContent());}
  async function menuCommand(id){const button=page.locator("#"+id);if(!(await button.isVisible()))await button.locator("xpath=ancestor::details[1]/summary").click();await button.click();}
  async function save(){const pending=page.waitForEvent("download",{timeout:90000});await menuCommand("save");return fs.readFile(await (await pending).path());}
@@ -544,6 +544,34 @@ try {
  await page.locator("#solid-apply").click();await page.waitForFunction(()=>document.querySelector("#solid-dialog").hidden);await noError();
  const blend=JSON.parse((await save()).toString()).features.at(-1);assert.equal(blend.params.type,"two");assert.equal(blend.params.distance2,.5);
  console.log("PASS variable fillet and two-distance chamfer");
+ await menuCommand("demo");await volume(12000);
+ await page.locator('[data-view="top"]').click();
+ const solidView=await page.locator("#view").boundingBox();
+ const centre=[solidView.x+solidView.width/2,solidView.y+solidView.height/2];
+ await page.mouse.click(...centre);
+ const firstFace=await page.locator("#selection-info").textContent();
+ assert.match(firstFace,/^Грань /);
+ await page.keyboard.press("Tab");
+ await page.screenshot({path:"webcad-overlapping-face.png"});
+ await page.mouse.click(...centre);
+ const hiddenFace=await page.locator("#selection-info").textContent();
+ assert.match(hiddenFace,/^Грань /);assert.notEqual(hiddenFace,firstFace);
+ await page.mouse.click(...centre);
+ assert.equal(await page.locator("#selection-info").textContent(),firstFace);
+ console.log("PASS Tab selects a face behind another face in the viewport");
+
+ await page.locator("#extrude").click();
+ await page.locator("#solid-end").selectOption("up_to_face");
+ await page.locator('[data-plane="Top"]').click();
+ await page.locator("#solid-op").selectOption("new");
+ await page.locator("#solid-offset").fill("2 mm");
+ await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-21600)<.1);
+ await page.locator("#solid-second").check();
+ await page.locator("#solid-end2").selectOption("symmetric");
+ await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-31200)<.1);
+ await page.locator("#solid-cancel").click();await volume(12000);
+ console.log("PASS viewport face profile, offset to a plane and mirrored second end");
+
  // Convert a picked face to individual boundary edges and persist the original face.
  await menuCommand("demo");await volume(12000);
  await page.locator('[data-view="top"]').click();

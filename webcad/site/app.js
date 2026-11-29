@@ -19,7 +19,7 @@ function call(op,args={}){return new Promise((resolve,reject)=>{const id=++seq;p
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x6d7680);
 const camera=new THREE.OrthographicCamera(-65,65,65,-65,0.1,1e7);camera.position.set(120,-150,110);camera.up.set(0,0,1);
 let renderer,controls,frame=0,span=130,renderCount=0;
-const group=new THREE.Group(),highlight=new THREE.Group(),previewGroup=new THREE.Group(),regionGroup=new THREE.Group();scene.add(group,highlight,previewGroup,regionGroup);
+const group=new THREE.Group(),highlight=new THREE.Group(),hoverGroup=new THREE.Group(),previewGroup=new THREE.Group(),regionGroup=new THREE.Group();scene.add(group,highlight,hoverGroup,previewGroup,regionGroup);
 const raycaster=new THREE.Raycaster(),mouse=new THREE.Vector2();let pickables=[],edgeData=[],facePick=null,edgePicks=[],solidKind=null,partPick=null,sketchCurvePicks=[];
 let solidContext=null,solidEdit=null,solidOriginal=null,solidProfiles=new Map(),solidAutoOp=true,solidAutoDirection=false,solidCreation="solid",solidVars=[],solidVarOffer=null,solidArrows=[],solidDrag=null;
 const solidDefaults=new Map();
@@ -41,12 +41,12 @@ function dispose(g){for(const item of [...g.children]){item.geometry.dispose();i
 function lineGeometry(v){const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.Float32BufferAttribute(v,3));return g;}
 function segments(v,out){for(let i=3;i<v.length;i+=3)out.push(...v.slice(i-3,i),...v.slice(i,i+3));}
 function clearSelection(){facePick=null;edgePicks=[];partPick=null;sketchCurvePicks=[];updateSelection();drawRegions();schedulePreview();}
-function outline(vertices){
+function outline(vertices,layer=highlight,color=0xffbd54){
  if(vertices.length<6)return;
- const line=new THREE.Line(lineGeometry(vertices),new THREE.LineBasicMaterial({color:0xffbd54,depthTest:false}));
- line.renderOrder=9;highlight.add(line);
+ const line=new THREE.Line(lineGeometry(vertices),new THREE.LineBasicMaterial({color,depthTest:false}));
+ line.renderOrder=9;layer.add(line);
 }
-function highlightFace(p){
+function highlightFace(p,layer=highlight,color=0xffbd54,xray=!!solidKind){
  const mesh=pickables.find(x=>x.userData.part===p.part);
  if(!mesh)return;
  const pos=mesh.geometry.attributes.position.array,idx=mesh.geometry.index.array,tri=mesh.userData.tri_face,vertices=[];
@@ -54,8 +54,8 @@ function highlightFace(p){
   for(let j=0;j<3;j++){const a=idx[i*3+j]*3;vertices.push(pos[a],pos[a+1],pos[a+2]);}
  }
  if(!vertices.length)return;
- const surface=new THREE.Mesh(lineGeometry(vertices),new THREE.MeshBasicMaterial({color:0xffbd54,transparent:true,opacity:.40,side:THREE.DoubleSide,depthWrite:false,depthTest:!solidKind,polygonOffset:true,polygonOffsetFactor:-2}));
- surface.renderOrder=8;highlight.add(surface);
+ const surface=new THREE.Mesh(lineGeometry(vertices),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.40,side:THREE.DoubleSide,depthWrite:false,depthTest:!xray,polygonOffset:true,polygonOffsetFactor:-2}));
+ surface.renderOrder=8;layer.add(surface);
 }
 function updateSelection(){
  dispose(highlight);
@@ -99,8 +99,19 @@ function pickRegion(e){
  else box.checked=!box.checked;
  saveRegionChecks();drawRegions();schedulePreview();return true;
 }
-function pick(e){if(!current||sketchEditor.active||busy||!renderer)return;const r=renderer.domElement.getBoundingClientRect();mouse.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);
- partPick=null;camera.updateMatrixWorld();raycaster.setFromCamera(mouse,camera);if(pickRegion(e))return;
+function modelRay(x,y){
+ const r=renderer.domElement.getBoundingClientRect();
+ mouse.set((x-r.left)/r.width*2-1,-(y-r.top)/r.height*2+1);
+ camera.updateMatrixWorld();raycaster.setFromCamera(mouse,camera);return r;
+}
+function modelFace(hit){return {part:hit.object.userData.part,index:hit.object.userData.tri_face[hit.faceIndex]};}
+function pick(e){
+ if(!current||sketchEditor.active||busy||!renderer)return;
+ const r=modelRay(e.clientX,e.clientY);
+ const override=faceCycle?.items[faceCycle.index],nearCycle=override&&Math.hypot(e.clientX-faceCycle.x,e.clientY-faceCycle.y)<4;
+ clearModelHover();
+ const firstFace=()=>nearCycle?override:raycaster.intersectObjects(pickables,false)[0];
+ partPick=null;if(!nearCycle&&pickRegion(e))return;
  const mode=solidKind?$("solid-pick").value:"";
  if(!solidKind&&$("edge-mode").checked){
   const fid=regionSketch(),q=[e.clientX-r.left,e.clientY-r.top];let best=null;
@@ -110,8 +121,8 @@ function pick(e){if(!current||sketchEditor.active||busy||!renderer)return;const 
   }
   if(best){facePick=null;edgePicks=[];if(!e.shiftKey)sketchCurvePicks=[];const i=sketchCurvePicks.findIndex(x=>x.sketch===fid&&x.entity===best.entity);if(i>=0)sketchCurvePicks.splice(i,1);else sketchCurvePicks.push({kind:"sketch_chain",sketch:fid,entity:best.entity,only:[best.entity]});updateSelection();drawRegions();return;}
  }
- if(mode==="scope"){const hit=raycaster.intersectObjects(pickables,false)[0];if(hit){setPicked("solid-scope",hit.object.userData.part,true);solidAutoOp=false;syncSolidHighlights();schedulePreview();}return;}
- if(solidKind&&["target","target2"].includes(mode)){const suffix=mode==="target2"?"2":"",end=$("solid-end"+suffix).value;if(end==="up_to_vertex"){const q=[e.clientX-r.left,e.clientY-r.top];let best=null;const offer=(p,pick)=>{const v=new THREE.Vector3(...p).project(camera),d=Math.hypot(q[0]-(v.x+1)*r.width/2,q[1]-(1-v.y)*r.height/2);if(d<10&&(!best||d<best.d))best={d,pick};};for(const m of current.meshes)for(const [index,p] of (m.points||[]).entries())offer(p,{kind:"vertex",part:m.id,index});for(const [sketch,s] of Object.entries(solidContext.catalog.sketches))for(const [point,p] of Object.entries(s.points))offer(p,{kind:"sketch_point",sketch,point});if(best){setPicked("solid-target"+suffix,best.pick);solidAutoDirection=true;syncSolidHighlights();}schedulePreview();return;}const hit=raycaster.intersectObjects(pickables,false)[0];if(hit){const part=hit.object.userData.part;setPicked("solid-target"+suffix,end==="up_to_part"?{kind:"part",id:part}:{kind:"face",part,index:hit.object.userData.tri_face[hit.faceIndex]});solidAutoDirection=true;syncSolidHighlights();schedulePreview();}return;}
+ if(mode==="scope"){const hit=firstFace();if(hit){setPicked("solid-scope",hit.object.userData.part,true);solidAutoOp=false;syncSolidHighlights();schedulePreview();}return;}
+ if(solidKind&&["target","target2"].includes(mode)){const suffix=mode==="target2"?"2":"",end=$("solid-end"+suffix).value;if(end==="up_to_vertex"){const q=[e.clientX-r.left,e.clientY-r.top];let best=null;const offer=(p,pick)=>{const v=new THREE.Vector3(...p).project(camera),d=Math.hypot(q[0]-(v.x+1)*r.width/2,q[1]-(1-v.y)*r.height/2);if(d<10&&(!best||d<best.d))best={d,pick};};for(const m of current.meshes)for(const [index,p] of (m.points||[]).entries())offer(p,{kind:"vertex",part:m.id,index});for(const [sketch,s] of Object.entries(solidContext.catalog.sketches))for(const [point,p] of Object.entries(s.points))offer(p,{kind:"sketch_point",sketch,point});if(best){setPicked("solid-target"+suffix,best.pick);solidAutoDirection=true;syncSolidHighlights();}schedulePreview();return;}const hit=firstFace();if(hit){const part=hit.object.userData.part;setPicked("solid-target"+suffix,end==="up_to_part"?{kind:"part",id:part}:{kind:"face",part,index:hit.object.userData.tri_face[hit.faceIndex]});solidAutoDirection=true;syncSolidHighlights();schedulePreview();}return;}
  if(mode==="curve"){
   const q=[e.clientX-r.left,e.clientY-r.top];
   for(const ref of vals("solid-curves")){
@@ -137,16 +148,71 @@ function pick(e){if(!current||sketchEditor.active||busy||!renderer)return;const 
   if(solidKind&&mode==="curve"&&!best){
    const region=raycaster.intersectObjects(regionGroup.children.filter(x=>x.isMesh),false)[0];
    if(region){const {sketch,region:index}=region.object.userData;setPicked("solid-curves",{kind:"outline_region",sketch,index},true);syncSolidHighlights();schedulePreview();return;}
-   const hit=raycaster.intersectObjects(pickables,false)[0];if(hit){setPicked("solid-curves",{kind:"outline_face",part:hit.object.userData.part,index:hit.object.userData.tri_face[hit.faceIndex]},true);syncSolidHighlights();schedulePreview();return;}
+   const hit=firstFace();if(hit){setPicked("solid-curves",{kind:"outline_face",part:hit.object.userData.part,index:hit.object.userData.tri_face[hit.faceIndex]},true);syncSolidHighlights();schedulePreview();return;}
   }
   facePick=null;if(!e.shiftKey)edgePicks=[];if(best){const i=edgePicks.findIndex(p=>p.part===best.part&&p.index===best.index);if(i>=0)edgePicks.splice(i,1);else edgePicks.push({part:best.part,index:best.index});}
- }else{edgePicks=[];const hit=raycaster.intersectObjects(pickables,false)[0];facePick=hit?{part:hit.object.userData.part,index:hit.object.userData.tri_face[hit.faceIndex]}:null;if(facePick?.index===undefined)facePick=null;if(solidKind&&facePick){setPicked(mode==="edge_face"?"solid-edge-faces":"solid-faces",facePick,e.shiftKey);syncSolidHighlights();schedulePreview();return;}}
+ }else{edgePicks=[];const hit=firstFace();facePick=hit?{part:hit.object.userData.part,index:hit.object.userData.tri_face[hit.faceIndex]}:null;if(facePick?.index===undefined)facePick=null;if(solidKind&&facePick){setPicked(mode==="edge_face"?"solid-edge-faces":"solid-faces",facePick,e.shiftKey);syncSolidHighlights();schedulePreview();return;}}
  updateSelection();schedulePreview();
 }
-let down=null;
-if(renderer){renderer.domElement.addEventListener("pointerdown",e=>{down=[e.clientX,e.clientY,e.button];});renderer.domElement.addEventListener("pointerup",e=>{if(down&&down[2]===0&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<4)pick(e);down=null;});}
+let down=null,hoverPoint=null,hoverFrame=0,hoverKey="",faceCycle=null;
+function clearModelHover(){
+ faceCycle=null;
+ if(!hoverKey)return;
+ hoverKey="";dispose(hoverGroup);invalidate();
+}
+function showHoverFace(hit,xray){
+ const face=hit&&modelFace(hit),key=face?(xray?"x":"v")+face.part+":"+face.index:"";
+ if(key===hoverKey)return;
+ hoverKey=key;dispose(hoverGroup);
+ if(face)highlightFace(face,hoverGroup,0xffe2a5,xray);
+ invalidate();
+}
+function modelFacePicking(){
+ if(!solidKind)return !$("edge-mode").checked;
+ const mode=$("solid-pick").value;
+ if(mode==="profile"||mode==="edge_face"||mode==="scope")return true;
+ return ["target","target2"].includes(mode)&&$("solid-end"+(mode==="target2"?"2":"")).value!=="up_to_vertex";
+}
+function updateModelHover(){
+ hoverFrame=0;
+ if(!hoverPoint||down||busy||sketchEditor.active||!modelFacePicking()){clearModelHover();return;}
+ if(faceCycle&&Math.hypot(hoverPoint[0]-faceCycle.x,hoverPoint[1]-faceCycle.y)<4)return;
+ faceCycle=null;
+ modelRay(...hoverPoint);
+ const hit=raycaster.intersectObjects(pickables,false)[0];
+ const region=profileMode()&&$("solid-pick").value==="profile"?raycaster.intersectObjects(regionGroup.children.filter(o=>o.isMesh),false)[0]:null;
+ if(!region||hit?.distance<region.distance-1e-6){showHoverFace(hit,false);return;}
+ const {sketch,region:index}=region.object.userData,key="r"+sketch+":"+index;
+ if(key===hoverKey)return;
+ hoverKey=key;dispose(hoverGroup);
+ for(const edge of current.sketch_regions[sketch]?.[index]?.edges||[])outline(edge,hoverGroup,0xffe2a5);
+ invalidate();
+}
+if(renderer){
+ const canvas=renderer.domElement;canvas.tabIndex=0;canvas.setAttribute("aria-label","Трёхмерная сцена. Tab — переключить грань под курсором");
+ canvas.addEventListener("pointermove",e=>{hoverPoint=[e.clientX,e.clientY];if(!hoverFrame&&!down)hoverFrame=requestAnimationFrame(updateModelHover);});
+ canvas.addEventListener("pointerleave",()=>{hoverPoint=null;clearModelHover();});
+ canvas.addEventListener("pointerdown",e=>{down=[e.clientX,e.clientY,e.button];canvas.focus({preventScroll:true});});
+ canvas.addEventListener("pointerup",e=>{if(down&&down[2]===0&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<4)pick(e);down=null;});
+ canvas.addEventListener("pointercancel",()=>{down=null;clearModelHover();});
+ canvas.addEventListener("keydown",e=>{
+  if(e.key!=="Tab"||e.ctrlKey||e.altKey||e.metaKey||!hoverPoint||busy||!modelFacePicking())return;
+  if(!faceCycle){
+   const [x,y]=hoverPoint,seen=new Set();modelRay(x,y);
+   const items=raycaster.intersectObjects(pickables,false).filter(hit=>{
+    const {part,index}=modelFace(hit),key=part+":"+index;
+    if(seen.has(key))return false;seen.add(key);return true;
+   });
+   if(items.length<2)return;
+   faceCycle={x,y,items,index:0};
+  }
+  e.preventDefault();
+  faceCycle.index=(faceCycle.index+(e.shiftKey?-1:1)+faceCycle.items.length)%faceCycle.items.length;
+  showHoverFace(faceCycle.items[faceCycle.index],true);
+ });
+}
 function renderModel(result,refit=false){
- clearPreview();current=result;dispose(group);dispose(highlight);pickables=[];edgeData=[];facePick=null;edgePicks=[];partPick=null;sketchCurvePicks=[];
+ clearPreview();clearModelHover();current=result;dispose(group);dispose(highlight);pickables=[];edgeData=[];facePick=null;edgePicks=[];partPick=null;sketchCurvePicks=[];
  for(const m of result.meshes){
   const g=lineGeometry(m.vertices);g.setIndex(m.triangles);
   if(m.normals.length===m.vertices.length)g.setAttribute("normal",new THREE.Float32BufferAttribute(m.normals,3));else g.computeVertexNormals();
@@ -274,7 +340,7 @@ async function openSolid(kind,id=null){
  for(const [key,def] of Object.entries({thickness:2,thickness2:1,thin_side:"mid",depth2:10,angle2:90,offset:0,offset2:0,draft_angle:3,draft_angle2:3,radius2:1,distance2:2}))put("solid-"+key.replaceAll("_","-"),p[key]??def);
  for(const key of ["flip","second","both","mirror_end","draft","draft2","variable","separate","separate_colors"])check("solid-"+key.replaceAll("_","-"),p[key]);
  check("solid-tangent",p.tangent!==false);put("solid-chamfer-type",p.type||"equal");put("solid-chamfer-angle",kind==="chamfer"?p.angle??45:45);
- for(const input of $("solid-dialog").querySelectorAll("input[inputmode=decimal]"))solidDefaults.set(input.id,input.value);$("solid-dialog").hidden=false;fillRegions();solidVisibility();if(!profile)$("edge-mode").checked=true;
+ for(const input of $("solid-dialog").querySelectorAll("input[inputmode=decimal]"))solidDefaults.set(input.id,input.value);$("solid-dialog").hidden=false;fillRegions();solidVisibility();
  $("solid-profile-notice").textContent="";
  $("solid-missing").hidden=!saved.missing?.length;
  $("solid-replace-missing").checked=false;
@@ -489,7 +555,7 @@ for(const input of $("solid-dialog").querySelectorAll("input[inputmode=decimal]"
  });
 }
 function clearPreview(){solidArrows=[];solidDrag=null;drawSolidArrows();clearTimeout(previewTimer);previewVersion++;previewQueued=false;dispose(previewGroup);group.visible=true;delete document.body.dataset.previewVolume;delete document.body.dataset.previewArea;$("preview-error").hidden=true;invalidate();}
-function closeSolid(){closeSolidCompletion();clearPreview();const original=solidOriginal;solidOriginal=null;solidContext=null;solidEdit=null;solidKind=null;$("solid-dialog").hidden=true;if(original)renderModel(original,true);else{updateSelection();drawRegions();}buttons();}
+function closeSolid(){closeSolidCompletion();clearPreview();clearModelHover();const original=solidOriginal;solidOriginal=null;solidContext=null;solidEdit=null;solidKind=null;$("solid-dialog").hidden=true;if(original)renderModel(original,true);else{updateSelection();drawRegions();}buttons();}
 function schedulePreview(){if(!solidKind||$("solid-dialog").hidden||busy)return;clearTimeout(previewTimer);previewVersion++;previewQueued=true;previewTimer=setTimeout(renderPreview,120);}
 async function renderPreview(){
  if(previewInFlight||!previewQueued||!solidKind||busy)return;

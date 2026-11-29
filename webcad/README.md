@@ -268,3 +268,12 @@ surviving endpoints and constraints.
 The sketch viewport distinguishes constrained, free, construction and
 conflicting geometry using native solver state. Spline and drag previews
 discard outdated worker results and keep only the latest pending request.
+
+## 0.4.0-r3 — picking overlapping faces
+
+Hover highlights the face or sketch region under the cursor. With the
+viewport focused, Tab and Shift+Tab cycle through overlapping model faces.
+Click to select the highlighted face, including one behind a nearer face.
+Opening a blend dialog no longer changes the global edge-selection mode.
+Additional checks compare the native volume for end conditions and mirrored
+second ends in extrusion and revolution.
