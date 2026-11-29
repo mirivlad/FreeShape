@@ -757,12 +757,9 @@ export class SketchEditor {
   }
   if(kind==="angle"&&refs.length===2){
    const f=entities[refs[1]];if(e?.type!=="line"||f?.type!=="line")return null;
-   const a=points[e.p1],b=points[e.p2],q=points[f.p1],r=points[f.p2],u=sub(b,a),v=sub(r,q),den=cross(u,v);
-   if(Math.abs(den)<1e-9)return null;
-   const o=add(a,u,cross(sub(q,a),v)/den);let start=Math.atan2(u[1],u[0]);const stop=Math.atan2(v[1],v[0]);let sweep=wrap(stop-start);if(sweep>Math.PI)sweep-=tau;
-   if(c.pos&&dot(sub(c.pos,o),[Math.cos(start+sweep/2),Math.sin(start+sweep/2)])<0)start+=Math.PI;
-   const radius=Math.max(15/this.scale,c.pos?distance(o,c.pos):30/this.scale),path=Array.from({length:33},(_,i)=>this.screen(add(o,[Math.cos(start+sweep*i/32),Math.sin(start+sweep*i/32)],radius)));
-   return {lines:[[this.screen(o),path[0]],[this.screen(o),path.at(-1)],...path.slice(1).map((p,i)=>[path[i],p])],arrows:[path[0],path.at(-1)],label:c.pos?this.screen(c.pos):path[16]};
+   const midpoint=line=>add(points[line.p1],sub(points[line.p2],points[line.p1]),.5);
+   const a=midpoint(e),b=midpoint(f),label=this.screen(c.pos||add(a,sub(b,a),.5));
+   return {lines:[[this.screen(a),label],[this.screen(b),label]],label,dashed:true};
   }
   return null;
  }
@@ -776,10 +773,13 @@ export class SketchEditor {
    if(typeof c.value!=="number")continue;
    const g=this.dimensionGeometry(c);if(!g)continue;
    const color=this.state.bad.includes(c.id)?"#d93025":"#1f2937";
-   ctx.strokeStyle=color;ctx.lineWidth=1;ctx.setLineDash([]);
+   ctx.strokeStyle=color;ctx.lineWidth=1;ctx.setLineDash(g.dashed?[4,3]:[]);
    for(const [p,q] of g.lines){ctx.beginPath();ctx.moveTo(...p);ctx.lineTo(...q);ctx.stroke();}
-   const [a,b]=g.arrows,v=sub(b,a),len=Math.hypot(...v);
-   if(len>1){const u=v.map(x=>x/len),n=[-u[1],u[0]];for(const [p,sign] of [[a,1],[b,-1]]){ctx.beginPath();ctx.moveTo(...add(add(p,u,sign*7),n,3));ctx.lineTo(...p);ctx.lineTo(...add(add(p,u,sign*7),n,-3));ctx.stroke();}}
+   ctx.setLineDash([]);
+   if(g.arrows){
+    const [a,b]=g.arrows,v=sub(b,a),len=Math.hypot(...v);
+    if(len>1){const u=v.map(x=>x/len),n=[-u[1],u[0]];for(const [p,sign] of [[a,1],[b,-1]]){ctx.beginPath();ctx.moveTo(...add(add(p,u,sign*7),n,3));ctx.lineTo(...p);ctx.lineTo(...add(add(p,u,sign*7),n,-3));ctx.stroke();}}
+   }
    wanted.add(c.id);
    if(c.id==="dimension-preview"){
     let label=$("sk-dimension-preview");

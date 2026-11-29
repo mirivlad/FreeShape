@@ -26,6 +26,8 @@
 #dimension-overlay.operation-preview *{pointer-events:none!important}
 
 #sk-dimension-preview{pointer-events:none;border-color:#a4c9f2;color:#e0efff}
+#view > #errors{position:absolute;left:16px;bottom:12px;z-index:5;max-width:calc(100% - 32px);margin:0;background:#fff;pointer-events:none}
+#view:has(> #errors:not([hidden])) #scale-bar{bottom:42px}
 
 #feature-menu{position:fixed;inset:auto;margin:0;width:220px;padding:4px;color:var(--ink);background:#fff;border:1px solid var(--border);border-radius:4px;box-shadow:0 3px 9px #0003}
 #feature-menu button{display:block;width:100%;padding:5px 8px;text-align:left;border:0;border-radius:2px;background:transparent;color:inherit}

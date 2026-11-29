@@ -971,6 +971,7 @@ def sketch_edit(req):
     initial_dimension_dof = None
     try:
         op = req["op"]
+        solve_all_constraints = op == "sketch_delete"
         stage_variable(req)
         if op == "sketch_draw":
             tool = req["tool"]
@@ -1161,12 +1162,15 @@ def sketch_edit(req):
                     raise ValueError("Invalid selection")
                 if not SketchConstraintSelection(s).apply(kind, refs):
                     raise ValueError("Invalid selection for " + kind)
+                solve_all_constraints = True
             elif kind in ("distance","hdistance","vdistance","radius","diameter","angle","auto"):
                 initial_dimension_dof=s.status.get("dof")
                 set_dimension(s,kind,refs,req.get("value"),req.get("pos"))
             else:
                 raise ValueError("Unsupported constraint")
-        if not s.solve(weights=weights, ignore=old_bad) and set(s.status.get("bad", [])) - old_bad:
+        # Keep a conflicting manual constraint visible so it can be inspected or removed.
+        solved = s.solve(weights=weights, ignore=None if solve_all_constraints else old_bad)
+        if not solved and not solve_all_constraints and set(s.status.get("bad", [])) - old_bad:
             raise ValueError("Constraint cannot be solved")
         if initial_dimension_dof is not None and s.status["dof"]>=initial_dimension_dof:
             raise ValueError("Этот размер уже задан другими размерами или ограничениями")

@@ -338,3 +338,11 @@ an existing solid feature preserves the current camera.
 
 The [paired audit](audit/README.md) records Qt and Chromium results for
 manual dimensions, sketch editing, four angular Revolve modes and history.
+
+## 0.4.1-preview.6 — sketch diagnostics and model workflows
+
+The sketch viewport shows rejected dimension messages near the scale bar.
+Conflicting manual constraints stay visible for diagnosis and removal.
+Clicking a sketch row while a solid profile is being picked takes its regions.
+The paired audit includes face-based sketches, a mounting plate with a hole
+pattern, and a turned bushing with three chamfer settings.

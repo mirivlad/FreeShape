@@ -89,6 +89,14 @@ def compare(output):
                 assert math.isclose(qt[key], web[key], abs_tol=.01), (name, key)
             lines.append(f"| {name} | {qt['parts']} | {qt['before_mm3']:.3f} | {qt['after_mm3']:.3f} |")
 
+    if desktop.get("plate") and browser.get("plate"):
+        lines += ["", "## Mounting plate built from scratch", "",
+                  "| Stage | Qt, mm³ | Chromium, mm³ |", "| --- | --- | --- |"]
+        for key, qt in desktop["plate"].items():
+            web = browser["plate"][key]
+            assert math.isclose(qt, web, abs_tol=.01), (key, qt, web)
+            lines.append(f"| {key} | {qt:.3f} | {web:.3f} |")
+
     if desktop.get("history") and browser.get("history"):
         lines += ["", "## Feature history", "", "| Stage | Features | Volume, mm³ | Reference errors |",
                   "| --- | --- | --- | --- |"]
@@ -105,13 +113,37 @@ def compare(output):
             assert math.isclose(value, web, abs_tol=1e-5), (name, value, web)
             lines.append(f"| {name} | {value:g} | {web:g} |")
 
+    if desktop.get("extrude_targets") and browser.get("extrude_targets"):
+        lines += ["", "## Extrude end conditions and manipulator", "", "| Step | Qt, mm³ | Chromium, mm³ |", "| --- | --- | --- |"]
+        for end, qt in desktop["extrude_targets"].items():
+            web = browser["extrude_targets"][end]
+            assert math.isclose(qt, web, abs_tol=.01), (end, qt, web)
+            lines.append(f"| {end} | {qt:.3f} | {web:.3f} |")
+
+    if desktop.get("open_profile") and browser.get("open_profile"):
+        lines += ["", "## Open-profile Extrude", "", "| Result | Qt | Chromium |", "| --- | --- | --- |"]
+        for key, qt in desktop["open_profile"].items():
+            web = browser["open_profile"][key]
+            assert math.isclose(qt, web, abs_tol=.01), (key, qt, web)
+            lines.append(f"| {key} | {qt:.3f} | {web:.3f} |")
+
     if desktop.get("revolve") and browser.get("revolve"):
         lines += ["", "## Revolve", "", "| End | Preview, mm³ | Result, mm³ |", "| --- | --- | --- |"]
         for end, qt in desktop["revolve"].items():
+            if end.startswith("chamfer_"):
+                continue
             web = browser["revolve"][end]
             for key in ("preview_mm3", "volume_mm3"):
                 assert math.isclose(qt[key], web[key], abs_tol=.01), (end, key, qt, web)
             lines.append(f"| {end} | {qt['preview_mm3']:.3f} | {qt['volume_mm3']:.3f} |")
+        if "chamfer_equal" in desktop["revolve"]:
+            lines += ["", "## Bushing chamfer", "", "| Mode | Qt, mm³ | Chromium, mm³ |", "| --- | --- | --- |"]
+            for mode in ("equal", "two", "angle"):
+                qt = desktop["revolve"]["chamfer_" + mode]
+                web = browser["revolve"]["chamfer_" + mode]
+                for key, value in qt.items():
+                    assert math.isclose(value, web[key], abs_tol=.01), (mode, key, qt, web)
+                lines.append(f"| {mode} | {qt['preview_mm3']:.3f} | {web['preview_mm3']:.3f} |")
 
     lines += ["", "## Captures", "", "| Stage | Qt | Chromium |", "| --- | --- | --- |"]
     reloads = {p.name.removesuffix("-qt.png") for p in output.glob("G-*-from-web-qt.png")}

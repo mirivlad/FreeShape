@@ -17,7 +17,7 @@ from freeshape.i18n import initialize
 from freeshape.ui.mainwindow import MainWindow, ROLE_ID
 
 
-def run(output, reload_web=False, edit_only=False, history_only=False, solids_only=False, dimensions_only=False):
+def run(output, reload_web=False, edit_only=False, history_only=False, solids_only=False, dimensions_only=False, projects_only=False):
     fmt = QSurfaceFormat()
     fmt.setSamples(4)
     fmt.setDepthBufferSize(24)
@@ -322,6 +322,136 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             record(stage)
         return results
 
+    def extrude_targets():
+        window.open_any(str(Path(__file__).with_name("stop_slab.fshape")))
+        assert not window.doc.errors
+        QTest.mouseClick(toolbar("extrude"), Qt.LeftButton)
+        QTest.qWait(350)
+        choose_feature(window.doc.features[-1]["id"])
+        assert window.dialog.feature["params"]["regions"]
+        new_part = next(b for b in window.dialog.findChildren(QToolButton,"segment")
+                             if b.isVisible() and b.property("value") == "new")
+        QTest.mouseClick(new_part, Qt.LeftButton)
+        end = window.dialog.widgets["end"]
+        results = {}
+
+        def choose_end(value):
+            QTest.keyClick(end, Qt.Key_Home)
+            for _ in range(next(i for i in range(end.count()) if end.itemData(i) == value)):
+                QTest.keyClick(end, Qt.Key_Down)
+
+        for mode, target, reach in (
+            ("up_to_next", None, 30), ("up_to_part", "part", 30),
+            ("up_to_face", "face", 26), ("up_to_vertex", "vertex", 40)
+        ):
+            choose_end(mode)
+            QTest.qWait(400)
+            assert end.currentData() == mode
+            if target == "part":
+                listing = window.left.parts
+                item = listing.item(0)
+                QTest.mouseClick(listing.viewport(), Qt.LeftButton, pos=listing.visualItemRect(item).center())
+            if target == "face":
+                button = next(b for b in window.findChildren(QToolButton, "menuButton")
+                                   if b.isVisible() and b.text() in ("View", "Вид"))
+                menu = button.menu()
+                action = next(a for a in menu.actions() if a.shortcut().toString() == "Shift+6")
+                QTimer.singleShot(100, lambda: QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(action).center()))
+                button.showMenu()
+                QTest.qWait(550)
+                x, y = view.cam.to_screen((30,14,30))[:2]
+                QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(round(x), round(y)))
+                type_value(window.dialog.widgets["offset"], 4)
+            if target == "vertex":
+                QTest.mouseClick(toolbar("iso"), Qt.LeftButton)
+                QTest.qWait(550)
+                x, y = view.cam.to_screen((40,0,40))[:2]
+                QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(round(x), round(y)))
+                type_value(window.dialog.widgets["offset"], 0)
+            capture(f"E-extrude-{mode}")
+            assert not window.dialog.err.isVisible(), window.dialog.err.text()
+            preview = sum(K.volume(shape) for shape in view.part_shapes.values())
+            expected = 12000 + 25 * math.pi * reach
+            assert abs(preview - expected) < .01, (mode,preview,expected)
+            results[mode] = preview
+
+        def record(name, reach):
+            capture("E-extrude-" + name)
+            assert not window.dialog.err.isVisible(), window.dialog.err.text()
+            observed = sum(K.volume(shape) for shape in view.part_shapes.values())
+            assert abs(observed - (12000 + 25 * math.pi * reach)) < .01, (name, observed)
+            results[name] = observed
+
+        choose_end("symmetric")
+        type_value(window.dialog.widgets["depth"], 10)
+        record("symmetric", 10)
+
+        choose_end("through")
+        through = 2 * math.sqrt(2600) + 10
+        record("through", through)
+        QTest.mouseClick(window.dialog.widgets["both"], Qt.LeftButton)
+        record("through-both", 2 * through)
+
+        choose_end("blind")
+        type_value(window.dialog.widgets["depth"], 5)
+        QTest.mouseClick(window.dialog.widgets["second"], Qt.LeftButton)
+        type_value(window.dialog.widgets["depth2"], 7)
+        record("two-blind-ends", 12)
+
+        QTest.mouseClick(window.dialog.widgets["second"], Qt.LeftButton)
+        type_value(window.dialog.widgets["depth"], 10)
+        record("before-depth-drag", 10)
+        m = next(manip for manip in view.manipulators if manip.get("drag", True))
+        base, tip, direction = view._manip_screen(m)
+        distance = math.dist(base, tip) / 2
+        start = QPoint(*(round(v) for v in tip + direction * 10))
+        finish = QPoint(*(round(v) for v in tip + direction * (10 + distance)))
+        QTest.mousePress(view, Qt.LeftButton, pos=start)
+        QTest.mouseMove(view, finish)
+        QTest.mouseRelease(view, Qt.LeftButton, pos=finish)
+        measured = float(window.dialog.feature["params"]["depth"])
+        assert 14 <= measured <= 16, measured
+        record("depth-drag", measured)
+
+        dialog_action("cancel")
+        return results
+
+    def open_profile_cases():
+        new_document()
+        sketch_setup()
+        activate_tool("line")
+        click_at((10, -10))
+        click_at((10, 10))
+        editor = window.sketcher._editor
+        type_value(editor, 20)
+        QTest.keyClick(editor, Qt.Key_Return)
+        point = pixel((10, 0))
+        dialog_action("ok")
+        QTest.mouseClick(toolbar("extrude"), Qt.LeftButton)
+        QTest.qWait(400)
+
+        def creation(value):
+            segment = next(b for b in window.dialog.widgets["creation"].buttons if b.property("value") == value)
+            QTest.mouseClick(segment, Qt.LeftButton)
+
+        creation("surface")
+        QTest.mouseClick(view, Qt.LeftButton, pos=point)
+        type_value(window.dialog.widgets["depth"], 5)
+        capture("E-extrude-open-surface")
+        assert not window.dialog.err.isVisible(), window.dialog.err.text()
+        area = sum(K.face_info(face)["area"] for shape in view.part_shapes.values() for face in K.faces(shape))
+        assert abs(area - 100) < .01, area
+        creation("thin")
+        type_value(window.dialog.widgets["thickness"], 2)
+        capture("E-extrude-open-thin")
+        assert not window.dialog.err.isVisible(), window.dialog.err.text()
+        preview = sum(K.volume(shape) for shape in view.part_shapes.values())
+        assert abs(preview - 200) < .01, preview
+        dialog_action("ok")
+        assert abs(volume() - preview) < 1e-5
+        capture("E-extrude-open-thin-committed")
+        return {"surface_mm2": area, "thin_mm3": volume()}
+
     def revolve_cases():
         new_document()
         sketch_setup()
@@ -375,7 +505,134 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             capture(f"E-revolve-{end}-committed")
             results[end] = {"volume_mm3": volume(), "preview_mm3": preview}
             assert len(window.doc.features) == 2
+        choose_feature(window.doc.features[-1]["id"], edit=True)
+        choice("end", "full")
+        dialog_action("ok")
+        QTest.mouseClick(toolbar("iso"), Qt.LeftButton)
+        QTest.qWait(550)
+        QTest.mouseClick(toolbar("chamfer"), Qt.LeftButton)
+        QTest.qWait(350)
+        radial = 20 / math.sqrt(2)
+        x, y = view.cam.to_screen((radial, -8, radial))[:2]
+        QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(round(x), round(y)))
+        type_value(window.dialog.widgets["distance"], 1)
+        for kind in ("equal", "two", "angle"):
+            choice("type", kind)
+            if kind == "two":
+                type_value(window.dialog.widgets["distance2"], 2)
+            elif kind == "angle":
+                type_value(window.dialog.widgets["angle"], 60)
+            capture(f"G-bushing-{kind}-preview")
+            assert not window.dialog.err.isVisible(), window.dialog.err.text()
+            preview = sum(K.volume(shape) for shape in view.part_shapes.values())
+            removed = {"equal": 59 / 3, "two": 116 / 3, "angle": 20 * math.sqrt(3) - 1}[kind] * math.pi
+            assert abs(preview - (results["full"]["volume_mm3"] - removed)) < .01, (kind, preview)
+            results["chamfer_" + kind] = {"preview_mm3": preview}
+        choice("type", "equal")
+        dialog_action("ok")
+        assert not window.doc.errors
+        rounded = volume()
+        assert abs(rounded - results["chamfer_equal"]["preview_mm3"]) < 1e-4
+        window.doc.path = str(output / "bushing-qt.fshape")
+        assert window.save()
+        capture("G-bushing-saved")
+        results["chamfer_equal"]["volume_mm3"] = rounded
         return results
+
+    def mounting_plate():
+        new_document()
+        QTest.mouseClick(toolbar("variable"), Qt.LeftButton)
+        QTest.qWait(250)
+        assert window.dialog.ftype == "measure_value"
+        kind = window.dialog.widgets["mtype"]
+        QTest.keyClick(kind, Qt.Key_Home)
+        for _ in range(next(i for i in range(kind.count()) if kind.itemData(i) == "fixed_length")):
+            QTest.keyClick(kind, Qt.Key_Down)
+        type_value(window.dialog.widgets["name"], "mounting_hole")
+        type_value(window.dialog.widgets["expr"], 4)
+        dialog_action("ok")
+        assert abs(window.doc.state.vars["mounting_hole"] - 4) < 1e-6
+        sketch_setup()
+        activate_tool("rect")
+        click_at((-30, -18))
+        click_at((30, 18))
+        for mm in (60, 36):
+            editor = window.sketcher._editor
+            type_value(editor, mm)
+            QTest.keyClick(editor, Qt.Key_Return)
+        activate_tool("circle")
+        click_at((-20, -10))
+        click_at((-18, -10))
+        editor = window.sketcher._editor
+        type_value(editor, "#mounting_hole")
+        QTest.keyClick(editor, Qt.Key_Return)
+        assert any("mounting_hole" in c.get("expr", "") for c in window.sketcher.sk.constraints)
+        activate_tool("line")
+        QTest.mouseClick(toolbar("construction"), Qt.LeftButton)
+        click_at((-27, 12))
+        click_at((27, 12))
+        if window.sketcher._editor:
+            QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
+        QTest.mouseClick(toolbar("construction"), Qt.LeftButton)
+        activate_tool("select")
+        click_at((-22, -10))
+        assert len(window.sketcher.selection) == 1, window.sketcher.selection
+        activate_tool("sk_lpattern")
+        click_at((12, 12))
+        for value in (3, 20):
+            editor = window.sketcher._editor
+            assert editor is not None
+            type_value(editor, value)
+            QTest.keyClick(editor, Qt.Key_Return)
+        assert sum(e["type"] == "circle" for e in window.sketcher.sk.entities.values()) == 3
+        capture("G-mount-pattern")
+        holes = [pixel((x, -10)) for x in (-20, 0, 20)]
+        dialog_action("ok")
+        QTest.mouseClick(toolbar("extrude"), Qt.LeftButton)
+        QTest.qWait(300)
+        choose_feature(window.doc.features[-1]["id"])
+        assert len(window.dialog.feature["params"]["regions"]) == 4
+        for hole in holes:
+            QTest.mouseClick(view, Qt.LeftButton, pos=hole)
+        assert len(window.dialog.feature["params"]["regions"]) == 1
+        type_value(window.dialog.widgets["depth"], 8)
+        capture("G-mount-extrude")
+        dialog_action("ok")
+        extruded = volume()
+        assert abs(extruded - (2160 - 12*math.pi)*8) < .001, extruded
+        QTest.mouseClick(toolbar("iso"), Qt.LeftButton)
+        QTest.qWait(550)
+        QTest.mouseClick(toolbar("fillet"), Qt.LeftButton)
+        QTest.qWait(350)
+        x, y = view.cam.to_screen((30, -18, 4))[:2]
+        QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(round(x), round(y)))
+        type_value(window.dialog.widgets["radius"], 3)
+        capture("G-mount-fillet")
+        assert not window.dialog.err.isVisible(), window.dialog.err.text()
+        dialog_action("ok")
+        shaped = volume()
+        assert abs(shaped - (extruded-9*8*(1-math.pi/4))) < .001, shaped
+        assert not window.doc.errors
+        window.doc.path = str(output / "mounting_plate-qt.fshape")
+
+        assert [f["type"] for f in window.doc.features] == ["measure_value", "sketch", "extrude", "fillet"]
+        assert window.doc.features[0]["params"]["name"] == "mounting_hole"
+        assert window.save()
+        view.cam.scale = 1 / 7.5
+        view.update()
+        capture("G-mount-saved")
+        QTest.keyClick(view, Qt.Key_5, Qt.ShiftModifier)
+        QTest.qWait(550)
+        x, y = view.cam.to_screen((0, 0, 8))[:2]
+        QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(round(x), round(y)))
+        QTest.mouseClick(toolbar("sketch"), Qt.LeftButton)
+        QTest.qWait(550)
+        assert window.sketcher is not None and abs(window.sketcher.plane.origin[2] - 8) < 1e-5
+        capture("A-face-sketch")
+        dialog_action("ok")
+        assert len(window.doc.features) == 4 and abs(volume() - shaped) < 1e-5
+        capture("A-face-sketch-finished")
+        return {"extruded_mm3": extruded, "finished_mm3": shaped}
 
     def dimension_cases():
         new_document()
@@ -414,10 +671,45 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             constraint = next(c for c in window.sketcher.sk.constraints if c["id"] == constraint["id"])
             assert abs(constraint["value"] - expected) < 1e-5, constraint
             results[kind] = constraint["value"]
+        sk = window.sketcher.sk
+        before = sk.to_dict()
+        activate_tool("dimension")
+        click_at((-32, 10))
+        click_at((-35, 20))
+        assert window.sketcher._editor is None and window.sketcher._flashing
+        assert sk.to_dict() == before
+        capture("C-diameter-overdefined")
+        activate_tool("circle")
+        click_at((25, -7))
+        click_at((29, -7))
+        editor = window.sketcher._editor
+        type_value(editor, 8)
+        QTest.keyClick(editor, Qt.Key_Return)
+        activate_tool("select")
+        click_at((-32, 10))
+        click_at((21, -7))
+        assert len(window.sketcher.selection) == 2
+        QTest.mouseClick(toolbar("equal"), Qt.LeftButton)
+        conflict = next(c for c in sk.constraints if c["type"] == "equal")
+        assert sk.status["bad"]
+        capture("C-manual-conflict")
+        activate_tool("select")
+        badge = next(rect for rect, cid in window.sketcher._glyph_rects if cid == conflict["id"])
+        QTest.mouseClick(view, Qt.LeftButton, pos=badge.center().toPoint())
+        QTest.keyClick(view, Qt.Key_Delete)
+        assert all(c["id"] != conflict["id"] for c in sk.constraints) and not sk.status["bad"]
+        capture("C-manual-conflict-removed")
         return results
 
     if reload_web:
-        recorded = json.loads((output / "browser.json").read_text(encoding="utf-8"))["projects"]
+        results = json.loads((output / "browser.json").read_text(encoding="utf-8"))
+        recorded = results.get("projects", {})
+        if "plate" in results:
+            recorded["mounting_plate"] = {"parts": 1, "after_mm3": results["plate"]["finished_mm3"]}
+
+        bushing = results.get("revolve", {}).get("chamfer_equal")
+        if bushing:
+            recorded["bushing"] = {"parts": 1, "after_mm3": bushing["volume_mm3"]}
         assert recorded, "Run the browser project audit before reloading web files"
         for name, result in recorded.items():
             path = output / f"{name}-web.fshape"
@@ -426,6 +718,11 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             assert not window.doc.errors
             assert len(window.doc.state.parts) == result["parts"]
             assert abs(volume() - result["after_mm3"]) < .01
+            if name == "mounting_plate":
+                assert [f["type"] for f in window.doc.features] == ["measure_value", "sketch", "extrude", "fillet"]
+                assert window.doc.features[0]["params"]["name"] == "mounting_hole"
+            if name == "bushing":
+                assert [f["type"] for f in window.doc.features] == ["sketch", "revolve", "chamfer"]
             capture(f"G-{name}-from-web")
         print(f"Qt rebuilt {len(recorded)} browser files")
         return
@@ -436,13 +733,19 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     QTest.qWait(250)
     assert window.doc is not None and view.isVisible()
     capture("A-01-document")
+    if projects_only:
+        data = {"actions": actions, "plate": mounting_plate(), "valid_gl": view.isValid(),
+                "platform": app.platformName()}
+        (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+        return
     if dimensions_only:
         data = {"actions": actions, "manual_dimensions": dimension_cases(), "valid_gl": view.isValid(),
                 "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
     if solids_only:
-        data = {"actions": actions, "revolve": revolve_cases(), "valid_gl": view.isValid(),
+        data = {"actions": actions, "revolve": revolve_cases(), "extrude_targets": extrude_targets(),
+                "open_profile": open_profile_cases(), "valid_gl": view.isValid(),
                 "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
@@ -551,8 +854,11 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     assert not window.doc.features
     data["drawing"] = drawing_cases()
     data["projects"] = projects()
+    data["plate"] = mounting_plate()
     data["history"] = history()
     data["revolve"] = revolve_cases()
+    data["extrude_targets"] = extrude_targets()
+    data["open_profile"] = open_profile_cases()
     data["manual_dimensions"] = dimension_cases()
     (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
     print(json.dumps(data))
@@ -566,6 +872,7 @@ if __name__ == "__main__":
     parser.add_argument("--history-only", action="store_true")
     parser.add_argument("--solids-only", action="store_true")
     parser.add_argument("--dimensions-only", action="store_true")
+    parser.add_argument("--projects-only", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    run(args.output, args.reload_web, args.edit_only, args.history_only, args.solids_only, args.dimensions_only)
+    run(args.output, args.reload_web, args.edit_only, args.history_only, args.solids_only, args.dimensions_only, args.projects_only)

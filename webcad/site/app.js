@@ -448,6 +448,15 @@ function renderModel(result,refit=false){
   b.dataset.feature=f.id;b.classList.toggle("selected",f.id===selected);
   if(message){b.classList.add("feature-error");b.title=message;}
   b.onclick=()=>{
+   if(profileMode()&&f.type==="sketch"&&$("solid-creation").value==="solid"&&$("solid-pick").value==="profile"){
+    const sketch=solidContext.catalog.sketches[f.id];
+    if(sketch?.regions){
+     saveRegionChecks();
+     solidProfiles.set(f.id,Array.from({length:sketch.regions},(_,i)=>i));
+     $("solid-sketch").value=f.id;fillRegions();syncSolidHighlights();schedulePreview();
+    }
+    return;
+   }
    if(solidKind&&f.type==="plane"&&["target","target2"].includes($("solid-pick").value)){
     const suffix=$("solid-pick").value==="target2"?"2":"";
     if($("solid-end"+suffix).value==="up_to_face"){setPicked("solid-target"+suffix,{kind:"plane",id:f.id});solidAutoDirection=true;syncSolidHighlights();schedulePreview();return;}
@@ -479,8 +488,11 @@ function buttons(){const active=sketchEditor?.active;
 }
 async function request(op,args={}){if(busy)throw Error("Вычисление уже выполняется");if(solidKind&&op!=="solid")closeSolid();if(sketchEditor.active&&!op.startsWith("sketch_"))throw Error("Сначала завершите эскиз");busy=true;buttons();$("errors").textContent="";$("errors").hidden=true;status("Вычисление…");try{const r=await call(op,args);status("Готово");return r;}catch(e){error(e);throw e;}finally{busy=false;buttons();}}
 async function run(op,args={},refit=false){try{const r=await request(op,args);if(r.file!==undefined){const bytes=op==="export"?Uint8Array.from(atob(r.file),c=>c.charCodeAt(0)):r.file;const url=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}));const a=document.createElement("a");a.href=url;a.download=r.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}else{if(["open","demo","new"].includes(op))selected=null;if(op==="solid"){solidOriginal=null;solidEdit=null;solidKind=null;solidContext=null;$("solid-dialog").hidden=true;}renderModel(r,refit);}return r;}catch(e){return null;}}
-const sketchEditor=new SketchEditor(request,(result,sketchView)=>{renderModel(result);restoreSketchCamera(sketchView);buttons();},error,call,updateScaleBar);
-async function startSketch(id=null){if(busy||sketchEditor.active)return;try{const args=id?{id}:facePick?{face:facePick}:{plane:$("plane").value};const result=await request("begin_sketch",args);$("edit").hidden=true;$("solid-dialog").hidden=true;solidKind=null;sketchEditor.show(result);$("hint").textContent="";buttons();invalidate();}catch(e){}}
+const diagnosticsPanel=$("errors").parentElement;
+const sketchEditor=new SketchEditor(request,(result,sketchView)=>{
+ diagnosticsPanel.append($("errors"));renderModel(result);restoreSketchCamera(sketchView);buttons();
+},error,call,updateScaleBar);
+async function startSketch(id=null){if(busy||sketchEditor.active)return;try{const args=id?{id}:facePick?{face:facePick}:{plane:$("plane").value};const result=await request("begin_sketch",args);$("edit").hidden=true;$("solid-dialog").hidden=true;solidKind=null;$("view").append($("errors"));sketchEditor.show(result);$("hint").textContent="";buttons();invalidate();}catch(e){}}
 const endOptions=[["up_to_next","До следующего"],["up_to_face","До грани / плоскости"],["up_to_part","До детали"],["up_to_vertex","До вершины"]];
 const extrudeEnds=[["blind","На глубину"],["symmetric","Симметрично"],["through","Насквозь"],...endOptions];
 const revolveEnds=[["full","Полный оборот"],["one","В одном направлении"],["symmetric","Симметрично"],["two","В двух направлениях"],...endOptions];
