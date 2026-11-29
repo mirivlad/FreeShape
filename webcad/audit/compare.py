@@ -113,6 +113,19 @@ def compare(output):
             assert math.isclose(qt["volume_mm3"], web["volume_mm3"], abs_tol=.01), (stage, qt, web)
             lines.append(f"| {stage} | {qt['features']} | {qt['volume_mm3']:.3f} | {', '.join(qt['errors']) or '—'} |")
 
+    if "manual_constraints" in desktop or "manual_constraints" in browser:
+        qt_cases, web_cases = desktop["manual_constraints"], browser["manual_constraints"]
+        assert qt_cases.keys() == web_cases.keys()
+        lines += ["", "## Manual sketch constraints", "", "| Case | Constraints | Geometry within 0.3 mm |",
+                  "| --- | --- | --- |"]
+        for name, qt in qt_cases.items():
+            web = web_cases[name]
+            constraints = Counter(c["type"] for c in qt["constraints"])
+            assert constraints == Counter(c["type"] for c in web["constraints"]), name
+            assert geometry_matches(qt, web), name
+            kinds = ", ".join(constraints.elements())
+            lines.append(f"| {name} | {kinds} | Yes |")
+
     if desktop.get("manual_dimensions") and browser.get("manual_dimensions"):
         lines += ["", "## Manual dimensions", "", "| Kind | Qt | Chromium |", "| --- | --- | --- |"]
         for name, value in desktop["manual_dimensions"].items():

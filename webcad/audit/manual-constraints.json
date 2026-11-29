@@ -1,0 +1,15 @@
+[
+  {"kind": "parallel", "shapes": [["line", [[-24, -12], [-8, -4]]], ["line", [[3, 8], [22, 12]]]], "picks": [[-16, -8], [12.5, 10]], "expected": ["parallel"]},
+  {"kind": "perpendicular", "shapes": [["line", [[-24, -12], [-8, -5]]], ["line", [[3, 2], [9, 15]]]], "picks": [[-16, -8.5], [6, 8.5]], "expected": ["perpendicular"]},
+  {"kind": "equal", "shapes": [["line", [[-24, -12], [-8, -4]]], ["line", [[4, 6], [22, 13]]]], "picks": [[-16, -8], [13, 9.5]], "expected": ["equal"]},
+  {"kind": "coincident", "shapes": [["point", [[-12, -8]]], ["point", [[8, 11]]]], "picks": [[-12, -8], [8, 11]], "expected": ["coincident"]},
+  {"kind": "concentric", "shapes": [["circle", [[-15, 11], [-10, 11]]], ["circle", [[15, -9], [22, -9]]]], "picks": [[-20, 11], [8, -9]], "expected": ["concentric"]},
+  {"kind": "midpoint", "shapes": [["line", [[-20, -8], [-5, -2]]], ["point", [[10, 9]]]], "picks": [[10, 9], [-12.5, -5]], "expected": ["midpoint"]},
+  {"kind": "fix", "shapes": [["circle", [[15, 8], [21, 8]]]], "picks": [[9, 8]], "expected": ["fix", "radius"]},
+  {"kind": "tangent", "shapes": [["line", [[-22, -8], [4, -5]]], ["circle", [[-12, 5], [-8, 5]]]], "picks": [[-9, -6.5], [-16, 5]], "expected": ["tangent"]},
+  {"kind": "horizontal", "shapes": [["line", [[-18, -11], [5, 2]]]], "picks": [[-6.5, -4.5]], "expected": ["horizontal"]},
+  {"kind": "vertical", "shapes": [["line", [[-18, -11], [4, 0]]]], "picks": [[-7, -5.5]], "expected": ["vertical"]},
+  {"kind": "symmetric", "shapes": [["point", [[-14, -6]]], ["point", [[9, 8]]], ["line", [[0, -17], [0, 17]]]], "picks": [[-14, -6], [9, 8], [0, 8]], "expected": ["symmetric"]},
+  {"id": "point-on", "kind": "coincident", "shapes": [["point", [[8, 11]]], ["line", [[-22, -12], [1, -6]]]], "picks": [[8, 11], [-10.5, -9]], "expected": ["point_on"]},
+  {"id": "normal-to-circle", "kind": "perpendicular", "shapes": [["line", [[-22, -8], [-4, -1]]], ["circle", [[12, 7], [17, 7]]]], "picks": [[-13, -4.5], [7, 7]], "expected": ["normal"]}
+]

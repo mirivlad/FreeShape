@@ -792,6 +792,35 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         assert not window.doc.errors
         return {"repaired_mm3": volume()}
 
+    def manual_constraints():
+        cases = json.loads(Path(__file__).with_name("manual-constraints.json").read_text(encoding="utf-8"))
+        results = {}
+        for case in cases:
+            kind = case["kind"]
+            name = case.get("id", kind)
+            new_document()
+            sketch_setup()
+            for tool, points in case["shapes"]:
+                activate_tool(tool)
+                for point in points:
+                    click_at(point)
+                if window.sketcher._editor:
+                    QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
+            activate_tool("select")
+            for point in case["picks"]:
+                click_at(point)
+            assert len(window.sketcher.selection) == len(case["picks"]), kind
+            capture(f"C-manual-{name}-selected")
+            QTest.mouseClick(toolbar(kind), Qt.LeftButton)
+            sketch = window.sketcher.sk.to_dict()
+            constraints = [c["type"] for c in sketch["constraints"]]
+            assert all(t in constraints for t in case["expected"]), (kind, constraints)
+            assert not window.sketcher.sk.status["bad"]
+            capture(f"C-manual-{name}-solved")
+            results[name] = sketch
+            dialog_action("cancel")
+        return results
+
     def dimension_cases():
         new_document()
         sketch_setup()
@@ -897,8 +926,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
     if dimensions_only:
-        data = {"actions": actions, "manual_dimensions": dimension_cases(), "valid_gl": view.isValid(),
-                "platform": app.platformName()}
+        data = {"actions": actions, "manual_constraints": manual_constraints(),
+                "manual_dimensions": dimension_cases(), "valid_gl": view.isValid(), "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
     if solids_only:
@@ -1033,6 +1062,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["open_profile"] = open_profile_cases()
     data["open_revolve"] = open_profile_cases("revolve")
     data["revolve_references"] = revolve_references()
+    data["manual_constraints"] = manual_constraints()
     data["manual_dimensions"] = dimension_cases()
     (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
     print(json.dumps(data))

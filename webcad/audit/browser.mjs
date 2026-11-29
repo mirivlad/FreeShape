@@ -527,6 +527,37 @@ try{
   }
   return results;
  }
+ async function manualConstraints(){
+  const results={};
+  const cases=JSON.parse(await fs.readFile(new URL("./manual-constraints.json",import.meta.url),"utf8"));
+  const revision=()=>page.locator("#sk-info").getAttribute("data-revision");
+  for(const {id,kind,shapes,picks,expected} of cases){
+   const name=id||kind;
+   await documentMenu("new");await volume(0);await startSketch();
+   for(const [tool,points] of shapes){
+    await activateTool(tool);
+    const before=await revision();
+    for(const point of points)await page.mouse.click(...await pixel(...point));
+    await waitSketchRevision(before);
+    if(await offer.isVisible())await offer.press("Escape");
+   }
+   await activateTool("select");
+   for(const point of picks)await page.mouse.click(...await pixel(...point));
+   assert.match(await page.locator("#sk-info").textContent(),new RegExp("выбрано: "+picks.length+"$"),kind);
+   await capture(`C-manual-${name}-selected`);
+   const before=await revision();
+   const button=page.locator(`[data-constraint="${kind}"]`);
+   if(!(await button.isVisible()))await button.locator("xpath=ancestor::details[1]/summary").click();
+   await button.click();await waitSketchRevision(before);
+   assert.equal(await page.locator("#sk-constraints .bad").count(),0);
+   await capture(`C-manual-${name}-solved`);
+   await page.locator("#sk-finish").click();await cv.waitFor({state:"hidden"});
+   const sketch=JSON.parse(await saveDocument()).features.at(-1).params.sketch;
+   assert(expected.every(type=>sketch.constraints.some(c=>c.type===type)),kind);
+   results[name]=sketch;
+  }
+  return results;
+ }
  async function dimensionCases(){
   await documentMenu("new");await volume(0);await startSketch();
   for(const [tool,points] of [
@@ -656,7 +687,16 @@ try{
     await page.locator("#sk-op-font").selectOption(test.font);
     await page.locator("#sk-op-text").fill(test.text);
     const stage=`${prefix}-parameters`;
-    await page.locator("#sk-op-prompt").screenshot({path:path.join(output,stage+"-web.png")});actions.push(stage);
+    const form=page.locator("#sk-op-prompt");
+    const [dialog,canvas,text,font,size,bold,italic,cancel,apply]=await Promise.all(
+     [form,cv,...["text","font","size","bold","italic","cancel","apply"].map(id=>page.locator("#sk-op-"+id))].map(el=>el.boundingBox()));
+    assert.equal(dialog.width,438);
+    assert(Math.abs(dialog.x+dialog.width/2-canvas.x-canvas.width/2)<2);
+    assert.equal(text.x,font.x);assert.equal(font.x,size.x);
+    assert.equal(bold.y,italic.y);
+    assert(cancel.x+cancel.width<=apply.x&&dialog.x+dialog.width-apply.x-apply.width<16);
+    await page.waitForFunction(()=>!document.querySelector("#sk-op-apply").disabled);
+    await form.screenshot({path:path.join(output,stage+"-web.png")});actions.push(stage);
     await page.locator("#sk-op-apply").click();
    }
    for(const [key,value] of test.parameters||[]){
@@ -699,8 +739,9 @@ try{
   const plate=await mountingPlate();
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,plate},null,2));
  }else if(process.argv.includes("--dimensions-only")){
+  const manual_constraints=await manualConstraints();
   const manual_dimensions=await dimensionCases();
-  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,manual_dimensions},null,2));
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,manual_constraints,manual_dimensions},null,2));
  }else if(process.argv.includes("--solids-only")){
   const revolve=await revolveCases(),extrude_targets=await extrudeTargets(),open_profile=await openProfileCases();
   const open_revolve=await openProfileCases("revolve"),revolve_references=await revolveReferences();
@@ -908,9 +949,9 @@ try{
  const open_profile=await openProfileCases();
  const open_revolve=await openProfileCases("revolve");
  const revolve_references=await revolveReferences();
- const manual_dimensions=await dimensionCases();
+ const manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases();
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
-  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,drawing,click_away,projects,history,revolve,extrude_targets,open_profile,open_revolve,revolve_references,manual_dimensions,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
+  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,drawing,click_away,projects,history,revolve,extrude_targets,open_profile,open_revolve,revolve_references,manual_constraints,manual_dimensions,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
  }
 }finally{
  await browser.close();

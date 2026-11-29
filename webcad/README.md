@@ -361,3 +361,9 @@ end, variable-radius Fillet, and replacement of a missing model edge.
 A click on the next corner closes the current sketch-operation field and
 acts on the next corner as soon as the worker returns the updated sketch.
 A click selects a dimension label for Delete. A double-click edits it.
+
+## 0.4.1-preview.9 — CAD text form and manual constraints
+
+The CAD text dialog uses horizontal parameter rows and is centered on the
+sketch viewport. The paired audit checks the layout and 13 manual sketch
+constraints applied to preselected geometry, including point-on and normal.

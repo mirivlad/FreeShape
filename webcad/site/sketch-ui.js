@@ -191,12 +191,12 @@ export class SketchEditor {
   const font=e.font||fonts[0],opts=fonts.includes(font)?fonts:[font,...fonts];
   const fields=[
    {key:"text",label:"Текст",value:e.expr||e.text||"",kind:"text"},
-   {key:"expression",label:"Выражение с переменными",value:!!e.expr,kind:"boolean"},
+   {key:"expression",label:"Из переменных",value:!!e.expr,kind:"boolean"},
    {key:"font",label:"Шрифт",value:font,kind:"choice",options:opts},
    {key:"size",label:"Размер, мм",value:e.size||10,kind:"number"},
-   {key:"angle",label:"Поворот, °",value:e.angle||0,kind:"angle"},
    {key:"bold",label:"Полужирный",value:!!e.bold,kind:"boolean"},
-   {key:"italic",label:"Курсив",value:!!e.italic,kind:"boolean"}
+   {key:"italic",label:"Курсив",value:!!e.italic,kind:"boolean"},
+   {key:"angle",label:"Угол, °",value:e.angle||0,kind:"angle"}
   ];
   this.startOperation({tool:"text",point,id},id?this.state.draft.points[e.p]:point.uv,fields);
  }
@@ -206,9 +206,14 @@ export class SketchEditor {
   this.opSession={args,anchor,fields,version:0,valid:false,index:0,inline,confirmation:null};this.opView=null;this.mouse=null;
   const form=$("sk-op-prompt"),container=$("sk-op-fields");container.replaceChildren();
   form.classList.toggle("inline-operation",inline);
+  form.classList.toggle("text-operation",!inline);
   $("sk-op-title").textContent=editHints[args.tool];$("sk-op-error").textContent="";
   for(const f of fields){
    const label=document.createElement("label"),input=document.createElement(f.kind==="choice"?"select":"input");
+   label.dataset.field=f.key;
+   if(f.key==="bold"){
+    const caption=document.createElement("span");caption.textContent="Стиль";container.append(caption);
+   }
    input.dataset.opField=f.key;input.id="sk-op-"+f.key;
    if(f.kind==="boolean"){
     input.type="checkbox";input.checked=f.value;label.className="sk-op-check";label.append(input,f.label);
@@ -235,10 +240,16 @@ export class SketchEditor {
   if(args.tool==="text"&&!args.id)$("sk-op-apply").disabled=true;else this.queueOperation();
  }
  positionOperation(){
-  if(!this.opSession)return;const form=$("sk-op-prompt"),p=this.screen(this.opSession.anchor);
-  const inline=this.opSession.inline;
-  form.style.left=Math.max(6,Math.min(this.w-form.offsetWidth-6,p[0]+(inline?15:45)))+"px";
-  form.style.top=Math.max(6,Math.min(this.h-form.offsetHeight-6,p[1]-(inline?38:26)))+"px";
+  if(!this.opSession)return;
+  const form=$("sk-op-prompt"),w=this.w-form.offsetWidth,h=this.h-form.offsetHeight;
+  if(this.opSession.inline){
+   const [x,y]=this.screen(this.opSession.anchor);
+   form.style.left=Math.max(6,Math.min(w-6,x+15))+"px";
+   form.style.top=Math.max(6,Math.min(h-6,y-38))+"px";
+  }else{
+   form.style.left=Math.max(6,w/2)+"px";
+   form.style.top=Math.max(6,h/2)+"px";
+  }
  }
  operationArgs(){
   const s=this.opSession,args={...s.args};for(const f of s.fields){const input=$("sk-op-"+f.key);args[f.key]=f.kind==="boolean"?input.checked:input.value.trim();}return args;
