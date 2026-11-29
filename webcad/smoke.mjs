@@ -80,7 +80,7 @@ try {
  await page.locator('[data-tool="select"]').click();
  await page.mouse.click(sk.x+sk.width/2+15*unit,sk.y+sk.height/2-20*unit);
  await page.locator("#sk-value").fill("30");
- await page.locator(".tool-menu summary").click();await page.locator('[data-constraint="distance"]').click();
+ await page.locator('[aria-label="Размеры"]').click();await page.locator('[data-constraint="distance"]').click();
  await page.locator("#sk-constraints input").waitFor({state:"visible"});
  await noError();
  await page.locator("#dimension-overlay .dimension-label").waitFor({state:"visible"});
@@ -685,7 +685,7 @@ try {
  assert.equal(JSON.parse((await save()).toString()).units,"in");
  await page.locator("#sketch").click();await page.locator("#sketch-canvas").waitFor({state:"visible"});
  await page.locator('[data-tool="line"]').click();await conAt(-25,-10,true);await conAt(-5,-10,true);await objects(1);
- await page.locator(".tool-menu summary").click();await page.locator('[data-tool="dimension"]').click();
+ await page.locator('[aria-label="Размеры"]').click();await page.locator('[data-tool="dimension"]').click();
  const beforeDimension=await page.locator("#sk-info").getAttribute("data-revision");
  await conAt(-15,-10,true);
  await page.mouse.move(...await screenPoint(-15,-20));
@@ -790,9 +790,124 @@ try {
   assert(circles.every(e=>Math.abs(e.r-5)<.01));
   console.log("PASS "+tool+" native file");
  }
+ // The remaining desktop drawing tools use the same native entities and constraints.
+ async function startDrawing(tool){
+  await menuCommand("new");await volume(0);
+  await page.locator("#sketch").click();await page.locator("#sketch-canvas").waitFor({state:"visible"});
+  await page.locator("#sk-more-draw summary").click();
+  await page.locator('[data-tool="'+tool+'"]').click();
+ }
+ async function finishDrawing(){
+  await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
+  return JSON.parse((await save()).toString()).features.at(-1).params.sketch;
+ }
+ await startDrawing("line_mid");await conAt(-10,5,true);await conAt(5,8,true);await objects(1);
+ const midline=await finishDrawing(),midRule=midline.constraints.find(c=>c.type==="midpoint");
+ const centredLine=midline.entities[midRule.refs[1]];
+ assert(Math.abs(midline.points[centredLine.p1][0]+25)<.15);
+ assert(Math.abs(midline.points[midRule.refs[0]][0]+10)<.15);
+ console.log("PASS midpoint line uses a native editable midpoint constraint");
+
+ await startDrawing("rect3");await conAt(-18,-12,true);await conAt(-6,0,true);await conAt(-12,6,true);await objects(4);
+ const rotated=await finishDrawing();assert.equal(rotated.constraints.filter(c=>c.type==="perpendicular").length,3);
+ await page.locator("#extrude").click();
+ await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-1440)<20);
+ await page.locator("#solid-cancel").click();
+ console.log("PASS oriented three-point rectangle gives a native extrudable area");
+
+ await startDrawing("hexagon");await conAt(-8,0,true);await conAt(2,0,true);await objects(7);
+ await page.locator("#sk-offer-value").fill("20");await page.locator("#sk-offer-value").press("Enter");
+ await conCount("distance",1);
+ const hex=await finishDrawing();
+ const flat=hex.constraints.find(c=>c.type==="distance");
+ assert.equal(flat.value,20);assert.equal(flat.refs.length,2);
+ await page.locator("#extrude").click();
+ await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-2000*Math.sqrt(3))<.1);
+ await page.locator("#solid-cancel").click();
+ console.log("PASS dedicated hexagon and exact across-flats dimension");
+
+ await startDrawing("arc_center");await conAt(-10,0,true);await conAt(0,0,true);
+ await page.keyboard.down("Shift");
+ for(const pos of [[-10,-10],[-20,0],[-10,10]])await page.mouse.move(...await screenPoint(...pos),{steps:5});
+ await page.mouse.click(...await screenPoint(-10,10));await page.keyboard.up("Shift");await objects(1);
+ const swept=await finishDrawing(),ac=Object.values(swept.entities)[0];
+ assert(Math.abs(swept.points[ac.p1][1]-10)<.2&&Math.abs(swept.points[ac.p2][0])<.2);
+ console.log("PASS centre arc follows the clockwise sweep over 180 degrees");
+
+ await startDrawing("arc_tan");await page.locator('[data-tool="line"]').click();
+ await conAt(-15,10,true);await conAt(-5,10,true);await objects(1);
+ await page.locator("#sk-more-draw summary").click();await page.locator('[data-tool="arc_tan"]').click();
+ await conAt(-5,10);await conAt(5,20,true);await objects(2);await conCount("tangent",1);
+ const tangentArc=await finishDrawing(),tangentRule=tangentArc.constraints.find(c=>c.type==="tangent");
+ assert.equal(tangentArc.entities[tangentRule.refs[0]].type,"arc");
+ console.log("PASS tangent arc continues the selected line endpoint");
+
+ await startDrawing("conic");await conAt(-15,-5,true);await conAt(5,-5,true);await conAt(-5,8,true);
+ await page.locator("#sk-op-value").fill("1");
+ await page.waitForFunction(()=>document.querySelector("#sk-op-error").textContent.includes("Rho"));
+ await page.locator("#sk-op-value").fill("0.6");
+ await page.locator("#sk-op-apply").click();await objects(1);
+ await page.locator('[data-tool="select"]').click();
+ await page.mouse.dblclick(...await screenPoint(-5,2.8));
+ assert.equal(await page.locator("#sk-op-value").inputValue(),"0.6");
+ await page.locator("#sk-op-value").fill("0.5");await page.locator("#sk-op-apply").click();await objects(1);
+ const conic=Object.values((await finishDrawing()).entities)[0];
+ assert(conic.poles);assert.equal(conic.rho,.5);assert(Math.abs(conic.weights[1]-1)<1e-12);
+ console.log("PASS conic validates rho and saves native rational weights");
+
+ await startDrawing("spline_cp");await conAt(-16,-5,true);await conAt(-6,10,true);await conAt(7,-4,true);
+ await page.locator("#sk-spline-closed").check();await page.locator("#sk-spline-done").click();await objects(1);
+ const poleSpline=Object.values((await finishDrawing()).entities)[0];assert(poleSpline.poles&&poleSpline.closed);
+ assert.equal(poleSpline.pts.length,3);
+ console.log("PASS closed control-point spline saves its poles");
+
+ await startDrawing("ellipse_arc");
+ for(const p of [[-11,0],[1,0],[-11,5],[5,0],[-11,8]])await conAt(...p,true);
+ await objects(2);
+ const ellArc=Object.values((await finishDrawing()).entities).find(e=>e.type==="ellipse_arc");
+ assert(Math.abs(ellArc.r-5)<.2);
+ console.log("PASS elliptical arc preserves its native minor radius");
+
+ await menuCommand("new");await volume(0);
+ let markInput=["mark",'"Ф8"'];const setMark=async d=>d.accept(markInput.shift());
+ page.on("dialog",setMark);await menuCommand("variable");
+ await page.waitForFunction(()=>document.querySelector("#features").textContent.includes("#mark"));
+ page.off("dialog",setMark);
+ await page.locator("#sketch").click();await page.locator("#sketch-canvas").waitFor({state:"visible"});
+ await page.locator("#sk-more-draw summary").click();await page.locator('[data-tool="text"]').click();
+ await conAt(-18,-6,true);
+ await page.locator("#sk-op-text").fill("#ma");
+ await page.locator("#variable-completion [data-variable-name=mark]").click();
+ await page.locator("#sk-op-expression").check();
+ await page.locator("#sk-op-font").selectOption("Liberation Serif");
+ await page.locator("#sk-op-size").fill("12");
+ await page.locator("#sk-op-bold").check();await page.locator("#sk-op-italic").check();
+ await page.locator("#sk-op-angle").fill("15");
+ await page.locator("#sk-op-apply").click();await objects(1);
+ await page.screenshot({path:"webcad-native-text.png"});
+ await page.locator("#sk-undo").click();await objects(0);
+ await page.locator("#sk-redo").click();await objects(1);
+ await page.locator('[data-tool="select"]').click();await page.mouse.dblclick(...await screenPoint(-14,0));
+ assert.equal(await page.locator("#sk-op-text").inputValue(),"#mark");
+ await page.locator("#sk-op-angle").fill("0");await page.locator("#sk-op-apply").click();
+ await page.locator("#sk-op-prompt").waitFor({state:"hidden"});
+ const cadText=Object.values((await finishDrawing()).entities)[0];
+ assert.equal(cadText.text,"Ф8");assert.equal(cadText.expr,"#mark");assert.equal(cadText.angle,0);
+ assert(cadText.bold&&cadText.italic);assert.equal(cadText.font,"Liberation Serif");
+ await page.locator("#extrude").click();
+ await page.locator("#solid-dialog").waitFor({state:"visible"});
+ const glyphs=page.locator("#solid-regions input:checked");
+ assert.equal(await glyphs.count(),2);
+ const glyphArea=await glyphs.evaluateAll(nodes=>nodes.reduce((total,node)=>total+Number(node.dataset.area),0));
+ await page.locator("#solid-value").fill("2");await page.locator("#solid-apply").click();await volume(glyphArea*2,.1);
+ const textFile=await save();await open(textFile);await volume(glyphArea*2,.1);
+ console.log("PASS Cyrillic font contours with expression, style, editing, extrusion and native reload");
+
  await menuCommand("offline");
  await page.waitForFunction(()=>document.body.dataset.offline==="ready"||document.querySelector("#errors").textContent.trim(),{},{timeout:240000});await noError();
  await context.setOffline(true);await page.reload();await ready();await volume(0);
  await open(created);await volume(expected,0.1);
+ await open(textFile);await volume(2*glyphArea,.1);
+ console.log("PASS native CAD text rebuilds in offline Chromium");
  console.log("WASM smoke PASS: actual CAD edit, creation, exports and offline");
 } finally {await browser.close();}

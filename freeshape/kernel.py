@@ -5,8 +5,12 @@ works with plain Python/numpy data.
 """
 from __future__ import annotations
 
+import json
 import math
+import os
+from pathlib import Path
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import numpy as np
 
@@ -615,6 +619,11 @@ def spline_sample(pts, closed=False, n=64, poles=False, weights=None) -> np.ndar
 _FONT_CACHE: dict = {}
 
 
+@lru_cache(maxsize=1)
+def web_font_catalog(directory):
+    return json.loads((Path(directory) / "index.json").read_text(encoding="utf-8"))
+
+
 def text_shape(text, font="Arial", size=10.0, bold=False, italic=False):
     """Text as flat faces (one per glyph, letters like "o" with their holes), bottom-left at the origin in XY.
     Uses the computer's fonts; an unknown font falls back to one that exists."""
@@ -622,15 +631,30 @@ def text_shape(text, font="Arial", size=10.0, bold=False, italic=False):
     hit = _FONT_CACHE.get(key)
     if hit is not None:
         return hit
-    from OCP.StdPrs import StdPrs_BRepFont, StdPrs_BRepTextBuilder
-    from OCP.Font import (Font_FA_Regular, Font_FA_Bold, Font_FA_Italic, Font_FA_BoldItalic,
-                          Font_StrictLevel_Any)
-    from OCP.TCollection import TCollection_AsciiString
-    from OCP.NCollection import NCollection_String
     if not str(text).strip() or size <= 0:
         shp = TopoDS_Compound()
         BRep_Builder().MakeCompound(shp)
+    elif os.environ.get("FREESHAPE_WEB_FONT_DIR"):
+        from OCP.StdPrs import StdPrs_BRepFont, StdPrs_BRepTextBuilder
+        from OCP.NCollection import NCollection_Utf8String
+
+        folder = Path(os.environ["FREESHAPE_WEB_FONT_DIR"])
+        families = web_font_catalog(str(folder))
+        aliases = {"Arial": "Liberation Sans", "Times New Roman": "Liberation Serif",
+                   "Courier New": "Liberation Mono"}
+        styles = families.get(aliases.get(font, font), families["Liberation Sans"])
+        path = folder / styles[int(bool(bold)) + 2 * int(bool(italic))]
+        f = StdPrs_BRepFont()
+        if not f.Init(NCollection_Utf8String(str(path)), float(size), 0):
+            raise KernelError(f"No font available for the text (looked for {font})")
+        shp = StdPrs_BRepTextBuilder().Perform(f, NCollection_Utf8String(str(text)), gp_Ax3())
     else:
+        from OCP.StdPrs import StdPrs_BRepFont, StdPrs_BRepTextBuilder
+        from OCP.Font import (Font_FA_Regular, Font_FA_Bold, Font_FA_Italic, Font_FA_BoldItalic,
+                              Font_StrictLevel_Any)
+        from OCP.TCollection import TCollection_AsciiString
+        from OCP.NCollection import NCollection_String
+
         aspect = (Font_FA_BoldItalic if bold and italic else Font_FA_Bold if bold else
                   Font_FA_Italic if italic else Font_FA_Regular)
         f = StdPrs_BRepFont()

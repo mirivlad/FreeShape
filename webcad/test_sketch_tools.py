@@ -15,6 +15,121 @@ class SketchTools(unittest.TestCase):
         return bridge.call({"op": "sketch_draw", "tool": tool,
                             "points": [{"uv": p, "free": True} for p in coords], **args})
 
+    def test_midline_and_three_point_rectangle(self):
+        r=self.draw("line_mid",[(10,10),(15,13)])
+        eid,e=next(iter(r["draft"]["entities"].items()))
+        self.assertEqual(r["draft"]["points"][e["p1"]],[5,7])
+        c=next(c for c in r["draft"]["constraints"] if c["type"]=="midpoint")
+        self.assertEqual(c["refs"][1],eid)
+        self.assertEqual(r["draft"]["points"][c["refs"][0]],[10,10])
+        bridge.call({"op":"sketch_undo"})
+        r=self.draw("rect3",[(10,10),(20,20),(15,25)])
+        self.assertAlmostEqual(r["regions"][0]["area"],100,places=5)
+        self.assertEqual(sum(c["type"]=="perpendicular" for c in r["draft"]["constraints"]),3)
+
+    def test_hexagon_across_flats_dimension(self):
+        r=self.draw("hexagon",[(15,15),(21,15)])
+        self.assertAlmostEqual(r["regions"][0]["area"],54*math.sqrt(3),places=5)
+        self.assertEqual(len(r["draft"]["entities"]),7)
+        offer=r["offers"][0]
+        self.assertAlmostEqual(offer["value"],6*math.sqrt(3),places=5)
+        r=bridge.call({"op":"sketch_offer_dimension","refs":offer["refs"],"kind":"distance","value":"20 mm"})
+        self.assertAlmostEqual(r["regions"][0]["area"],200*math.sqrt(3),places=4)
+
+    def test_center_arc_sweep_and_tangent_arc(self):
+        for clockwise,angle in ((False,math.pi/2),(True,3*math.pi/2)):
+            with self.subTest(clockwise=clockwise):
+                self.setUp()
+                r=self.draw("arc_center",[(30,20),(40,20),(30,35)],clockwise=clockwise)
+                eid=next(iter(r["draft"]["entities"]))
+                a,b=bridge.draft["sketch"].arc_angles(eid)
+                self.assertAlmostEqual(b-a,angle)
+        self.setUp()
+        r=self.draw("line",[(2,0),(12,0)])
+        line,e=next(iter(r["draft"]["entities"].items()))
+        req={"tool":"arc_tan","points":[{"uv":[12,0],"ref":{"kind":"point","id":e["p2"]}},{"uv":[22,10]}]}
+        before=bridge.sketch_snapshot()
+        p=bridge.call({"op":"sketch_construction_preview",**req})
+        self.assertEqual(bridge.sketch_snapshot(),before)
+        self.assertTrue(p["paths"])
+        r=bridge.call({"op":"sketch_draw",**req})
+        arc,e=next((eid,e) for eid,e in r["draft"]["entities"].items() if e["type"]=="arc")
+        self.assertAlmostEqual(r["draft"]["points"][e["c"]][0],12)
+        self.assertAlmostEqual(r["draft"]["points"][e["c"]][1],10)
+        self.assertTrue(any(c["type"]=="tangent" and c["refs"]==[arc,line] for c in r["draft"]["constraints"]))
+
+    def test_conic_control_spline_and_ellipse_arc(self):
+        req={"tool":"conic","points":[{"uv":[0,0]},{"uv":[10,0]},{"uv":[5,8]}],"value":"0.6"}
+        r=bridge.call({"op":"sketch_operation",**req})
+        c=next(iter(r["draft"]["entities"].values()))
+        self.assertTrue(c["poles"])
+        self.assertAlmostEqual(c["weights"][1],1.5)
+        before=bridge.sketch_snapshot()
+        with self.assertRaises(ValueError):
+            bridge.call({"op":"sketch_operation",**{**req,"value":"1"}})
+        self.assertEqual(bridge.sketch_snapshot(),before)
+        eid=next(iter(r["draft"]["entities"]))
+        r=bridge.call({"op":"sketch_operation","tool":"conic","id":eid,"value":"0.4"})
+        self.assertAlmostEqual(r["draft"]["entities"][eid]["weights"][1],2/3)
+        bridge.call({"op":"sketch_undo"})
+        bridge.call({"op":"sketch_undo"})
+        r=self.draw("spline_cp",[(2,0),(8,10),(12,0)],closed=True)
+        self.assertTrue(next(iter(r["draft"]["entities"].values()))["closed"])
+        self.assertTrue(next(iter(r["draft"]["entities"].values()))["poles"])
+        r=self.draw("ellipse_arc",[(30,20),(40,20),(30,25),(45,20),(30,28)])
+        eid,e=next((i,e) for i,e in r["draft"]["entities"].items() if e["type"]=="ellipse_arc")
+        self.assertEqual(r["draft"]["points"][e["p1"]],[40,20])
+        self.assertAlmostEqual(r["draft"]["points"][e["p2"]][1],25)
+        a,b=bridge.draft["sketch"].ellipse_arc_params(eid)
+        self.assertAlmostEqual(b-a,math.pi/2)
+        bridge.call({"op":"sketch_finish"})
+        self.assertFalse(bridge.doc.errors)
+
+    def test_native_cad_text_expression_and_extrusion(self):
+        bridge.call({"op":"sketch_cancel"})
+        bridge.call({"op":"variable","name":"mark","expr":'"Ф8"'})
+        bridge.call({"op":"begin_sketch","plane":"Top"})
+        req={"tool":"text","point":{"uv":[5,5]},"text":"#mark","expression":True,
+             "font":"Liberation Serif","bold":True,"italic":True,"size":"10","angle":"15"}
+        before=bridge.sketch_snapshot()
+        r=bridge.call({"op":"sketch_operation_preview",**req})
+        self.assertEqual(bridge.sketch_snapshot(),before)
+        self.assertGreater(len(r["text_boxes"]),0)
+        result=bridge.call({"op":"sketch_operation",**req})
+        self.assertEqual(result["draft"],r["draft"])
+        eid,e=next(iter(result["draft"]["entities"].items()))
+        self.assertEqual(e["text"],"Ф8")
+        self.assertEqual(e["expr"],"#mark")
+        self.assertTrue(e["bold"] and e["italic"])
+        self.assertGreater(len(result["curves"][eid]),4)
+        self.assertEqual(len(result["regions"]),2)
+        bridge.call({"op":"sketch_finish"})
+        sketch=bridge.doc.features[-1]["id"]
+        r=bridge.call({"op":"solid","kind":"extrude","sketch":sketch,"regions":[0,1],"value":2})
+        expected=2*sum(region["area"] for region in result["regions"])
+        self.assertAlmostEqual(r["volume"],expected,places=4)
+        bridge.call({"op":"open","content":bridge.doc.to_json()})
+        self.assertFalse(bridge.doc.errors)
+        variable=bridge.doc.features[0]["id"]
+        changed=bridge.call({"op":"variable","id":variable,"name":"mark","expr":'"Ф9"'})
+        self.assertFalse(bridge.doc.errors)
+        self.assertNotAlmostEqual(changed["volume"],expected,places=2)
+        reopened=bridge.call({"op":"begin_sketch","id":sketch})
+        self.assertEqual(reopened["draft"]["entities"][eid]["text"],"Ф9")
+
+    def test_engrave_text_with_native_cut(self):
+        bridge.call({"op":"sketch_cancel"})
+        bridge.call({"op":"demo"})
+        bridge.call({"op":"begin_sketch","plane":"Top"})
+        r=bridge.call({"op":"sketch_operation","tool":"text","point":{"uv":[5,5]},
+                       "text":"Ф8","font":"Liberation Sans","size":"10","angle":"0"})
+        area=sum(region["area"] for region in r["regions"])
+        bridge.call({"op":"sketch_finish"})
+        sketch=bridge.doc.features[-1]["id"]
+        cut=bridge.call({"op":"solid","kind":"extrude","operation":"remove","sketch":sketch,
+                         "regions":list(range(len(r["regions"]))),"value":"2"})
+        self.assertAlmostEqual(cut["volume"],12000-2*area,places=4)
+
     def test_ellipse(self):
         result = self.draw("ellipse", [(0, 0), (20, 0), (0, 10)])
         eid, e = next((i, e) for i, e in result["draft"]["entities"].items() if e["type"] == "ellipse")

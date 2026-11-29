@@ -21,3 +21,7 @@
 #dimension-overlay.operation-preview *{pointer-events:none!important}
 
 #sk-dimension-preview{pointer-events:none;border-color:#a4c9f2;color:#e0efff}
+
+#sk-more-draw button img{width:18px;height:18px;margin-right:7px;vertical-align:middle}
+
+#sk-op-fields .sk-op-check{display:flex;align-items:center;gap:6px}#sk-op-fields .sk-op-check input{width:auto}

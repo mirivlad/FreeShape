@@ -46,3 +46,11 @@ of unresolved references, cursor offsets, dimension preview and redundancy,
 and document units. Still compare model-derived automatic dimensions, curve
 and occlusion picking, sketch operation modes, and remaining native dialog
 combinations before accepting the stage.
+
+## Practical comparison for implemented tools
+
+Confirm functional, visual and behavioral parity separately. Reproduce the
+same scenario in the running Qt and Chromium workbenches. Keep paired captures,
+record the input sequence and geometry, then repeat the scenario after fixes.
+Cover keyboard and pointer control, selection, intermediate feedback, editing
+and error recovery as applicable. Keep new tool work on hold during this audit.

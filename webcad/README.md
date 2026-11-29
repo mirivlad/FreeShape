@@ -45,19 +45,17 @@ Demo: 40 x 30 x 10 mm, volume 12000 mm³. Select Extrude and set depth to 20;
 volume must become 24000 mm³. Download .fshape, reopen it, export STEP/STL.
 CI uses a real Chromium browser and disables networking after offline caching.
 
-## Limits
+## Current scope
 
-Prototype, not full CAD: no assembly/drawing editing, plugin or derived-document
-execution, persistent local project catalogue, complete original tool/dialog parity,
-or general feature editing. Sketch constraints cover a subset; selection is
-entity-level, and there is no constrained point dragging yet. Current edge
-picking is screen-space and may select an occluded edge. Arc preview is a polyline
-until committed. Existing sketches with text/image entities do not render these
-entities in the editor. Existing Part Studios with supported operations
-can be rebuilt; other operations may fail due to browser-specific OCP
-or OS limitations. Use only trusted documents and keep backups. JSON mesh
-transfer is intentionally simple; large projects may exhaust browser memory.
-No claim of Firefox or other browser compatibility before testing.
+FreeShape Web edits Part Studios and saves native .fshape documents.
+The [desktop parity matrix](DESKTOP_PARITY.md) tracks the supported
+tools, verified scenarios and remaining work across Part Studio, Assembly
+and Drawing. Use Chromium for the browser scenarios covered by the smoke
+suite. Firefox remains pending separate verification.
+
+The browser transfers tessellated geometry from the worker to the scene.
+Large models and patterns may reach browser memory limits. Keep native
+files as the durable copy of your documents.
 
 FreeShape copyright and GPL-3.0-or-later retained. Runtime dependencies
 retain their own licenses; upstream sources: Pyodide, NumPy, OCP.wasm,
@@ -293,3 +291,12 @@ can still be chosen explicitly from the profile dialog.
 Up-to vertex selection highlights eligible model and sketch points, respects
 occlusion and can cycle through overlapping targets with Tab. Clicking a
 selected plane outline removes the plane target from the active end.
+
+## 0.4.1-preview.1 — remaining sketch drawing commands
+
+The drawing menu includes midpoint line, three-point rectangle, hexagon,
+centre and tangent arcs, conic, control-point spline, elliptical arc and text.
+CAD text uses bundled Liberation fonts and native OpenCascade contours. It
+supports Cyrillic, styles, rotation, text expressions and editing. Unsupported
+font families from older files use the local Liberation Sans fallback.
+The preview includes functional checks and enters the practical Qt/Chromium audit.

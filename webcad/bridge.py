@@ -3,6 +3,7 @@ import base64
 import copy
 import json
 import math
+import os
 import pathlib
 import re
 import sys
@@ -14,7 +15,7 @@ from freeshape.document import Document
 from freeshape.sketch import Sketch
 from freeshape import sketch_ops as OPS
 from freeshape.ui import smart_snap as SS
-from freeshape.expr import parse_number, has_vars, var_names, check_units, text_problem, with_unit
+from freeshape.expr import parse_number, has_vars, var_names, check_units, text_problem, with_unit, eval_text, is_text_expr
 from freeshape import measure_value as MV, units as U
 
 doc = None
@@ -138,12 +139,21 @@ def sketch_view():
             "dof": s.status.get("dof"), "bad": list(s.status.get("bad", [])),
             "free":[*sorted(free & s.points.keys()),*(eid for eid in s.entities if s.is_entity_free(eid))],
             "curves": {eid: [q.tolist() for q in s.polylines(eid, 80)]
-                       for eid in s.entities if s.entities[eid]["type"] not in ("image", "text")},
+                       for eid in s.entities if s.entities[eid]["type"]!="image"},
             "undo": bool(draft["undo"]), "redo": bool(draft["redo"]),
             "rectangle_centres": [{"uv": q.tolist(), "diagonal": list(ab), "ids": list(ids)}
                                   for q, ab, ids in SS.rectangle_centres(s)],
             "model_edges": draft["model_edges"], "variables": dict(draft["variables"]),
-            "variable_kinds": dict(draft["variable_kinds"]), "pending_variables": copy.deepcopy(draft["pending_variables"]),"units":doc.units}
+            "variable_kinds": dict(draft["variable_kinds"]), "pending_variables": copy.deepcopy(draft["pending_variables"]),"units":doc.units,
+            "text_fonts":text_fonts(),
+            "text_boxes":{eid:s.text_box(eid).tolist() for eid,e in s.entities.items() if e["type"]=="text"}}
+
+
+def text_fonts():
+    folder=os.environ.get("FREESHAPE_WEB_FONT_DIR")
+    if folder:
+        return list(K.web_font_catalog(folder))
+    return ["Liberation Sans","Liberation Serif","Liberation Mono"]
 
 
 def model_snap_geometry(state, plane, hidden=()):
@@ -222,6 +232,9 @@ def begin_sketch(req):
                 value=parse_number(c["expr"],angle=c["type"]=="angle",variables=state.vars)
                 if value is None:raise ValueError("Unresolved dimension: "+c["expr"])
                 c["value"]=value
+        for e in s.entities.values():
+            if e["type"]=="text" and e.get("expr"):
+                e["text"]=eval_text(e["expr"],state.vars)
     s.solve()
     model_edges = model_snap_geometry(state, F.resolve_plane(state,plane), doc.hidden_parts)
     draft = {"id": fid, "plane": plane, "sketch": s, "undo": [], "redo": [], "model_edges": model_edges, "variables": dict(state.vars), "variable_kinds": dict(state.var_kinds), "pending_variables": [], "index": index}
@@ -739,7 +752,44 @@ def sketch_operation(s,req):
     def expression(c,raw,scale=1):
         if c is not None and isinstance(raw,str) and has_vars(raw):
             c["expr"]=raw if scale==1 else f"({raw})*{scale}"
-    if tool in ("sk_fillet","sk_chamfer"):
+    if tool=="text":
+        source=str(req["text"]).strip()
+        if not source or len(source)>256:
+            raise ValueError("Введите текст длиной до 256 символов")
+        expr=source if req.get("expression") else None
+        text=eval_text(expr,draft["variables"]) if expr else source
+        if not text.strip() or len(text)>256:
+            raise ValueError("Текст выражения должен содержать от 1 до 256 символов")
+        size=val("size",10,"number",0.1)[0]
+        angle=val("angle",0,"angle")[0]
+        if size>10000 or abs(angle)>360:
+            raise ValueError("Недопустимый размер или поворот текста")
+        font=str(req.get("font","Liberation Sans"))
+        if len(font)>128:
+            raise ValueError("Недопустимое имя шрифта")
+        vals=dict(text=text,font=font,size=size,bold=bool(req.get("bold")),italic=bool(req.get("italic")),angle=angle)
+        eid=req.get("id")
+        if eid:
+            e=s.entities[eid]
+            if e["type"]!="text":raise ValueError("Выберите текст")
+            e.update(vals)
+            if expr:e["expr"]=expr
+            else:e.pop("expr",None)
+        else:
+            s.add_text(point_at(s,req["point"]),**vals,expr=expr)
+    elif tool=="conic":
+        rho=val("value",0.5,"number")[0]
+        if req.get("id"):
+            e=s.entities[req["id"]]
+            if e["type"]!="spline" or "rho" not in e:
+                raise ValueError("Выберите коническую кривую")
+            weight=OPS.conic_weight(rho)
+            e.update(rho=rho,weights=[1.0,weight,1.0])
+        else:
+            a,b,h=req["points"]
+            p,q=[point_at(s,item) for item in (a,b)]
+            OPS.conic(s,s.P(p),s.P(q),[number(v) for v in h["uv"]],rho,bool(req.get("construction")),p,q)
+    elif tool in ("sk_fillet","sk_chamfer"):
         pid=req["id"]
         if pid not in s.points:raise ValueError("Select a corner")
         v,raw=val("value",minimum=1e-8)
@@ -799,6 +849,117 @@ def sketch_operation_preview(req):
         draft["sketch"]=original
 
 
+CONSTRUCTION_TOOLS={"line_mid":2,"rect3":3,"hexagon":2,"arc_center":3,"arc_tan":2,"ellipse_arc":5}
+
+
+def construction_geometry(s,req):
+    tool,ps=req["tool"],req["points"]
+    if len(ps)!=CONSTRUCTION_TOOLS[tool]:
+        raise ValueError("Invalid number of construction points")
+    construction=bool(req.get("construction"))
+    a=point_at(s,ps[0])
+    start=s.P(a)
+    def xy(i):
+        return np.array([number(v) for v in ps[i]["uv"]])
+    def level(eid,p,q):
+        if not ps[1].get("free"):
+            if abs(p[1]-q[1])<1e-8:
+                s.add_constraint("horizontal",eid)
+            elif abs(p[0]-q[0])<1e-8:
+                s.add_constraint("vertical",eid)
+    if tool=="line_mid":
+        b=point_at(s,ps[1])
+        end=s.P(b)
+        if math.dist(start,end)<1e-8:
+            raise ValueError("Line needs two different points")
+        edge=s.add_line(s.add_point(*(2*start-end)),b,construction)
+        s.add_constraint("midpoint",a,edge)
+        level(edge,start,end)
+        return [("distance",[edge],"Длина")]
+    if tool=="rect3":
+        b=point_at(s,ps[1])
+        side=s.P(b)-start
+        length=np.linalg.norm(side)
+        if length<1e-8:
+            raise ValueError("The first side must have a length")
+        normal=np.array([-side[1],side[0]])/length
+        width=float((xy(2)-s.P(b))@normal)
+        if abs(width)<1e-8:
+            raise ValueError("Rectangle needs a non-zero width")
+        c=s.add_point(*(s.P(b)+normal*width))
+        d=s.add_point(*(start+normal*width))
+        edges=[s.add_line(p,q,construction) for p,q in ((a,b),(b,c),(c,d),(d,a))]
+        for i in range(3):
+            s.add_constraint("perpendicular",edges[i],edges[i+1])
+        level(edges[0],start,s.P(b))
+        return [("distance",[edges[0]],"Длина"),("distance",[edges[1]],"Ширина")]
+    if tool=="hexagon":
+        delta=xy(1)-start
+        r=np.linalg.norm(delta)
+        angle,orientation=OPS.polygon_angle(delta,6)
+        corner=point_at(s,ps[1]) if orientation is None and (ps[1].get("ref") or ps[1].get("alignments")) else None
+        made=OPS.polygon(s,start,angle,r,6,True,construction,a,orientation,corner)
+        return [("distance",[made["points"][0],made["sides"][3]],"Размер между гранями")]
+    if tool=="arc_center":
+        b=point_at(s,ps[1])
+        r=np.linalg.norm(s.P(b)-start)
+        direction=xy(2)-start
+        length=np.linalg.norm(direction)
+        if min(r,length)<1e-8:
+            raise ValueError("Arc needs a centre and two distinct ends")
+        end=start+direction*(r/length)
+        if math.dist(s.P(b),end)<1e-8:
+            raise ValueError("Arc ends must differ")
+        ref=ps[2].get("ref") or {}
+        c=ref.get("id") if ref.get("kind")=="point" else None
+        if c not in s.points or math.dist(s.P(c),end)>1e-7:
+            c=s.add_point(*end)
+        if req.get("clockwise"):
+            b,c=c,b
+        eid=s.add_arc(a,b,c,construction)
+        return [("radius",[eid],"Радиус")]
+    if tool=="arc_tan":
+        if OPS.end_direction(s,a) is None:
+            raise ValueError("Выберите конец существующей кривой")
+        end=point_at(s,ps[1])
+        eid=OPS.tangent_arc(s,a,xy(1),end,construction)
+        return [("radius",[eid],"Радиус")]
+    b=point_at(s,ps[1])
+    axis=s.P(b)-start
+    major=np.linalg.norm(axis)
+    if major<1e-8:
+        raise ValueError("Ellipse needs a non-zero axis")
+    normal=np.array([-axis[1],axis[0]])/major
+    minor=abs(float((xy(2)-start)@normal))
+    if minor<1e-8:
+        raise ValueError("Ellipse needs a non-zero width")
+    def end_point(i):
+        t=Sketch.ellipse_param(start,axis,minor,xy(i))
+        q=start+math.cos(t)*axis+math.sin(t)*minor*normal
+        ref=ps[i].get("ref") or {}
+        return point_at(s,{"uv":q,"ref":ref if ref.get("kind")=="point" else {}})
+    c,d=end_point(3),end_point(4)
+    if math.dist(s.P(c),s.P(d))<1e-8:
+        raise ValueError("Ellipse arc ends must differ")
+    eid=s.add_ellipse_arc(a,b,minor,c,d,construction)
+    s.add_line(a,b,True)
+    return [("radius",[eid],"Вторая полуось")]
+
+
+def construction_preview(req):
+    original=draft["sketch"]
+    trial=original.copy()
+    try:
+        if req["tool"]=="conic":
+            sketch_operation(trial,{**req,"value":0.5})
+        else:
+            construction_geometry(trial,req)
+        return {"paths":[p.tolist() for eid in trial.entities if eid not in original.entities
+                         for p in trial.polylines(eid,64)]}
+    except (ValueError,K.KernelError):
+        return {"paths":[]}
+
+
 def sketch_edit(req):
     s = draft["sketch"]
     before = sketch_snapshot()
@@ -814,8 +975,10 @@ def sketch_edit(req):
             tool = req["tool"]
             ps = req["points"]
             construction = bool(req.get("construction"))
-            a = point_at(s, ps[0])
-            if tool == "point":
+            a = None if tool in CONSTRUCTION_TOOLS else point_at(s, ps[0])
+            if tool in CONSTRUCTION_TOOLS:
+                offers.extend(construction_geometry(s,req))
+            elif tool == "point":
                 s.add_point_entity(a)
             elif tool == "line":
                 b = point_at(s, ps[1])
@@ -900,14 +1063,16 @@ def sketch_edit(req):
                 angle, level = OPS.polygon_angle(d, sides, inscribed)
                 made = OPS.polygon(s, (x,y), angle, size, sides, inscribed, construction, a, level)
                 offers.append(("diameter", [made["circle"]], "Диаметр" if inscribed else "Размер между гранями"))
-            elif tool == "spline":
+            elif tool in ("spline","spline_cp"):
                 ids = [a] + [point_at(s, p) for p in ps[1:]]
                 closed = bool(req.get("closed"))
                 if len(ids) < (3 if closed else 2) or len(ids) > 128:
                     raise ValueError("Invalid number of spline points")
                 if len(set(ids)) != len(ids) or any(math.dist(s.points[p],s.points[q]) < 1e-8 for i,p in enumerate(ids) for q in ids[i+1:]):
                     raise ValueError("Spline needs distinct points")
-                s.add_spline(ids, closed, construction)
+                eid=s.add_spline(ids, closed, construction)
+                if tool=="spline_cp":
+                    s.entities[eid]["poles"]=True
             elif tool == "arc":
                 # Desktop order: start, end, through.
                 p,q,r = [item["uv"] for item in ps]
@@ -962,15 +1127,15 @@ def sketch_edit(req):
             c["pos"]=[number(v) for v in req["uv"]]
         elif op == "sketch_offer_dimension":
             kind, refs = req["kind"], req["refs"]
-            if len(refs) != 1 or refs[0] not in s.entities:
-                raise ValueError("Select a drawn entity")
-            eid = refs[0]
-            typ = s.entities[eid]["type"]
-            if not ((kind == "distance" and typ == "line") or
-                    (kind in ("radius","diameter") and typ in ("circle","arc","ellipse"))):
+            if len(refs)==2:
+                valid=kind=="distance" and refs[0] in s.points and s.entities.get(refs[1],{}).get("type")=="line"
+            else:
+                typ=s.entities.get(refs[0],{}).get("type") if len(refs)==1 else None
+                valid=(kind=="distance" and typ=="line") or (kind in ("radius","diameter") and typ in ("circle","arc","ellipse","ellipse_arc"))
+            if not valid:
                 raise ValueError("Invalid drawing dimension")
             initial_dimension_dof=s.status.get("dof")
-            set_dimension(s,kind,[eid],req["value"],req.get("pos"))
+            set_dimension(s,kind,refs,req["value"],req.get("pos"))
         elif op == "sketch_dimension":
             c = next(c for c in s.constraints if c["id"] == req["id"])
             if c["type"] not in ("distance","hdistance","vdistance","radius","diameter","angle"):
@@ -1018,8 +1183,11 @@ def sketch_edit(req):
     result.update(undo=True, redo=False, chain_end=chain_end)
     result["offers"] = []
     for kind, refs, label in offers:
-        e = s.entities[refs[0]]
-        value = math.dist(s.points[e["p1"]],s.points[e["p2"]]) if kind == "distance" else s.radius(refs[0]) * (2 if kind == "diameter" else 1)
+        if len(refs)==2:
+            value=set_dimension(s.copy(),kind,refs,None)["value"]
+        else:
+            e=s.entities[refs[0]]
+            value = math.dist(s.points[e["p1"]],s.points[e["p2"]]) if kind == "distance" else s.radius(refs[0]) * (2 if kind == "diameter" else 1)
         result["offers"].append({"kind": kind, "refs": refs, "label": label, "value": value})
     return result
 
@@ -1489,7 +1657,13 @@ def call(request):
         expr=str(request["expr"]).strip()
         if len(name)>64 or len(expr)>256:
             raise ValueError("Variable is too long")
-        f=copy.deepcopy(doc.feature(request["id"])) if request.get("id") else doc.make_feature("variable")
+        if request.get("id"):
+            f=copy.deepcopy(doc.feature(request["id"]))
+        elif is_text_expr(expr,doc.state.vars):
+            f=doc.make_feature("measure_value")
+            f["params"]["mtype"]="expression"
+        else:
+            f=doc.make_feature("variable")
         if f["type"]!="variable" and not (f["type"]=="measure_value" and f["params"].get("mtype") in MV.FIXED):
             raise ValueError("Select a fixed variable")
         f["params"].update(name=name,expr=expr)
@@ -1527,11 +1701,13 @@ def call(request):
         return sketch_operation_preview(request)
     elif op == "sketch_drag_preview":
         return drag_preview(request)
+    elif op == "sketch_construction_preview":
+        return construction_preview(request)
     elif op == "sketch_spline_preview":
         pts = [[number(v) for v in p] for p in request["points"]]
         if len(pts) > 128:
             raise ValueError("Too many spline points")
-        return {"points": K.spline_sample(pts, bool(request.get("closed")), 24).tolist()}
+        return {"points": K.spline_sample(pts, bool(request.get("closed")), 24, poles=bool(request.get("poles"))).tolist()}
     elif op == "sketch_finish":
         finish_sketch()
     elif op == "sketch_cancel":

@@ -148,13 +148,14 @@ def chamfer_corner(sk: Sketch, pid: str, d: float) -> str:
 # --------------------------------------------------------------------------- polygon
 
 def polygon(sk: Sketch, centre, first_corner_angle: float, size: float, sides: int, inscribed=True,
-            construction=False, centre_pid=None, level=None) -> dict:
+            construction=False, centre_pid=None, level=None, first_pid=None) -> dict:
     """A regular polygon with `sides` sides about `centre`.
 
     inscribed: `size` is the radius to the corners (the corners sit on a construction circle).
     Otherwise circumscribed: `size` is the radius to the middle of the sides (the sides touch a construction
     circle), so the circle's diameter is the across-flats size, handy for nut pockets.
     level: "flat" (one side level), "point" (a corner straight up) or None, adds the constraint that keeps it so.
+    An optional first_pid shares the first corner with an existing sketch point.
     Returns {"points", "sides", "circle"}: "circle" is the construction circle to dimension."""
     n = int(sides)
     if n < 3:
@@ -166,7 +167,8 @@ def polygon(sk: Sketch, centre, first_corner_angle: float, size: float, sides: i
     R = size if inscribed else size / math.cos(math.pi / n)
     ctr = centre_pid or sk.add_point(*c)
     angs = [first_corner_angle + k * step for k in range(n)]
-    pts = [sk.add_point(c[0] + R * math.cos(a), c[1] + R * math.sin(a)) for a in angs]
+    pts = [first_pid if k == 0 and first_pid is not None else sk.add_point(c[0] + R * math.cos(a), c[1] + R * math.sin(a))
+           for k, a in enumerate(angs)]
     edges = [sk.add_line(pts[k], pts[(k + 1) % n], construction) for k in range(n)]
     # regular: corners on a circle and all sides the same length
     outer = sk.add_circle(ctr, R, True)

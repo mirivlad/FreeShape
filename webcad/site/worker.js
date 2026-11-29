@@ -16,7 +16,18 @@ async function boot() {
   py.unpackArchive(await zip.arrayBuffer(), "zip", {extractDir: "/cad"});
   const response = await fetch(new URL("bridge.py", local));
   if (!response.ok) throw Error("Missing Python bridge");
-  py.runPython("import sys, os\nsys.path.insert(0, '/cad')\nos.environ['FREESHAPE_NO_PLUGINS']='1'");
+  const manifest=await fetch(new URL("fonts/index.json",local));
+  if(!manifest.ok)throw Error("Missing CAD font catalogue");
+  const families=await manifest.json(),fontDirectory="/cad/fonts";
+  py.FS.mkdirTree(fontDirectory);
+  py.FS.writeFile(fontDirectory+"/index.json",JSON.stringify(families));
+  await Promise.all(Object.values(families).flat().map(async name=>{
+    const file=await fetch(new URL("fonts/"+name,local));
+    if(!file.ok)throw Error("Missing CAD font: "+name);
+    py.FS.writeFile(fontDirectory+"/"+name,new Uint8Array(await file.arrayBuffer()));
+  }));
+  py.globals.set("web_font_directory",fontDirectory);
+  py.runPython("import sys, os\nsys.path.insert(0, '/cad')\nos.environ['FREESHAPE_NO_PLUGINS']='1'\nos.environ['FREESHAPE_WEB_FONT_DIR']=web_font_directory");
   py.runPython(await response.text());
   return JSON.parse(py.runPython("runtime_info()"));
 }
