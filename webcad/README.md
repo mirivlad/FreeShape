@@ -346,3 +346,12 @@ Conflicting manual constraints stay visible for diagnosis and removal.
 Clicking a sketch row while a solid profile is being picked takes its regions.
 The paired audit includes face-based sketches, a mounting plate with a hole
 pattern, and a turned bushing with three chamfer settings.
+
+## 0.4.1-preview.7 — compact feature dialogs
+
+Extrude and Revolve expose body type and result as keyboard-accessible
+button rows. The feature name is editable in the title. Empty face lists and
+single-choice picking controls stay out of the way during profile selection.
+New features use the native defaults, including a 25 mm Extrude depth.
+The paired audit adds Revolve to a plane using a sketch axis and a mirrored
+end, variable-radius Fillet, and replacement of a missing model edge.

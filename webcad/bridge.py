@@ -1391,7 +1391,9 @@ def saved_solid_picks(state,p):
 
 def solid_context(req):
     state,index,f=solid_base(req)
-    result={"catalog":solid_catalog(state),"variables":dict(state.vars),"variable_kinds":dict(state.var_kinds),"units":doc.units}
+    kind=req.get("kind")
+    result={"catalog":solid_catalog(state),"variables":dict(state.vars),"variable_kinds":dict(state.var_kinds),"units":doc.units,
+            "defaults":F.default_params(kind,state) if kind in SOLID_KINDS else {}}
     if f:
         # Preserve the document, including the final history, while editing its earlier operation.
         result.update(params=copy.deepcopy(f["params"]),picks=saved_solid_picks(state,f["params"]),

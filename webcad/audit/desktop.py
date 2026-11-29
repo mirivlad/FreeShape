@@ -82,8 +82,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     def volume():
         return sum(K.volume(part.shape) for part in window.doc.state.parts.values())
 
-    def sketch_setup():
-        choose_feature("Top")
+    def sketch_setup(plane="Top"):
+        choose_feature(plane)
         QTest.mouseClick(toolbar("sketch"), Qt.LeftButton)
         QTest.qWait(550)
         assert window.sketcher is not None
@@ -452,6 +452,66 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         capture("E-extrude-open-thin-committed")
         return {"surface_mm2": area, "thin_mm3": volume()}
 
+    def revolve_references():
+        new_document()
+        sketch_setup("Front")
+        activate_tool("rect")
+        click_at((10, 0))
+        click_at((20, 10))
+        for size in (10, 10):
+            editor = window.sketcher._editor
+            type_value(editor, size)
+            QTest.keyClick(editor, Qt.Key_Return)
+        activate_tool("line")
+        QTest.mouseClick(toolbar("construction"), Qt.LeftButton)
+        click_at((0, 0))
+        click_at((0, 15))
+        if window.sketcher._editor:
+            QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
+        activate_tool("dimension")
+        click_at((0, 5))
+        click_at((10, 5))
+        click_at((5, 13))
+        editor = window.sketcher._editor
+        type_value(editor, 10)
+        QTest.keyClick(editor, Qt.Key_Return)
+        axis_point = pixel((0, 3))
+        dialog_action("ok")
+        QTest.mouseClick(toolbar("revolve"), Qt.LeftButton)
+        QTest.qWait(300)
+        choose_feature(window.doc.features[-1]["id"])
+        axis_field = window.dialog.fields["axis_sel"]
+        QTest.mouseClick(axis_field, Qt.LeftButton, pos=axis_field.rect().center())
+        QTest.mouseClick(view, Qt.LeftButton, pos=axis_point)
+        assert window.dialog.feature["params"]["axis"]["kind"] == "sketch_line"
+        capture("E-revolve-axis-line")
+        assert not window.dialog.err.isVisible(), window.dialog.err.text()
+
+        def preview_volume():
+            return sum(K.volume(shape) for shape in view.part_shapes.values())
+
+        full = preview_volume()
+        assert abs(full - 3000 * math.pi) < .01, full
+        ending = window.dialog.widgets["end"]
+        QTest.keyClick(ending, Qt.Key_Home)
+        for _ in range(next(i for i in range(ending.count()) if ending.itemData(i) == "up_to_face")):
+            QTest.keyClick(ending, Qt.Key_Down)
+        target = window.dialog.fields["upto_face"]
+        QTest.mouseClick(target, Qt.LeftButton, pos=target.rect().center())
+        choose_feature("Right")
+        capture("E-revolve-axis-plane")
+        assert not window.dialog.err.isVisible(), window.dialog.err.text()
+        quarter = preview_volume()
+        assert abs(quarter - full / 4) < .01, quarter
+        QTest.mouseClick(window.dialog.widgets["mirror_end"], Qt.LeftButton)
+        capture("E-revolve-axis-plane-symmetric")
+        assert not window.dialog.err.isVisible(), window.dialog.err.text()
+        both = preview_volume()
+        assert abs(both - full / 2) < .01, both
+        dialog_action("ok")
+        assert not window.doc.errors and abs(volume() - both) < .001
+        return {"line_axis_mm3": full, "plane_mm3": quarter, "mirrored_mm3": both}
+
     def revolve_cases():
         new_document()
         sketch_setup()
@@ -634,6 +694,62 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         capture("A-face-sketch-finished")
         return {"extruded_mm3": extruded, "finished_mm3": shaped}
 
+    def fillet_modes():
+        window.open_any(str(output / "mounting_plate-qt.fshape"))
+        assert not window.doc.errors
+        fid = window.doc.features[-1]["id"]
+        choose_feature(fid, edit=True)
+        assert window.dialog.ftype == "fillet"
+        editor = window.dialog.widgets["radius"]
+        type_value(editor, 100)
+        capture("E-fillet-overlimit")
+        assert window.dialog.err.isVisible() and view.outlines
+        type_value(editor, 3)
+        variable = window.dialog.widgets["variable"]
+        QTest.mouseClick(variable, Qt.LeftButton)
+        type_value(window.dialog.widgets["radius2"], 1)
+        capture("E-fillet-variable")
+        assert not window.dialog.err.isVisible(), window.dialog.err.text()
+        assert window.dialog.feature["params"]["variable"]
+        expected = sum(K.volume(shape) for shape in view.part_shapes.values())
+        assert 16962 < expected < 16978, expected
+        dialog_action("ok")
+        assert not window.doc.errors and abs(volume() - expected) < 1e-4
+        capture("E-fillet-variable-committed")
+        return {"variable_mm3": volume()}
+
+    def reference_repair():
+
+        source = output / "mounting_plate-qt.fshape"
+        damaged = json.loads(source.read_text(encoding="utf-8"))
+        damaged["features"][-1]["params"]["edges"][0].update(part="missing-part", len=1000000)
+        filename = output / "broken-plate-qt.fshape"
+        filename.write_text(json.dumps(damaged), encoding="utf-8")
+        window.open_any(str(filename))
+        fid = window.doc.features[-1]["id"]
+        assert fid in window.doc.errors
+        capture("F-repair-broken")
+        choose_feature(fid, edit=True)
+        assert window.dialog.ftype == "fillet"
+        refs = window.dialog.fields["edges"]
+        capture("F-repair-missing-edge")
+        assert window.dialog.err.isVisible(), window.dialog.err.text()
+        QTest.mouseClick(refs.clear_btn, Qt.LeftButton)
+        QTest.mouseClick(toolbar("iso"), Qt.LeftButton)
+        QTest.qWait(400)
+        x, y = view.cam.to_screen((30, -18, 4))[:2]
+        QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(round(x), round(y)))
+        capture("F-repair-preview")
+        assert not window.dialog.err.isVisible(), window.dialog.err.text()
+        dialog_action("ok")
+        assert not window.doc.errors and abs(volume() - 16962.955773) < .01
+        capture("F-repair-result")
+        QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+        assert fid in window.doc.errors
+        QTest.mouseClick(toolbar("redo"), Qt.LeftButton)
+        assert not window.doc.errors
+        return {"repaired_mm3": volume()}
+
     def dimension_cases():
         new_document()
         sketch_setup()
@@ -745,7 +861,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         return
     if solids_only:
         data = {"actions": actions, "revolve": revolve_cases(), "extrude_targets": extrude_targets(),
-                "open_profile": open_profile_cases(), "valid_gl": view.isValid(),
+                "open_profile": open_profile_cases(), "revolve_references": revolve_references(),
+                "valid_gl": view.isValid(),
                 "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
@@ -855,10 +972,13 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["drawing"] = drawing_cases()
     data["projects"] = projects()
     data["plate"] = mounting_plate()
+    data["fillet_modes"] = fillet_modes()
+    data["reference_repair"] = reference_repair()
     data["history"] = history()
     data["revolve"] = revolve_cases()
     data["extrude_targets"] = extrude_targets()
     data["open_profile"] = open_profile_cases()
+    data["revolve_references"] = revolve_references()
     data["manual_dimensions"] = dimension_cases()
     (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
     print(json.dumps(data))

@@ -165,10 +165,10 @@ try {
  const regionAreas=await page.locator("#solid-regions input").evaluateAll(els=>els.map(e=>Number(e.dataset.area)));
  assert(regionAreas.every(a=>a>0));
  await volume(0);
- const allVolume=regionAreas.reduce((a,b)=>a+b,0)*10;
+ const allVolume=regionAreas.reduce((a,b)=>a+b,0)*25;
  assert(Math.abs(Number(await page.locator("body").getAttribute("data-preview-volume"))-allVolume)<.01);
  await page.locator("#solid-regions input").first().uncheck();
- const oneVolume=regionAreas[1]*10;
+ const oneVolume=regionAreas[1]*25;
  await page.waitForFunction(v=>Math.abs(Number(document.body.dataset.previewVolume)-v)<.01,oneVolume);
  await page.locator("#solid-apply").click();
  await page.waitForFunction(()=>document.querySelector("#solid-dialog").hidden);
@@ -273,7 +273,7 @@ try {
  await page.locator("#sk-offer-value").fill("15");await page.locator("#sk-offer-value").press("Enter");
  await page.waitForFunction(()=>document.querySelector("#sk-draw-dims").hidden);
  await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
- await noError();await extrudeSketch();await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-3750)<.1);
+ await noError();await extrudeSketch();await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-9375)<.1);
  await page.locator("#solid-cancel").click();
  console.log("PASS rectangle drawing dimensions set exact profile area");
  await menuCommand("new");await volume(0);
@@ -536,13 +536,13 @@ try {
  await page.locator("#sketch").click();await page.locator("#sketch-canvas").waitFor({state:"visible"});
  await page.locator('[data-tool="line"]').click();await conAt(-20,-10,true);await conAt(-20,10,true);await objects(1);
  await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
- await page.locator("#extrude").click();await page.locator("#solid-creation").selectOption("surface");
+ await page.locator("#extrude").click();await page.locator('[data-solid-segment="solid-creation:surface"]').click();
  await page.locator("#solid-curves").selectOption({index:0});await page.locator("#solid-value").fill("5");
  await page.waitForFunction(()=>Number(document.body.dataset.previewArea)>90);
- await page.locator("#solid-creation").selectOption("thin");await page.locator("#solid-thickness").fill("2");
+ await page.locator('[data-solid-segment="solid-creation:thin"]').click();await page.locator("#solid-thickness").fill("2");
  await page.waitForFunction(()=>Number(document.body.dataset.previewVolume)>190);
  await page.locator("#solid-cancel").click();
- await page.locator("#revolve").click();await page.locator("#solid-creation").selectOption("surface");
+ await page.locator("#revolve").click();await page.locator('[data-solid-segment="solid-creation:surface"]').click();
  await page.locator("#solid-curves").selectOption({index:0});await page.locator("#solid-axis-std").selectOption("Y");
  await page.waitForFunction(()=>Number(document.body.dataset.previewArea)>2400);
  await page.locator("#solid-cancel").click();
@@ -576,7 +576,7 @@ try {
  await page.locator("#extrude").click();
  await page.locator("#solid-end").selectOption("up_to_face");
  await page.locator('[data-plane="Top"]').click();
- await page.locator("#solid-op").selectOption("new");
+ await page.locator('[data-solid-segment="solid-op:new"]').click();
  await page.locator("#solid-offset").fill("2 mm");
  await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-21600)<.1);
  await page.locator("#solid-second").check();
@@ -624,6 +624,7 @@ try {
   await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
  }
  await extrudeSketch();
+ await page.locator("#solid-value").fill("10");
  const rightArea=Number(await page.locator("#solid-regions input:checked").getAttribute("data-area"));
  await page.waitForFunction(a=>Math.abs(Number(document.body.dataset.previewVolume)-10*a)<.1,rightArea);
  await menuCommand("view-top");
@@ -647,7 +648,7 @@ try {
  const viewBox=await page.locator("#view").boundingBox();
  await page.mouse.click(viewBox.x+viewBox.width/2,viewBox.y+viewBox.height/2);
  assert.equal(await page.locator("#solid-faces option:checked").count(),1);
- await page.locator("#solid-creation").selectOption("surface");
+ await page.locator('[data-solid-segment="solid-creation:surface"]').click();
  assert.equal(await page.locator("#solid-curves option:checked").count(),4);
  await page.waitForFunction(()=>Number(document.body.dataset.previewArea)>0);
  await page.locator("#solid-apply").click();
@@ -659,11 +660,11 @@ try {
  await open(surfaceFile);await volume(12000);
  await page.locator("#features button").last().dblclick();
  await page.locator("#solid-dialog").waitFor({state:"visible"});
- await page.locator("#solid-creation").selectOption("thin");
+ await page.locator('[data-solid-segment="solid-creation:thin"]').click();
  assert.equal(await page.locator("#solid-curves option:checked").count(),4);
- await page.locator("#solid-creation").selectOption("solid");
+ await page.locator('[data-solid-segment="solid-creation:solid"]').click();
  assert.equal(await page.locator("#solid-faces option:checked").count(),1);
- await page.locator("#solid-creation").selectOption("surface");
+ await page.locator('[data-solid-segment="solid-creation:surface"]').click();
  await menuCommand("view-top");
  await page.screenshot({path:"webcad-solid-profile.png"});
  const fitted=await page.locator("#view").boundingBox();
@@ -671,7 +672,7 @@ try {
  const projection=(await ruler.locator("span").boundingBox()).width/parseFloat(await ruler.locator("b").textContent());
  await page.mouse.click(fitted.x+fitted.width/2,fitted.y+fitted.height/2-15*projection);
  assert.equal(await page.locator("#solid-curves option:checked").count(),3);
- await page.locator("#solid-creation").selectOption("solid");
+ await page.locator('[data-solid-segment="solid-creation:solid"]').click();
  assert.equal(await page.locator("#solid-faces option:checked").count(),0);
  assert.match(await page.locator("#solid-profile-notice").textContent(),/Неполные контуры/);
  await page.locator("#solid-cancel").click();
@@ -745,10 +746,10 @@ try {
  await page.mouse.move(ar.x+ar.width/2+line.x/len*35,ar.y+ar.height/2+line.y/len*35,{steps:6});await page.mouse.up();
  const dragged=Number(await page.locator("#solid-value").inputValue());assert(dragged>10,"arrow must increase depth");
  await page.waitForFunction(([a,d])=>Math.abs(Number(document.body.dataset.previewVolume)-a*d)<.1,[aarea,dragged]);
- await page.locator("#solid-creation").selectOption("surface");
+ await page.locator('[data-solid-segment="solid-creation:surface"]').click();
  assert.equal(await page.locator("#solid-curves option:checked").count(),4);
  await page.waitForFunction(()=>Number(document.body.dataset.previewArea)>0&&Math.abs(Number(document.body.dataset.previewVolume))<.1);
- await page.locator("#solid-creation").selectOption("solid");
+ await page.locator('[data-solid-segment="solid-creation:solid"]').click();
  assert.equal(await page.locator("#solid-regions input:checked").count(),1);
  await page.locator("#solid-value").fill("5");
  await page.waitForFunction(a=>Math.abs(Number(document.body.dataset.previewVolume)-a*5)<.1,aarea);
@@ -832,7 +833,7 @@ try {
  await startDrawing("rect3");await conAt(-18,-12,true);await conAt(-6,0,true);await conAt(-12,6,true);await objects(4);
  const rotated=await finishDrawing();assert.equal(rotated.constraints.filter(c=>c.type==="perpendicular").length,3);
  await extrudeSketch();
- await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-1440)<20);
+ await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-3600)<50);
  await page.locator("#solid-cancel").click();
  console.log("PASS oriented three-point rectangle gives a native extrudable area");
 
@@ -843,7 +844,7 @@ try {
  const flat=hex.constraints.find(c=>c.type==="distance");
  assert.equal(flat.value,20);assert.equal(flat.refs.length,2);
  await extrudeSketch();
- await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-2000*Math.sqrt(3))<.1);
+ await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-5000*Math.sqrt(3))<.1);
  await page.locator("#solid-cancel").click();
  console.log("PASS dedicated hexagon and exact across-flats dimension");
 

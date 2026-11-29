@@ -497,6 +497,21 @@ const endOptions=[["up_to_next","До следующего"],["up_to_face","До
 const extrudeEnds=[["blind","На глубину"],["symmetric","Симметрично"],["through","Насквозь"],...endOptions];
 const revolveEnds=[["full","Полный оборот"],["one","В одном направлении"],["symmetric","Симметрично"],["two","В двух направлениях"],...endOptions];
 const j=JSON.stringify;
+const solidOptions=[...$("solid-dialog").querySelectorAll("[data-solid-options]")].map(group=>{
+ const select=group.querySelector("select");
+ group.setAttribute("role","radiogroup");group.setAttribute("aria-label",group.dataset.solidOptions);
+ const choices=[...select.options].map(option=>{
+  const label=document.createElement("label"),input=document.createElement("input");
+  input.type="radio";input.name=select.id;input.value=option.value;input.className="sr-only";
+  label.dataset.solidSegment=select.id+":"+option.value;label.append(input,option.text);
+  input.addEventListener("click",()=>{
+   select.value=input.value;select.dispatchEvent(new Event("change",{bubbles:true}));
+  });
+  group.append(label);
+  return input;
+ });
+ return {select,choices};
+});
 function options(id,items,selected=[]){const el=$(id),set=new Set(selected.map(v=>typeof v==="string"?v:j(v)));el.replaceChildren(...items.map(([v,label])=>{const o=new Option(label,typeof v==="string"?v:j(v));o.selected=set.has(o.value);return o;}));}
 function vals(id){return [...$(id).selectedOptions].map(o=>JSON.parse(o.value));}
 function val(id){try{return JSON.parse($(id).value);}catch{return null;}}
@@ -541,10 +556,13 @@ function fillTargets(suffix="",selected=null){
  options(id,[["","— Выбрать —"],...items],old?[old]:[""]);
 }
 function solidVisibility(){
+ for(const {select,choices} of solidOptions)for(const choice of choices)choice.checked=choice.value===select.value;
  const profile=profileMode(),extr=solidKind==="extrude",rev=solidKind==="revolve",fil=solidKind==="fillet",ch=solidKind==="chamfer",creation=$("solid-creation").value,thin=creation==="thin",surface=creation==="surface",end=$("solid-end").value,end2=$("solid-end2").value,up=end.startsWith("up_to"),up2=end2.startsWith("up_to"),second=extr&&!["symmetric","through"].includes(end)&&$("solid-second").checked,ct=$("solid-chamfer-type").value;
  const vis=(id,on)=>$(id).hidden=!on;
  for(const id of ["creation","sketch","end"])vis("solid-"+id+"-label",profile);
- vis("solid-regions",profile&&creation==="solid");vis("solid-faces-label",profile&&creation==="solid");vis("solid-curves-label",profile&&creation!=="solid");
+ vis("solid-regions",profile&&creation==="solid");
+ vis("solid-faces-label",profile&&creation==="solid"&&$("solid-faces").options.length>0);
+ vis("solid-curves-label",profile&&creation!=="solid");
  vis("solid-op-label",profile&&!surface);vis("solid-surface-op-label",profile&&surface);vis("solid-scope-label",profile&&!surface&&$("solid-op").value!=="new");
  vis("solid-separate-label",profile&&creation==="solid"&&$("solid-op").value==="new");vis("solid-separate-colors-label",!$("solid-separate-label").hidden&&$("solid-separate").checked);vis("solid-thin",profile&&thin);vis("solid-thickness2-label",thin&&$("solid-thin-side").value==="two");
  vis("solid-axis-label",rev);vis("solid-axis-std-label",rev);vis("solid-value-row",!profile||(!up&&!["through","full"].includes(end)));
@@ -556,6 +574,7 @@ function solidVisibility(){
  vis("solid-edges-label",fil||ch);vis("solid-edge-faces-label",fil||ch);vis("solid-variable-label",fil);vis("solid-radius2-label",fil&&$("solid-variable").checked);
  vis("solid-chamfer-type-label",ch);vis("solid-distance2-label",ch&&ct==="two");vis("solid-chamfer-angle-label",ch&&ct==="angle");vis("solid-tangent-label",ch);
  const modes=profile?[...(creation==="solid"?[["profile","Профиль / область / грань"]]:[["curve","Кривая или ребро"]]),...(rev?[["axis","Ось"]]:[]),...(!surface&&$("solid-op").value!=="new"?[["scope","Область объединения"]]:[]),...(up&&end!=="up_to_next"?[["target","Цель первого направления"]]:[]),...(second&&up2&&end2!=="up_to_next"?[["target2","Цель второго направления"]]:[])]:[["edge","Рёбра"],["edge_face","Все рёбра грани"]];
+ vis("solid-pick-label",modes.length>1);
  const mode=$("solid-pick").value;options("solid-pick",modes,[mode]);if(!$("solid-pick").value)$("solid-pick").selectedIndex=0;
 }
 async function openSolid(kind,id=null){
@@ -564,8 +583,10 @@ async function openSolid(kind,id=null){
  solidContext=ctx;solidEdit=id;solidAutoOp=!id;solidAutoDirection=false;solidVars=[];solidVarOffer=null;solidDefaults.clear();$("solid-new-variable").hidden=true;
  if(id){solidOriginal=current;renderModel({...current,meshes:ctx.meshes,sketch_regions:ctx.sketch_regions,sketch_curves:ctx.sketch_curves,parts:ctx.catalog.parts});}
  solidKind=kind;$("edit").hidden=true;solidProfiles=new Map();$("solid-regions").dataset.sketch="";
- $("solid-icon").src="icons/"+kind+".png";$("solid-title").textContent=(id?"Изменить: ":"")+{extrude:"Выдавливание",revolve:"Вращение",fillet:"Скругление",chamfer:"Фаска"}[kind];
- const profile=profileMode(),p=ctx.params||{},saved=ctx.picks||{},cat=catalogItems(),c=ctx.catalog;
+ const title={extrude:"Выдавливание",revolve:"Вращение",fillet:"Скругление",chamfer:"Фаска"}[kind];
+ $("solid-icon").src="icons/"+kind+".png";$("solid-title").textContent=(id?"Изменить: ":"")+title;
+ $("solid-name").placeholder=title;
+ const profile=profileMode(),p=ctx.params||ctx.defaults||{},saved=ctx.picks||{},cat=catalogItems(),c=ctx.catalog;
  const factor=unitFactor(ctx.units);const put=(id,value)=>$(id).value=String(typeof value==="number"&&$(id).matches("input[inputmode=decimal]")&&!id.includes("angle")&&!(id==="solid-value"&&kind==="revolve")?Number((value/factor).toFixed(8)):value),check=(id,value)=>$(id).checked=!!value;
  const sketches=Object.keys(c.sketches);
  options("solid-sketch",[["","— Нет —"],...sketches.map(fid=>[fid,current.features.find(f=>f.id===fid)?.name||fid])]);
@@ -580,7 +601,7 @@ async function openSolid(kind,id=null){
  $("solid-axis-std").value=saved.axis?.kind==="std"?saved.axis.name:"";
  options("solid-scope",c.parts.map(p=>[j(p.id),p.name]),(saved.scope||[]).map(j));
  options("solid-edges",cat.edges,saved.edges||edgePicks);options("solid-edge-faces",cat.allFaces,!id&&facePick?[facePick]:[]);
- put("solid-name",id?(current.features.find(f=>f.id===id)?.name||""):"");put("solid-creation",p.creation||(!id&&profile&&!facePick&&(edgePicks.length||sketchCurvePicks.length)?"surface":"solid"));solidCreation=$("solid-creation").value;put("solid-op",p.op||(current.meshes.length?"add":"new"));put("solid-surface-op",p.surface_op||"new");
+ put("solid-name",id?(current.features.find(f=>f.id===id)?.name||""):"");put("solid-creation",!id&&profile&&!facePick&&(edgePicks.length||sketchCurvePicks.length)?"surface":p.creation||"solid");solidCreation=$("solid-creation").value;put("solid-op",p.op||(current.meshes.length?"add":"new"));put("solid-surface-op",p.surface_op||"new");
  options("solid-end",kind==="revolve"?revolveEnds:extrudeEnds,[p.end==="blind"&&kind==="revolve"?"one":p.end||(kind==="revolve"?"full":"blind")]);
  options("solid-end2",extrudeEnds,[p.end2||"blind"]);fillTargets("",saved.target);fillTargets("2",saved.target2);
  $("solid-value-label").textContent=kind==="revolve"?"Угол, °":(kind==="fillet"?"Радиус":kind==="chamfer"?"Размер фаски":"Глубина")+", "+displayUnit(ctx.units);

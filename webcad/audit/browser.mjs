@@ -21,8 +21,8 @@ try{
   const b=await cv.boundingBox(),t=JSON.parse(await cv.getAttribute("data-transform"));
   return [b.x+t.width/2+(x-t.center[0])*t.scale,b.y+t.height/2-(y-t.center[1])*t.scale];
  }
- async function startSketch(){
-  await page.locator('[data-plane="Top"]').click();
+ async function startSketch(plane="Top"){
+  await page.locator(`[data-plane="${plane}"]`).click();
   await page.locator("#sketch").click();
   await cv.waitFor({state:"visible"});
  }
@@ -105,7 +105,7 @@ try{
   const ruler=page.locator("#scale-bar");
   const scale=(await ruler.locator("span").boundingBox()).width/parseFloat(await ruler.locator("b").textContent());
   const [x,y,z]=point.map((v,i)=>v-target[i]);
-  const [u,v]=view==="iso"?[(x+y)/Math.sqrt(2),(x-y-2*z)/Math.sqrt(6)]:[x,view==="bottom"?y:-y];
+  const [u,v]=view==="iso"?[(x+y)/Math.sqrt(2),(x-y-2*z)/Math.sqrt(6)]:[x,view==="bottom"?y:view==="front"?-z:-y];
   return [canvas.x+canvas.width/2+u*scale,canvas.y+canvas.height/2+v*scale];
  }
  async function extrudeTargets(){
@@ -114,7 +114,7 @@ try{
   await page.locator("#solid-dialog").waitFor({state:"visible"});
   await page.locator("#features [data-feature]").last().click();
   assert.equal(await page.locator("#solid-regions input:checked").count(),1);
-  await page.locator("#solid-op").selectOption("new");
+  await page.locator('[data-solid-segment="solid-op:new"]').click();
   const results={};
   for(const [end,reach] of [["up_to_next",30],["up_to_part",30],["up_to_face",26],["up_to_vertex",40]]){
    await page.locator("#solid-end").selectOption(end);
@@ -183,19 +183,62 @@ try{
   await page.locator("#sk-finish").click();await cv.waitFor({state:"hidden"});
   await page.locator("#extrude").click();
   await page.locator("#solid-dialog").waitFor({state:"visible"});
-  await page.locator("#solid-creation").selectOption("surface");
+  await page.locator('[data-solid-segment="solid-creation:surface"]').click();
   await page.mouse.click(...await modelPixel([10,0,0],"top"));
   await page.locator("#solid-value").fill("5");
   await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewArea)-100)<.01);
   const area=Number(await page.locator("body").getAttribute("data-preview-area"));
   await capture("E-extrude-open-surface");
-  await page.locator("#solid-creation").selectOption("thin");
+  await page.locator('[data-solid-segment="solid-creation:thin"]').click();
   await page.locator("#solid-thickness").fill("2");
   await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-200)<.01);
   await capture("E-extrude-open-thin");
   await page.locator("#solid-apply").click();await volume(200);
   await capture("E-extrude-open-thin-committed");
   return {surface_mm2:area,thin_mm3:Number(await page.locator("body").getAttribute("data-volume"))};
+ }
+ async function revolveReferences(){
+  await documentMenu("new");await volume(0);await startSketch("Front");
+  await activateTool("rect");
+  const rev=()=>page.locator("#sk-info").getAttribute("data-revision");
+  const before=await rev();
+  await page.mouse.click(...await pixel(10,0));await page.mouse.click(...await pixel(20,10));
+  await waitSketchRevision(before);
+  for(const size of ["10","10"]){
+   const before=await rev();
+   await offer.fill(size);await offer.press("Enter");await waitSketchRevision(before);
+  }
+  await activateTool("line");
+  await page.locator("#construction").check();
+  const beforeLine=await rev();
+  await page.mouse.click(...await pixel(0,0));await page.mouse.click(...await pixel(0,15));
+  await waitSketchRevision(beforeLine);
+  if(await offer.isVisible())await offer.press("Escape");
+  await activateTool("dimension");
+  for(const point of [[0,5],[10,5],[5,13]])await page.mouse.click(...await pixel(...point));
+  const editor=page.locator("#dimension-overlay input");
+  const beforeOffset=await rev();
+  await editor.fill("10");await editor.press("Enter");await waitSketchRevision(beforeOffset);
+  await page.locator("#sk-finish").click();await cv.waitFor({state:"hidden"});
+  await page.locator("#revolve").click();await page.locator("#solid-dialog").waitFor({state:"visible"});
+  await page.locator("#features [data-feature]").last().click();
+  await page.locator("#solid-axis").focus();
+  await page.mouse.click(...await modelPixel([0,0,3],"front"));
+  const axis=JSON.parse(await page.locator("#solid-axis").inputValue());
+  assert.equal(axis.kind,"sketch_line");
+  async function preview(expected,stage){
+   await page.waitForFunction(v=>Math.abs(Number(document.body.dataset.previewVolume)-v)<.01,expected);
+   await capture(stage);
+   return Number(await page.locator("body").getAttribute("data-preview-volume"));
+  }
+  const full=await preview(3000*Math.PI,"E-revolve-axis-line");
+  await page.locator("#solid-end").selectOption("up_to_face");
+  await page.locator('[data-plane="Right"]').click();
+  const quarter=await preview(full/4,"E-revolve-axis-plane");
+  await page.locator("#solid-mirror-end").check();
+  const both=await preview(full/2,"E-revolve-axis-plane-symmetric");
+  await page.locator("#solid-apply").click();await volume(both);
+  return {line_axis_mm3:full,plane_mm3:quarter,mirrored_mm3:both};
  }
  async function revolveCases(){
   await documentMenu("new");await volume(0);await startSketch();
@@ -384,6 +427,62 @@ try{
   await capture("G-mounting_plate-from-qt");
   return {extruded_mm3:length,finished_mm3:rounded};
  }
+ async function filletModes(){
+  await openDocument(path.join(output,"mounting_plate-qt.fshape"));await volume(16962.955773);
+  await page.locator("#features [data-feature]").last().dblclick();
+  await page.locator("#solid-dialog").waitFor({state:"visible"});
+  const value=page.locator("#solid-value");
+  await value.fill("100");
+  await page.locator("#preview-error").waitFor({state:"visible"});
+  await page.locator('#solid-manipulators [data-arrow-key="value"]').waitFor({state:"visible"});
+  await capture("E-fillet-overlimit");
+  await value.fill("3");
+  await page.locator("#solid-variable").check();
+  await page.locator("#solid-radius2").fill("1");
+  await page.waitForFunction(()=>{
+   const v=Number(document.body.dataset.previewVolume);
+   return v>16963&&v<16978&&document.querySelector("#preview-error").hidden;
+  });
+  const expected=Number(await page.locator("body").getAttribute("data-preview-volume"));
+  await capture("E-fillet-variable");
+  await page.locator("#solid-apply").click();await volume(expected);
+  const saved=JSON.parse(await saveDocument()).features.at(-1);
+  assert(saved.params.variable&&saved.params.radius===3&&saved.params.radius2===1);
+  await capture("E-fillet-variable-committed");
+  return {variable_mm3:Number(await page.locator("body").getAttribute("data-volume"))};
+ }
+ async function referenceRepair(){
+  const err=page.locator("#errors");
+
+  const damaged=JSON.parse(await fs.readFile(path.join(output,"mounting_plate-qt.fshape")));
+  Object.assign(damaged.features.at(-1).params.edges[0],{part:"missing-part",len:1000000});
+  const filename=path.join(output,"broken-plate-web.fshape");
+  await fs.writeFile(filename,JSON.stringify(damaged));
+  await page.locator("#file").setInputFiles(filename);
+  await err.waitFor({state:"visible"});
+  await volume(16978.407105);
+  await page.locator('[data-view="iso"]').click();
+  await capture("F-repair-broken");
+  await page.locator("#features [data-feature]").last().dblclick();
+  await page.locator("#solid-missing-list").waitFor({state:"visible"});
+  assert(await page.locator("#solid-apply").isDisabled());
+  await capture("F-repair-missing-edge");
+  await page.locator("#solid-replace-missing").check();
+  await page.mouse.click(...await modelPixel([30,-18,4],"iso"));
+  await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-16962.955773)<.01);
+  await capture("F-repair-preview");
+  await page.locator("#solid-apply").click();await volume(16962.955773);
+  assert.equal((await err.textContent()).trim(),"");
+  const feature=JSON.parse(await saveDocument()).features.at(-1);
+  assert.equal(feature.params.edges.length,1);
+  assert.notEqual(feature.params.edges[0].part,"missing-part");
+  await capture("F-repair-result");
+  await page.locator("#undo").click();await volume(16978.407105);
+  await err.waitFor({state:"visible"});
+  await page.locator("#redo").click();await volume(16962.955773);
+  assert.equal((await err.textContent()).trim(),"");
+  return {repaired_mm3:Number(await page.locator("body").getAttribute("data-volume"))};
+ }
  async function dimensionCases(){
   await documentMenu("new");await volume(0);await startSketch();
   for(const [tool,points] of [
@@ -560,7 +659,8 @@ try{
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,manual_dimensions},null,2));
  }else if(process.argv.includes("--solids-only")){
   const revolve=await revolveCases(),extrude_targets=await extrudeTargets(),open_profile=await openProfileCases();
-  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,revolve,extrude_targets,open_profile},null,2));
+  const revolve_references=await revolveReferences();
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,revolve,extrude_targets,open_profile,revolve_references},null,2));
  }else if(process.argv.includes("--history-only")){
   const history=await historyCases();
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,history},null,2));
@@ -672,6 +772,22 @@ try{
  await page.locator("#extrude").click();
  const solidDialog=page.locator("#solid-dialog");await solidDialog.waitFor({state:"visible"});
  assert.equal((await solidDialog.boundingBox()).width,300);
+ const creation=solidDialog.getByRole("radiogroup",{name:"Тип тела"});
+ const body=creation.getByRole("radio",{name:"Тело",exact:true});
+ assert(await body.isChecked());
+ await body.focus();
+ await page.keyboard.press("ArrowRight");
+ assert(await creation.getByRole("radio",{name:"Поверхность"}).isChecked());
+ assert.equal(await page.locator("#solid-creation").inputValue(),"surface");
+ await page.keyboard.press("ArrowLeft");
+ assert(await body.isChecked());
+ const resultMode=solidDialog.getByRole("radiogroup",{name:"Операция с телом"});
+ const [creationBox,resultBox,profileBox]=await Promise.all(
+  [creation,resultMode,page.locator("#solid-sketch-label")].map(el=>el.boundingBox()));
+ assert(creationBox.y+creationBox.height<=resultBox.y && resultBox.y+resultBox.height<=profileBox.y);
+ assert(!(await page.locator("#solid-faces-label").isVisible()));
+ assert(!(await page.locator("#solid-pick-label").isVisible()));
+ assert.equal(await page.locator("#solid-value").inputValue(),"25");
  assert.equal(await page.locator("#solid-regions input:checked").count(),0);
  assert.equal(await page.locator("body").getAttribute("data-preview-volume"),null);
  await capture("E-01-extrude-dialog");
@@ -732,13 +848,16 @@ try{
   }
  }
  const plate=process.env.CAD_EXAMPLES?await mountingPlate():null;
+ const fillet_modes=plate?await filletModes():null;
+ const reference_repair=plate?await referenceRepair():null;
  const history=process.env.CAD_EXAMPLES?await historyCases():{};
  const revolve=await revolveCases();
  const extrude_targets=await extrudeTargets();
  const open_profile=await openProfileCases();
+ const revolve_references=await revolveReferences();
  const manual_dimensions=await dimensionCases();
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
-  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,drawing,projects,history,revolve,extrude_targets,open_profile,manual_dimensions,...(plate?{plate}:{})},null,2));
+  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,drawing,projects,history,revolve,extrude_targets,open_profile,revolve_references,manual_dimensions,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
  }
 }finally{
  await browser.close();

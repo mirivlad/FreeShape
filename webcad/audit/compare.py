@@ -127,6 +127,25 @@ def compare(output):
             assert math.isclose(qt, web, abs_tol=.01), (key, qt, web)
             lines.append(f"| {key} | {qt:.3f} | {web:.3f} |")
 
+    if desktop.get("revolve_references") and browser.get("revolve_references"):
+        lines += ["", "## Revolve by sketch axis and plane", "", "| Step | Qt, mm³ | Chromium, mm³ |", "| --- | --- | --- |"]
+        for key, qt in desktop["revolve_references"].items():
+            web = browser["revolve_references"][key]
+            assert math.isclose(qt, web, abs_tol=.01), (key, qt, web)
+            lines.append(f"| {key} | {qt:.3f} | {web:.3f} |")
+
+    if desktop.get("fillet_modes") and browser.get("fillet_modes"):
+        qt = desktop["fillet_modes"]["variable_mm3"]
+        web = browser["fillet_modes"]["variable_mm3"]
+        assert math.isclose(qt, web, abs_tol=.01), (qt, web)
+        lines += ["", f"Variable-radius fillet: Qt {qt:.3f} mm³, Chromium {web:.3f} mm³."]
+
+    if desktop.get("reference_repair") and browser.get("reference_repair"):
+        qt = desktop["reference_repair"]["repaired_mm3"]
+        web = browser["reference_repair"]["repaired_mm3"]
+        assert math.isclose(qt, web, abs_tol=.01), (qt, web)
+        lines += ["", f"Repaired edge reference: Qt {qt:.3f} mm³, Chromium {web:.3f} mm³."]
+
     if desktop.get("revolve") and browser.get("revolve"):
         lines += ["", "## Revolve", "", "| End | Preview, mm³ | Result, mm³ |", "| --- | --- | --- |"]
         for end, qt in desktop["revolve"].items():
