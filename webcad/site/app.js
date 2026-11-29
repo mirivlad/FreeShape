@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import {OrbitControls} from "./three/examples/jsm/controls/OrbitControls.js";
 import {SketchEditor} from "./sketch-ui.js";
+import {ViewCube,viewDirections} from "./view-cube.js";
 const $=id=>document.getElementById(id);
 const unitFactor=unit=>({mm:1,cm:10,m:1000,in:25.4,ft:304.8})[unit]||1;
 const displayUnit=unit=>({mm:"мм",cm:"см",m:"м",in:"in",ft:"ft"})[unit]||"мм";
@@ -18,12 +19,13 @@ worker.onerror=e=>{for(const p of pending.values())p.reject(Error(e.message));pe
 function call(op,args={}){return new Promise((resolve,reject)=>{const id=++seq;pending.set(id,{resolve,reject});worker.postMessage({requestId:id,payload:{op,...args}});});}
 const scene=new THREE.Scene();scene.background=new THREE.Color(0xffffff);
 const camera=new THREE.OrthographicCamera(-65,65,65,-65,0.1,1e7);camera.position.set(120,-150,110);camera.up.set(0,0,1);
+const viewCube=new ViewCube($("view-cube"),setViewDirection);
 let renderer,controls,frame=0,span=130,renderCount=0;
 const group=new THREE.Group(),highlight=new THREE.Group(),hoverGroup=new THREE.Group(),previewGroup=new THREE.Group(),regionGroup=new THREE.Group();scene.add(group,highlight,hoverGroup,previewGroup,regionGroup);
 const raycaster=new THREE.Raycaster(),mouse=new THREE.Vector2();let pickables=[],edgeData=[],facePick=null,edgePicks=[],solidKind=null,partPick=null,sketchCurvePicks=[];
 let solidContext=null,solidEdit=null,solidOriginal=null,solidProfiles=new Map(),solidAutoOp=true,solidAutoDirection=false,solidCreation="solid",solidVars=[],solidVarOffer=null,solidArrows=[],solidDrag=null;
 const solidDefaults=new Map();
-let previewTimer=0,previewVersion=0,previewInFlight=false,previewQueued=false,previewFitted=false;
+let previewTimer=0,previewVersion=0,previewInFlight=false,previewQueued=false;
 function updateScaleBar(scale,unit){
  const bar=$("scale-bar"),factor=unitFactor(unit),raw=120/(scale*factor);
  const magnitude=10**Math.floor(Math.log10(raw));
@@ -33,7 +35,18 @@ function updateScaleBar(scale,unit){
  bar.firstElementChild.style.width=length*factor*scale+"px";
  bar.lastElementChild.textContent=Number(label[0].toPrecision(2))+" "+label[1];bar.hidden=false;
 }
-function invalidate(){if(!renderer||frame)return;frame=requestAnimationFrame(()=>{frame=0;renderer.render(scene,camera);drawSolidArrows();if(current&&!sketchEditor.active)updateScaleBar(renderer.domElement.clientHeight*camera.zoom/span,current.units);document.body.dataset.renders=String(++renderCount);document.body.dataset.camera=JSON.stringify({position:camera.position.toArray(),target:controls.target.toArray()});});}
+function invalidate(){
+ if(!renderer||frame)return;
+ frame=requestAnimationFrame(()=>{
+  frame=0;
+  renderer.render(scene,camera);
+  viewCube.draw(camera,sketchEditor.state?.frame);
+  drawSolidArrows();
+  if(current&&!sketchEditor.active)updateScaleBar(renderer.domElement.clientHeight*camera.zoom/span,current.units);
+  document.body.dataset.renders=String(++renderCount);
+  document.body.dataset.camera=JSON.stringify({position:camera.position.toArray(),target:controls.target.toArray()});
+ });
+}
 try{
  renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:"high-performance"});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));$("view").prepend(renderer.domElement);
  controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=false;controls.screenSpacePanning=true;
@@ -45,7 +58,23 @@ const light=new THREE.DirectionalLight(0xffffff,2);light.position.set(80,-100,18
 function resize(){if(!renderer)return;const w=Math.max(1,$("view").clientWidth),h=Math.max(1,$("view").clientHeight),a=w/h;camera.left=-span*a/2;camera.right=span*a/2;camera.top=span/2;camera.bottom=-span/2;camera.updateProjectionMatrix();renderer.setSize(w,h);invalidate();}
 new ResizeObserver(resize).observe($("view"));
 function fit(){if(!controls)return;const box=new THREE.Box3().setFromObject(previewGroup.children.length?previewGroup:group);if(!previewGroup.children.length||profileMode())box.expandByObject(regionGroup);if(box.isEmpty())return;const c=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3()).length(),direction=camera.position.clone().sub(controls.target).normalize();span=Math.max(size*1.45,1);camera.zoom=1;controls.target.copy(c);camera.position.copy(c).addScaledVector(direction,Math.max(size*2,10));resize();controls.update();invalidate();}
-function view(name){if(!controls)return;const d={iso:[1,-1,1],top:[0,0,1],front:[0,-1,0],right:[1,0,0]}[name];camera.up.set(0,name==="top"?1:0,name==="top"?0:1);camera.position.copy(controls.target).addScaledVector(new THREE.Vector3(...d).normalize(),Math.max(camera.position.distanceTo(controls.target),10));controls.update();invalidate();}
+function setViewDirection(direction){
+ if(!controls)return;
+ const pole=Math.abs(direction.z)===1;
+ camera.up.set(0,pole?direction.z:0,pole?0:1);
+ camera.position.copy(controls.target).addScaledVector(direction,Math.max(camera.position.distanceTo(controls.target),10));
+ controls.update();invalidate();
+}
+function view(name){setViewDirection(new THREE.Vector3(...viewDirections[name]).normalize());}
+function restoreSketchCamera(sketch){
+ const frame=sketch.frame,normal=new THREE.Vector3(...frame.n),right=new THREE.Vector3(...frame.x);
+ const up=new THREE.Vector3().crossVectors(normal,right);
+ const distance=Math.max(camera.position.distanceTo(controls.target),10);
+ controls.target.set(...frame.o).addScaledVector(right,sketch.center[0]).addScaledVector(up,sketch.center[1]);
+ camera.position.copy(controls.target).addScaledVector(normal,distance);camera.up.copy(up);
+ camera.zoom=1;span=$("view").clientHeight/sketch.scale;
+ resize();controls.update();
+}
 function dispose(g){for(const item of [...g.children]){item.geometry.dispose();item.material.dispose();g.remove(item);}}
 function lineGeometry(v){const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.Float32BufferAttribute(v,3));return g;}
 function segments(v,out){for(let i=3;i<v.length;i+=3)out.push(...v.slice(i-3,i),...v.slice(i,i+3));}
@@ -358,8 +387,8 @@ function buttons(){const active=sketchEditor?.active;
 }
 async function request(op,args={}){if(busy)throw Error("Вычисление уже выполняется");if(solidKind&&op!=="solid")closeSolid();if(sketchEditor.active&&!op.startsWith("sketch_"))throw Error("Сначала завершите эскиз");busy=true;buttons();$("errors").textContent="";$("errors").hidden=true;status("Вычисление…");try{const r=await call(op,args);status("Готово");return r;}catch(e){error(e);throw e;}finally{busy=false;buttons();}}
 async function run(op,args={},refit=false){try{const r=await request(op,args);if(r.file!==undefined){const bytes=op==="export"?Uint8Array.from(atob(r.file),c=>c.charCodeAt(0)):r.file;const url=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}));const a=document.createElement("a");a.href=url;a.download=r.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}else{if(["open","demo","new"].includes(op))selected=null;if(op==="solid"){solidOriginal=null;solidEdit=null;solidKind=null;solidContext=null;$("solid-dialog").hidden=true;}renderModel(r,refit);}return r;}catch(e){return null;}}
-const sketchEditor=new SketchEditor(request,result=>{renderModel(result,true);buttons();},error,call,updateScaleBar);
-async function startSketch(id=null){if(busy||sketchEditor.active)return;try{const args=id?{id}:facePick?{face:facePick}:{plane:$("plane").value};const result=await request("begin_sketch",args);$("edit").hidden=true;$("solid-dialog").hidden=true;solidKind=null;sketchEditor.show(result);$("hint").textContent="";buttons();}catch(e){}}
+const sketchEditor=new SketchEditor(request,(result,sketchView)=>{renderModel(result);restoreSketchCamera(sketchView);buttons();},error,call,updateScaleBar);
+async function startSketch(id=null){if(busy||sketchEditor.active)return;try{const args=id?{id}:facePick?{face:facePick}:{plane:$("plane").value};const result=await request("begin_sketch",args);$("edit").hidden=true;$("solid-dialog").hidden=true;solidKind=null;sketchEditor.show(result);$("hint").textContent="";buttons();invalidate();}catch(e){}}
 const endOptions=[["up_to_next","До следующего"],["up_to_face","До грани / плоскости"],["up_to_part","До детали"],["up_to_vertex","До вершины"]];
 const extrudeEnds=[["blind","На глубину"],["symmetric","Симметрично"],["through","Насквозь"],...endOptions];
 const revolveEnds=[["full","Полный оборот"],["one","В одном направлении"],["symmetric","Симметрично"],["two","В двух направлениях"],...endOptions];
@@ -461,7 +490,7 @@ async function openSolid(kind,id=null){
  $("solid-apply").disabled=!!saved.missing?.length;
  const labels={region:"область",face:"грань",curve:"кривая",edge:"ребро","merge scope":"область объединения",axis:"ось",target:"первая цель",target2:"вторая цель","profile origin":"исходный профиль"};
  $("solid-missing-list").textContent=saved.missing?.length?"Утрачены ссылки: "+saved.missing.map(k=>labels[k]||k).join(", ")+". Выберите нужную геометрию заново.":"";
- syncSolidHighlights();previewFitted=false;buttons();schedulePreview();
+ syncSolidHighlights();buttons();schedulePreview();
 }
 function solidCurveRefs(){
  const refs=vals("solid-curves"),groups=new Map(),out=[];
@@ -707,7 +736,6 @@ async function renderPreview(){
    if(edges.length)previewGroup.add(new THREE.LineSegments(lineGeometry(edges),new THREE.LineBasicMaterial({color:0x69562f})));
   }
   group.visible=false;$("preview-error").hidden=true;document.body.dataset.previewVolume=String(result.volume);document.body.dataset.previewArea=String(result.area);
-  if(!current.meshes.length&&!previewFitted){previewFitted=true;fit();}
   invalidate();
  }catch(e){if(version===previewVersion&&solidKind&&!busy){dispose(previewGroup);group.visible=true;delete document.body.dataset.previewVolume;$("preview-error").textContent=e.message;$("preview-error").hidden=false;invalidate();}}
  finally{previewInFlight=false;if(previewQueued&&solidKind&&!busy)renderPreview();}
@@ -731,7 +759,7 @@ $("solid-dialog").addEventListener("keydown",e=>{
  if(e.key==="Escape"&&!solidCompletion){e.preventDefault();e.stopPropagation();closeSolid();return;}
  if(e.key==="Enter"&&e.shiftKey&&!solidVarOffer&&!solidCompletion&&!solidEdit){e.preventDefault();repeatSolid=true;$("solid-dialog").requestSubmit();}
 });
-$("solid-dialog").onsubmit=async e=>{e.preventDefault();if($("solid-apply").disabled)return;const args=solidArgs(),kind=solidKind,repeat=repeatSolid;repeatSolid=false;clearPreview();const r=await run("solid",args,true);if(r){closeSolid();if(repeat)openSolid(kind);}else schedulePreview();};
+$("solid-dialog").onsubmit=async e=>{e.preventDefault();if($("solid-apply").disabled)return;const args=solidArgs(),kind=solidKind,repeat=repeatSolid;repeatSolid=false;clearPreview();const r=await run("solid",args);if(r){closeSolid();if(repeat)openSolid(kind);}else schedulePreview();};
 $("variable").onclick=()=>{
  const f=selectedFeature(),existing=(f?.type==="variable"||(f?.type==="measure_value"&&["fixed_length","fixed_angle","fixed_number","expression"].includes(f.params?.mtype)))?f:null;
  const name=prompt("Имя переменной (без #)",existing?.params?.name||"");if(!name?.trim())return;
@@ -745,7 +773,7 @@ $("save").onclick=()=>run("save");$("step").onclick=()=>run("export",{format:"st
 $("edit").onsubmit=e=>{e.preventDefault();run("depth",{id:selected,value:Number($("depth").value)*unitFactor(current.units)});};
 $("sketch").onclick=()=>startSketch();$("edit-sketch").onclick=()=>startSketch(selected);$("edit-solid").onclick=()=>{const f=selectedFeature();if(f)openSolid(f.type,f.id);};
 for(const kind of ["extrude","revolve","fillet","chamfer"])$(kind).onclick=()=>openSolid(kind);
-$("close-edit").onclick=()=>{$("edit").hidden=true;};$("feature-filter").oninput=filterTree;for(const b of document.querySelectorAll("[data-plane]"))b.onclick=()=>{if(sketchEditor.active)return;if(solidKind&&["target","target2"].includes($("solid-pick").value)){const suffix=$("solid-pick").value==="target2"?"2":"";if($("solid-end"+suffix).value==="up_to_face"){setPicked("solid-target"+suffix,{kind:"plane",name:b.dataset.plane});solidAutoDirection=true;syncSolidHighlights();schedulePreview();return;}}clearSelection();selected=null;$("plane").value=b.dataset.plane;for(const n of document.querySelectorAll("[data-plane]"))n.classList.toggle("selected",n===b);for(const n of $("features").children)n.classList.remove("selected");selectFeature();};$("fit-menu").onclick=fit;for(const n of ["iso","top","front","right"])$("view-"+n).onclick=()=>view(n);document.addEventListener("click",e=>{for(const d of document.querySelectorAll(".menu[open],.tool-menu[open]"))if(!d.contains(e.target)||e.target.closest("button"))d.open=false;});$("clear-selection").onclick=clearSelection;$("edge-mode").onchange=clearSelection;for(const b of document.querySelectorAll("[data-view]"))b.onclick=()=>view(b.dataset.view);
+$("close-edit").onclick=()=>{$("edit").hidden=true;};$("feature-filter").oninput=filterTree;for(const b of document.querySelectorAll("[data-plane]"))b.onclick=()=>{if(sketchEditor.active)return;if(solidKind&&["target","target2"].includes($("solid-pick").value)){const suffix=$("solid-pick").value==="target2"?"2":"";if($("solid-end"+suffix).value==="up_to_face"){setPicked("solid-target"+suffix,{kind:"plane",name:b.dataset.plane});solidAutoDirection=true;syncSolidHighlights();schedulePreview();return;}}clearSelection();selected=null;$("plane").value=b.dataset.plane;for(const n of document.querySelectorAll("[data-plane]"))n.classList.toggle("selected",n===b);for(const n of $("features").children)n.classList.remove("selected");selectFeature();};$("fit-menu").onclick=fit;for(const n of Object.keys(viewDirections))$("view-"+n).onclick=()=>view(n);document.addEventListener("click",e=>{for(const d of document.querySelectorAll(".menu[open],.tool-menu[open]"))if(!d.contains(e.target)||e.target.closest("button"))d.open=false;});$("clear-selection").onclick=clearSelection;$("edge-mode").onchange=clearSelection;for(const b of document.querySelectorAll("[data-view]"))b.onclick=()=>view(b.dataset.view);
 $("undo").onclick=()=>run("undo");$("redo").onclick=()=>run("redo");
 $("delete").onclick=()=>{if(selected&&confirm("Удалить выбранную операцию? Зависимые операции могут перестать работать."))run("delete",{id:selected});};
 $("rename").onclick=()=>{const f=selectedFeature();if(f){const name=prompt("Название",f.name);if(name?.trim())run("rename",{id:f.id,name:name.trim()});}};

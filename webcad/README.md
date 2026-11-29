@@ -311,3 +311,11 @@ opens it without a preselection. The previous preview remains available as
 
 See the [paired audit](audit/README.md) for confirmed scenarios, screenshots
 and open differences. The preview covers part of the desktop workflow.
+
+## 0.4.1-preview.3 — navigation cube and camera
+
+The navigation cube projects six faces, twelve edges and eight corners using
+the current camera orientation. A click sets the corresponding view. In the
+sketch editor it shows the plane orientation. Leaving the sketch preserves
+the viewing direction, center and scale in the model viewport. Solid preview
+and confirmation keep that view.

@@ -42,7 +42,7 @@ try {
  assert.equal(await page.locator("body").getAttribute("data-meshes"),"1");
  console.log("PASS native demo");
  // Check event-driven rendering and immediate camera response.
- const box=await page.locator("#view canvas:not(#sketch-canvas)").boundingBox();
+ const box=await page.locator("#view > canvas:not(#sketch-canvas)").boundingBox();
  const initial=await page.locator("body").getAttribute("data-camera");
  await page.mouse.move(box.x+box.width*.45,box.y+box.height*.55);
  await page.mouse.down({button:"middle"});await page.mouse.move(box.x+box.width*.45,box.y+box.height*.55+70,{steps:6});await page.mouse.up({button:"middle"});
@@ -114,8 +114,8 @@ try {
  assert.equal(await page.locator("#features button").count(),1);
  assert.equal(Number(await page.locator("body").getAttribute("data-volume")),0);
  assert.equal(await page.locator("body").getAttribute("data-regions"),"1");
- await page.locator('[data-view="top"]').click();await page.locator("#fit").click();
- const vp=await page.locator("#view canvas:not(#sketch-canvas)").boundingBox();
+ await menuCommand("view-top");await page.locator("#fit").click();
+ const vp=await page.locator("#view > canvas:not(#sketch-canvas)").boundingBox();
  await page.mouse.click(vp.x+vp.width/2,vp.y+vp.height/2);
  await page.waitForFunction(()=>Number(document.body.dataset.previewVolume)>0);
  const pv=Number(await page.locator("body").getAttribute("data-preview-volume"));
@@ -558,7 +558,7 @@ try {
  const blend=JSON.parse((await save()).toString()).features.at(-1);assert.equal(blend.params.type,"two");assert.equal(blend.params.distance2,.5);
  console.log("PASS variable fillet and two-distance chamfer");
  await menuCommand("demo");await volume(12000);
- await page.locator('[data-view="top"]').click();
+ await menuCommand("view-top");
  const solidView=await page.locator("#view").boundingBox();
  const centre=[solidView.x+solidView.width/2,solidView.y+solidView.height/2];
  await page.mouse.click(...centre);
@@ -626,7 +626,8 @@ try {
  await extrudeSketch();
  const rightArea=Number(await page.locator("#solid-regions input:checked").getAttribute("data-area"));
  await page.waitForFunction(a=>Math.abs(Number(document.body.dataset.previewVolume)-10*a)<.1,rightArea);
- await page.locator('[data-view="top"]').click();
+ await menuCommand("view-top");
+ await page.locator("#fit").click();
  const multiView=await page.locator("#view").boundingBox(),multiScale=multiView.height/(1.45*Math.hypot(52,12,10));
  await page.mouse.click(multiView.x+multiView.width/2-19*multiScale,multiView.y+multiView.height/2);
  const leftArea=Number(await page.locator("#solid-regions input:checked").getAttribute("data-area"));
@@ -638,7 +639,7 @@ try {
 
  // Convert a picked face to individual boundary edges and persist the original face.
  await menuCommand("demo");await volume(12000);
- await page.locator('[data-view="top"]').click();
+ await menuCommand("view-top");
  await page.locator("#extrude").click();
  await page.locator("#solid-dialog").waitFor({state:"visible"});
  assert.equal(await page.locator("#solid-regions input:checked").count(),0);
@@ -663,7 +664,7 @@ try {
  await page.locator("#solid-creation").selectOption("solid");
  assert.equal(await page.locator("#solid-faces option:checked").count(),1);
  await page.locator("#solid-creation").selectOption("surface");
- await page.locator('[data-view="top"]').click();
+ await menuCommand("view-top");
  await page.screenshot({path:"webcad-solid-profile.png"});
  const fitted=await page.locator("#view").boundingBox(),projection=fitted.height/(1.45*Math.hypot(40,30,10));
  await page.mouse.click(fitted.x+fitted.width/2,fitted.y+fitted.height/2-15*projection);

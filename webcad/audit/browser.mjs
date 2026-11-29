@@ -55,13 +55,49 @@ try{
     Math.floor((y-rect.top)*canvas.height/rect.height),1,1).data].slice(0,3);
   },await pixel(x,y));
  }
+ async function cubeFaces(...directions){
+  await page.waitForFunction(names=>{
+   const visible=[...document.querySelectorAll("#view-cube [data-cube-face]:not([hidden])")].map(b=>b.dataset.cubeFace);
+   return visible.sort().join()===names.sort().join();
+  },directions);
+ }
+ async function clickCubeFacet(kind,components){
+  const at=await page.locator(`#view-cube .cube-${kind}:visible`).first().evaluate(button=>{
+   const points=[...button.style.clipPath.matchAll(/([\d.]+)px ([\d.]+)px/g)];
+   const rect=button.getBoundingClientRect();
+   return [rect.left,rect.top].map((start,i)=>start+points.reduce((sum,p)=>sum+Number(p[i+1]),0)/points.length);
+  });
+  await page.mouse.click(...at);
+  await page.waitForFunction(want=>{
+   const {position,target}=JSON.parse(document.body.dataset.camera);
+   return position.filter((value,i)=>Math.abs(value-target[i])>.01).length===want;
+  },components);
+ }
  await page.goto(process.env.CAD_URL||"http://127.0.0.1:18086");
  await page.waitForFunction(()=>document.body.dataset.ready==="true",{},{timeout:240000});
  await capture("A-00-launch");
  await documentMenu("new");
  await page.waitForFunction(()=>document.body.dataset.status==="Готово");
  await capture("A-01-document");
+ await cubeFaces("front","right","top");
+ assert.equal(await page.locator("#view-cube .cube-face").count(),6);
+ assert.equal(await page.locator("#view-cube .cube-edge").count(),12);
+ assert.equal(await page.locator("#view-cube .cube-corner").count(),8);
+ await page.locator('#view-cube [data-cube-face="top"]').click();await cubeFaces("top");
+ await capture("A-05-cube-top");
+ const scene=await page.locator("#view > canvas").first().boundingBox();
+ const pivot=[scene.x+.6*scene.width,scene.y+.5*scene.height];
+ await page.mouse.move(...pivot);await page.mouse.down({button:"right"});
+ await page.mouse.move(pivot[0]+160,pivot[1]-100,{steps:7});await page.mouse.up({button:"right"});
+ await page.waitForFunction(()=>document.querySelectorAll("#view-cube [data-cube-face]:not([hidden])").length>1);
+ await capture("A-06-cube-orbit");
+ await documentMenu("view-iso");await cubeFaces("front","right","top");
+ await clickCubeFacet("edge",2);await capture("A-07-cube-edge");
+ await clickCubeFacet("corner",3);await capture("A-08-cube-corner");
+ await documentMenu("view-iso");
  await startSketch();
+ await cubeFaces("top");
+ assert(await page.locator('#view-cube [data-cube-face="top"]').isDisabled());
  await capture("A-02-sketch");
  for(const [button,stage] of [["sk-finish","A-03-finish-empty"],["sk-cancel","A-04-cancel-sketch"]]){
   await page.locator("#"+button).click();await cv.waitFor({state:"hidden"});
@@ -124,8 +160,14 @@ try{
  await page.locator("#sk-undo").click();await badges.nth(3).waitFor({state:"visible"});
  await capture("C-05-constraint-restored");
  await page.locator("#sk-finish").click();await cv.waitFor({state:"hidden"});
+ await page.waitForFunction(scale=>{
+  const {position,target}=JSON.parse(document.body.dataset.camera);
+  const ruler=document.querySelector("#scale-bar span").getBoundingClientRect();
+  return Math.hypot(position[0]-target[0],position[1]-target[1])<.001
+   && position[2]>target[2]&&Math.abs(ruler.width-10*scale)<1;
+ },viewport.scale);
+ const sketchCamera=await page.locator("body").getAttribute("data-camera");
  await capture("F-01-sketch-committed");
- await page.locator('[data-view="top"]').click();await page.locator("#fit").click();
  await page.locator("#extrude").click();
  const solidDialog=page.locator("#solid-dialog");await solidDialog.waitFor({state:"visible"});
  assert.equal((await solidDialog.boundingBox()).width,300);
@@ -138,8 +180,11 @@ try{
  await page.locator("#solid-value").fill("10");
  await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-6000)<.01);
  await capture("E-02-extrude-preview");
+ assert.equal(await page.locator("body").getAttribute("data-camera"),sketchCamera);
+ assert(Math.abs((await scaleBar.locator("span").boundingBox()).width-10*viewport.scale)<1);
  await page.locator("#solid-apply").click();await volume(6000);
  await capture("E-03-extrude-committed");
+ assert.equal(await page.locator("body").getAttribute("data-camera"),sketchCamera);
  for(const [control,expected,stage] of [["undo",0,"F-02-undo"],["redo",6000,"F-03-redo"]]){
   await page.locator("#"+control).click();await volume(expected);await capture(stage);
  }

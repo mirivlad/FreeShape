@@ -135,7 +135,7 @@ def sketch_view():
     plane = K.std_plane("Top")
     regions = [region_mesh(face, plane) for face in K.sketch_regions(plane, s.curves())]
     free=s.status.get("free",set())
-    return {"regions": regions, "draft": s.to_dict(), "plane": draft["plane"], "id": draft["id"],
+    return {"regions": regions, "draft": s.to_dict(), "plane": draft["plane"], "frame": draft["frame"], "id": draft["id"],
             "dof": s.status.get("dof"), "bad": list(s.status.get("bad", [])),
             "free":[*sorted(free & s.points.keys()),*(eid for eid in s.entities if s.is_entity_free(eid))],
             "curves": {eid: [q.tolist() for q in s.polylines(eid, 80)]
@@ -236,8 +236,9 @@ def begin_sketch(req):
             if e["type"]=="text" and e.get("expr"):
                 e["text"]=eval_text(e["expr"],state.vars)
     s.solve()
-    model_edges = model_snap_geometry(state, F.resolve_plane(state,plane), doc.hidden_parts)
-    draft = {"id": fid, "plane": plane, "sketch": s, "undo": [], "redo": [], "model_edges": model_edges, "variables": dict(state.vars), "variable_kinds": dict(state.var_kinds), "pending_variables": [], "index": index}
+    frame = F.resolve_plane(state, plane)
+    model_edges = model_snap_geometry(state, frame, doc.hidden_parts)
+    draft = {"id": fid, "plane": plane, "frame": frame.to_dict(), "sketch": s, "undo": [], "redo": [], "model_edges": model_edges, "variables": dict(state.vars), "variable_kinds": dict(state.var_kinds), "pending_variables": [], "index": index}
     return sketch_view()
 
 
