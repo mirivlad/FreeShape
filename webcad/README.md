@@ -319,3 +319,10 @@ the current camera orientation. A click sets the corresponding view. In the
 sketch editor it shows the plane orientation. Leaving the sketch preserves
 the viewing direction, center and scale in the model viewport. Solid preview
 and confirmation keep that view.
+
+## 0.4.1-preview.4 — orthographic clipping
+
+The viewport computes the camera depth range from model, sketch and preview
+bounds. Switching views keeps the framing while clearing the near clipping
+plane. The browser regression checks the front corner and through hole of
+an extruded plate in isometric view.

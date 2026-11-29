@@ -918,6 +918,60 @@ try {
  const textFile=await save();await open(textFile);await volume(glyphArea*2,.1);
  console.log("PASS Cyrillic font contours with expression, style, editing, extrusion and native reload");
 
+ // A previous fit of a small model leaves the orthographic camera close to the next part.
+ await menuCommand("new");await volume(0);
+ await page.locator('[data-plane="Top"]').click();
+ await page.locator("#sketch").click();
+ await page.locator('[data-tool="center_rect"]').click();
+ await conAt(0,0);await conAt(7.5,7.5,true);await objects(5);
+ await finishDrawing();
+ await page.locator("#fit").click();
+ await page.waitForFunction(()=>{
+  const {position,target}=JSON.parse(document.body.dataset.camera);
+  return Math.hypot(...position.map((value,i)=>value-target[i]))<45;
+ });
+ await menuCommand("new");await volume(0);
+ await page.locator('[data-plane="Top"]').click();await page.locator("#sketch").click();
+ await page.locator('[data-tool="center_rect"]').click();
+ await conAt(0,0);await conAt(40,34,true);await objects(5);
+ await page.locator('[data-tool="circle"]').click();
+ await conAt(0,0);await conAt(14,0,true);await objects(6);
+ const plateScale=JSON.parse(await page.locator("#sketch-canvas").getAttribute("data-transform")).scale;
+ await finishDrawing();await extrudeSketch();
+ const plateRegions=page.locator("#solid-regions input");
+ await plateRegions.nth(1).waitFor({state:"visible"});
+ const plateAreas=await plateRegions.evaluateAll(els=>els.map(n=>Number(n.dataset.area)));
+ assert.equal(plateAreas.length,2);
+ await plateRegions.nth(plateAreas.indexOf(Math.min(...plateAreas))).uncheck();
+ await page.locator("#solid-value").fill("10");
+ const plateVolume=Math.max(...plateAreas)*10;
+ await page.locator("#solid-apply").click();await volume(plateVolume,.01);
+ await page.locator('[data-plane="Top"]').click();
+ await menuCommand("view-iso");
+ await page.waitForFunction(()=>{
+  const {position,target}=JSON.parse(document.body.dataset.camera);
+  const [x,y,z]=position.map((n,i)=>n-target[i]);return x>0&&Math.abs(x+y)<.01&&Math.abs(x-z)<.01;
+ });
+ const plateView=await page.locator("#view > canvas:not(#sketch-canvas)").boundingBox();
+ const plateShot=await page.screenshot({path:"webcad-isometric-through-hole.png"});
+ const isoPlatePixel=([x,y,z])=>[
+  plateView.x+plateView.width/2+(x+y)/Math.SQRT2*plateScale,
+  plateView.y+plateView.height/2-(-x+y+2*z)/Math.sqrt(6)*plateScale,
+ ];
+ const [frontCorner,throughHole]=await page.evaluate(async ({png,points})=>{
+  const image=new Image();image.src="data:image/png;base64,"+png;await image.decode();
+  const cv=document.createElement("canvas");cv.width=cv.height=1;
+  const ctx=cv.getContext("2d");
+  return points.map(([x,y])=>{
+   ctx.drawImage(image,Math.round(x),Math.round(y),1,1,0,0,1,1);
+   return [...ctx.getImageData(0,0,1,1).data].slice(0,3);
+  });
+ },{png:plateShot.toString("base64"),points:[[38,-32,10],[0,0,5]].map(isoPlatePixel)});
+ assert(frontCorner[0]<235&&frontCorner[2]>frontCorner[0],"isometric view must render the front corner: "+frontCorner);
+ assert(throughHole.every(value=>value>=250),"the center of the through hole must show the background: "+throughHole);
+ await volume(plateVolume,.01);
+ console.log("PASS isometric through-hole plate keeps its front corner and volume");
+
  await menuCommand("offline");
  await page.waitForFunction(()=>document.body.dataset.offline==="ready"||document.querySelector("#errors").textContent.trim(),{},{timeout:240000});await noError();
  await context.setOffline(true);await page.reload();await ready();await volume(0);

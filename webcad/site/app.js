@@ -22,6 +22,8 @@ const camera=new THREE.OrthographicCamera(-65,65,65,-65,0.1,1e7);camera.position
 const viewCube=new ViewCube($("view-cube"),setViewDirection);
 let renderer,controls,frame=0,span=130,renderCount=0;
 const group=new THREE.Group(),highlight=new THREE.Group(),hoverGroup=new THREE.Group(),previewGroup=new THREE.Group(),regionGroup=new THREE.Group();scene.add(group,highlight,hoverGroup,previewGroup,regionGroup);
+const clipBounds=new THREE.Box3();
+let clipBoundsDirty=true;
 const raycaster=new THREE.Raycaster(),mouse=new THREE.Vector2();let pickables=[],edgeData=[],facePick=null,edgePicks=[],solidKind=null,partPick=null,sketchCurvePicks=[];
 let solidContext=null,solidEdit=null,solidOriginal=null,solidProfiles=new Map(),solidAutoOp=true,solidAutoDirection=false,solidCreation="solid",solidVars=[],solidVarOffer=null,solidArrows=[],solidDrag=null;
 const solidDefaults=new Map();
@@ -35,10 +37,32 @@ function updateScaleBar(scale,unit){
  bar.firstElementChild.style.width=length*factor*scale+"px";
  bar.lastElementChild.textContent=Number(label[0].toPrecision(2))+" "+label[1];bar.hidden=false;
 }
+function updateCameraClipping(){
+ if(clipBoundsDirty){
+  clipBounds.setFromObject(group).expandByObject(previewGroup).expandByObject(regionGroup);
+  clipBoundsDirty=false;
+ }
+ let near=.1,far=1e7;
+ if(!clipBounds.isEmpty()){
+  const direction=camera.getWorldDirection(new THREE.Vector3());
+  const size=clipBounds.getSize(new THREE.Vector3());
+  const halfDepth=(Math.abs(direction.x)*size.x+Math.abs(direction.y)*size.y+Math.abs(direction.z)*size.z)/2;
+  const padding=Math.max(.1,halfDepth*.05);
+  const centerDepth=clipBounds.getCenter(new THREE.Vector3()).sub(camera.position).dot(direction);
+  const closest=centerDepth-halfDepth;
+  const retreat=Math.max(0,2*padding-closest);
+  // Moving along the viewing direction preserves orthographic framing and the orbit target.
+  if(retreat>0)camera.position.addScaledVector(direction,-retreat);
+  near=closest+retreat-padding;
+  far=centerDepth+halfDepth+retreat+padding;
+ }
+ if(near!==camera.near||far!==camera.far){camera.near=near;camera.far=far;camera.updateProjectionMatrix();}
+}
 function invalidate(){
  if(!renderer||frame)return;
  frame=requestAnimationFrame(()=>{
   frame=0;
+  updateCameraClipping();
   renderer.render(scene,camera);
   viewCube.draw(camera,sketchEditor.state?.frame);
   drawSolidArrows();
@@ -75,7 +99,10 @@ function restoreSketchCamera(sketch){
  camera.zoom=1;span=$("view").clientHeight/sketch.scale;
  resize();controls.update();
 }
-function dispose(g){for(const item of [...g.children]){item.geometry.dispose();item.material.dispose();g.remove(item);}}
+function dispose(g){
+ for(const item of [...g.children]){item.geometry.dispose();item.material.dispose();g.remove(item);}
+ if(g===group||g===previewGroup||g===regionGroup)clipBoundsDirty=true;
+}
 function lineGeometry(v){const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.Float32BufferAttribute(v,3));return g;}
 function segments(v,out){for(let i=3;i<v.length;i+=3)out.push(...v.slice(i-3,i),...v.slice(i,i+3));}
 function clearSelection(){facePick=null;edgePicks=[];partPick=null;sketchCurvePicks=[];updateSelection();drawRegions();schedulePreview();}
