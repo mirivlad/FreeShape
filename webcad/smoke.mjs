@@ -569,8 +569,21 @@ try {
  await page.locator("#solid-second").check();
  await page.locator("#solid-end2").selectOption("symmetric");
  await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-31200)<.1);
+ const worldSpan=1.45*Math.hypot(40,30,10),viewScale=solidView.height/worldSpan;
+ await page.mouse.click(solidView.x+solidView.width/2+(worldSpan*.24-20)*viewScale,solidView.y+solidView.height/2+15*viewScale);
+ assert.equal(await page.locator("#solid-target").inputValue(),"");
+ console.log("PASS viewport face profile, offset to a plane, mirrored second end and removing the plane");
+ await page.locator("#solid-second").uncheck();
+ await page.locator("#solid-end").selectOption("up_to_vertex");
+ await page.locator("#solid-offset").fill("0");
+ const corner=[solidView.x+solidView.width/2+20*viewScale,solidView.y+solidView.height/2-15*viewScale];
+ await page.mouse.move(...corner);
+ await page.locator("#view > canvas").first().focus();
+ await page.keyboard.press("Tab");
+ await page.mouse.click(...corner);
+ await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-24000)<.1);
  await page.locator("#solid-cancel").click();await volume(12000);
- console.log("PASS viewport face profile, offset to a plane and mirrored second end");
+ console.log("PASS Tab selects a model vertex under a nearer vertex for an up-to extrusion");
 
  // The back vertical edge lies behind the top face in this isometric view.
  await page.locator('[data-view="iso"]').click();

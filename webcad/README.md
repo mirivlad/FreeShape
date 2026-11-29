@@ -287,3 +287,9 @@ The picker reuses screen-space edge coordinates while the camera is still.
 Solid profiles can be picked across several visible sketches directly in the
 viewport. The native operation retains each source sketch. A hidden sketch
 can still be chosen explicitly from the profile dialog.
+
+## 0.4.0-r5 — end targets
+
+Up-to vertex selection highlights eligible model and sketch points, respects
+occlusion and can cycle through overlapping targets with Tab. Clicking a
+selected plane outline removes the plane target from the active end.
