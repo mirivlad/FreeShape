@@ -326,3 +326,15 @@ The viewport computes the camera depth range from model, sketch and preview
 bounds. Switching views keeps the framing while clearing the near clipping
 plane. The browser regression checks the front corner and through hole of
 an extruded plate in isometric view.
+
+## 0.4.1-preview.5 — sketch editing and feature history
+
+Clicks toggle and accumulate sketch selections. Dragging a selected entity
+preserves the selection. Numerical sketch operations open one inline field
+at a time and retain live previews. Feature rows have context commands for
+editing, renaming, suppression and deletion, with diagnostics on failed rows.
+Revolve requests a sketch line, model edge or explicit world axis. Editing
+an existing solid feature preserves the current camera.
+
+The [paired audit](audit/README.md) records Qt and Chromium results for
+manual dimensions, sketch editing, four angular Revolve modes and history.

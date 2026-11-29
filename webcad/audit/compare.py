@@ -6,32 +6,79 @@ import math
 from pathlib import Path
 
 
+def sketch_curves(sketch):
+    """Read curve geometry from the saved sketch, independent of its entity IDs."""
+    points = sketch["points"]
+    curves = []
+    for entity in sketch["entities"].values():
+        kind = entity["type"]
+        key = kind, bool(entity.get("construction")), bool(entity.get("helper")), bool(entity.get("virtual"))
+        if kind == "line":
+            a, b = points[entity["p1"]], points[entity["p2"]]
+            curves.append((key, (a, b), (b, a)))
+        elif kind == "arc":
+            curves.append((key, tuple(points[entity[k]] for k in ("c", "p1", "p2")), None))
+        elif kind == "circle":
+            curves.append((key, (points[entity["c"]], (entity["r"],)), None))
+        elif kind == "point":
+            curves.append((key, (points[entity["p"]],), None))
+        else:
+            raise ValueError(f"Unsupported editing fixture entity {kind}")
+    return curves
+
+
+def geometry_matches(qt, web):
+    # Coordinates come from mouse positions rounded to pixels in each viewport.
+    tolerance_mm = .3
+    remaining = sketch_curves(web)
+    for key, location, reverse in sketch_curves(qt):
+        for index, (candidate_key, candidate, _) in enumerate(remaining):
+            if key == candidate_key and any(
+                all(math.dist(a, b) <= tolerance_mm for a, b in zip(order, candidate))
+                for order in (location, reverse) if order is not None
+            ):
+                remaining.pop(index)
+                break
+        else:
+            return False
+    return not remaining
+
+
 def compare(output):
     desktop = json.loads((output / "desktop.json").read_text(encoding="utf-8"))
     browser = json.loads((output / "browser.json").read_text(encoding="utf-8"))
     assert desktop["valid_gl"] and desktop["platform"] == "xcb"
-    assert desktop["dimensions_mm"] == browser["dimensions_mm"]
-    for key in ("area_mm2", "volume_mm3"):
-        assert math.isclose(desktop[key], browser[key], rel_tol=1e-7), key
-    assert Counter(desktop["constraints"]) == Counter(browser["constraints"])
-
-    lines = ["# FreeShape GUI comparison", "", "| Recorded rectangle | Qt | Chromium |",
-             "| --- | --- | --- |"]
-    for key in ("dimensions_mm", "area_mm2", "volume_mm3"):
-        lines.append(f"| {key} | {desktop[key]} | {browser[key]} |")
-    lines += ["", "## Drawing tools", "", "| Tool | Entity types match | Constraints match |",
-              "| --- | --- | --- |"]
-    for name in sorted(desktop["drawing"].keys() | browser["drawing"].keys()):
-        qt, web = desktop["drawing"].get(name), browser["drawing"].get(name)
+    lines = ["# FreeShape GUI comparison"]
+    if "dimensions_mm" in desktop:
+        assert desktop["dimensions_mm"] == browser["dimensions_mm"]
+        lines += ["", "| Recorded rectangle | Qt | Chromium |", "| --- | --- | --- |"]
+        for key in ("area_mm2", "volume_mm3", "rebuilt_mm3"):
+            if key not in desktop:
+                continue
+            assert math.isclose(desktop[key], browser[key], rel_tol=1e-7), key
+        assert Counter(desktop["constraints"]) == Counter(browser["constraints"])
+        for key in ("dimensions_mm", "area_mm2", "volume_mm3"):
+            lines.append(f"| {key} | {desktop[key]} | {browser[key]} |")
+    lines += ["", "## Sketch tools", "", "| Tool | Entity types match | Constraints match | Geometry within 0.3 mm |",
+              "| --- | --- | --- | --- |"]
+    qt_drawing, web_drawing = desktop.get("drawing", {}), browser.get("drawing", {})
+    for name in sorted(qt_drawing.keys() | web_drawing.keys()):
+        qt, web = qt_drawing.get(name), web_drawing.get(name)
         if qt is None or web is None:
-            lines.append(f"| {name} | Only {'Qt' if web is None else 'Chromium'} captured | — |")
+            lines.append(f"| {name} | Only {'Qt' if web is None else 'Chromium'} captured | — | — |")
             continue
         for key in ("types", "constraints"):
             qt[key], web[key] = Counter(qt[key]), Counter(web[key])
         types = "Yes" if qt["types"] == web["types"] else f"Qt {dict(qt['types'])}, Web {dict(web['types'])}"
         constraints = ("Yes" if qt["constraints"] == web["constraints"]
                        else f"Qt {dict(qt['constraints'])}, Web {dict(web['constraints'])}")
-        lines.append(f"| {name} | {types} | {constraints} |")
+        geometry = "—"
+        if "sketch" in qt and "sketch" in web:
+            geometry = "Yes" if geometry_matches(qt["sketch"], web["sketch"]) else "Different"
+            assert geometry == "Yes" and types == "Yes", name
+        if "selection" in qt:
+            assert qt["selection"] == web["selection"], name
+        lines.append(f"| {name} | {types} | {constraints} | {geometry} |")
 
     if desktop.get("projects") and browser.get("projects"):
         lines += ["", "## Project transfer", "", "| Project | Parts | Before, mm³ | After, mm³ |", "| --- | --- | --- | --- |"]
@@ -42,6 +89,30 @@ def compare(output):
                 assert math.isclose(qt[key], web[key], abs_tol=.01), (name, key)
             lines.append(f"| {name} | {qt['parts']} | {qt['before_mm3']:.3f} | {qt['after_mm3']:.3f} |")
 
+    if desktop.get("history") and browser.get("history"):
+        lines += ["", "## Feature history", "", "| Stage | Features | Volume, mm³ | Reference errors |",
+                  "| --- | --- | --- | --- |"]
+        for stage, qt in desktop["history"].items():
+            web = browser["history"][stage]
+            assert qt["features"] == web["features"] and qt["errors"] == web["errors"], (stage, qt, web)
+            assert math.isclose(qt["volume_mm3"], web["volume_mm3"], abs_tol=.01), (stage, qt, web)
+            lines.append(f"| {stage} | {qt['features']} | {qt['volume_mm3']:.3f} | {', '.join(qt['errors']) or '—'} |")
+
+    if desktop.get("manual_dimensions") and browser.get("manual_dimensions"):
+        lines += ["", "## Manual dimensions", "", "| Kind | Qt | Chromium |", "| --- | --- | --- |"]
+        for name, value in desktop["manual_dimensions"].items():
+            web = browser["manual_dimensions"][name]
+            assert math.isclose(value, web, abs_tol=1e-5), (name, value, web)
+            lines.append(f"| {name} | {value:g} | {web:g} |")
+
+    if desktop.get("revolve") and browser.get("revolve"):
+        lines += ["", "## Revolve", "", "| End | Preview, mm³ | Result, mm³ |", "| --- | --- | --- |"]
+        for end, qt in desktop["revolve"].items():
+            web = browser["revolve"][end]
+            for key in ("preview_mm3", "volume_mm3"):
+                assert math.isclose(qt[key], web[key], abs_tol=.01), (end, key, qt, web)
+            lines.append(f"| {end} | {qt['preview_mm3']:.3f} | {qt['volume_mm3']:.3f} |")
+
     lines += ["", "## Captures", "", "| Stage | Qt | Chromium |", "| --- | --- | --- |"]
     reloads = {p.name.removesuffix("-qt.png") for p in output.glob("G-*-from-web-qt.png")}
     for stage in sorted(set(desktop["actions"]) | set(browser["actions"]) | reloads):
@@ -51,7 +122,7 @@ def compare(output):
             cells.append(f"[{app}]({image})" if (output / image).is_file() else "—")
         lines.append(f"| {stage} | {' | '.join(cells)} |")
     (output / "index.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"Rectangle geometry matched. Capture index: {output / 'index.md'}")
+    print(f"Capture index: {output / 'index.md'}")
 
 
 if __name__ == "__main__":

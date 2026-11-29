@@ -19,5 +19,17 @@
   {"tool":"spline", "id":"spline-closed", "points":[[-19,-7],[-8,4],[4,-3],[-19,-7]], "type":"spline", "closed":true},
   {"tool":"text", "points":[[-8,-5]], "type":"text", "text":"Ф8", "font":"Liberation Sans"},
   {"tool":"hexagon", "points":[[-8,-5],[5,1]], "type":"line", "webOnly":true},
-  {"tool":"split", "qtTool":"sk_split", "stage":"D", "line":[[-20,-6],[20,-6]], "points":[[4,-6]], "type":"line", "count":2}
+  {"tool":"split", "qtTool":"sk_split", "stage":"D", "line":[[-20,-6],[20,-6]], "points":[[4,-6]], "type":"line", "count":2},
+  {"tool":"trim", "stage":"D", "setup":[{"tool":"line","points":[[-25,-6],[16,-6]]},{"tool":"line","points":[[-8,-16],[-8,7]]}], "points":[[-19,-6]], "type":"line", "count":2},
+  {"tool":"extend", "qtTool":"sk_extend", "stage":"D", "setup":[{"tool":"line","points":[[-25,-6],[-14,-6]]},{"tool":"line","points":[[-8,-16],[-8,7]]}], "points":[[-15,-6]], "type":"line", "count":2},
+  {"tool":"sk_fillet", "stage":"D", "setup":[{"tool":"rect","points":[[-24,-12],[-4,8]]}], "points":[[-24,-12]], "parameters":[["value","3"]], "type":"arc", "count":1},
+  {"tool":"sk_chamfer", "stage":"D", "setup":[{"tool":"rect","points":[[-24,-12],[-4,8]]}], "points":[[-24,-12]], "parameters":[["value","3"]], "type":"line", "count":7},
+  {"tool":"offset", "stage":"D", "setup":[{"tool":"circle","points":[[-18,0],[-12,0]]}], "points":[[-12,0]], "parameters":[["value","-2"]], "type":"circle", "count":2},
+  {"tool":"slot", "stage":"D", "points":[[-17,-8],[13,-8]], "parameters":[["value","4"]], "type":"arc", "count":2},
+  {"tool":"sk_mirror", "stage":"D", "setup":[{"tool":"circle","points":[[-20,0],[-15,0]]},{"tool":"line","points":[[0,-20],[0,20]],"construction":true}], "select":[[-15,0]], "points":[[0,10]], "type":"circle", "count":2},
+  {"tool":"sk_lpattern", "stage":"D", "setup":[{"tool":"circle","points":[[-20,0],[-15,0]]},{"tool":"line","points":[[0,-20],[0,20]],"construction":true}], "select":[[-15,0]], "points":[[0,10]], "parameters":[["count","3"],["spacing","12"]], "type":"circle", "count":3},
+  {"tool":"sk_cpattern", "stage":"D", "setup":[{"tool":"circle","points":[[-20,0],[-15,0]]}], "select":[[-15,0]], "points":[[0,0]], "parameters":[["count","4"],["angle","360"]], "type":"circle", "count":4},
+  {"tool":"sk_transform", "stage":"D", "setup":[{"tool":"circle","points":[[-20,0],[-15,0]]}], "select":[[-15,0]], "points":[[0,0]], "parameters":[["dx","10"],["dy","5"],["angle","90"]], "type":"circle", "count":1},
+  {"tool":"sk_copy", "stage":"D", "setup":[{"tool":"circle","points":[[-20,0],[-15,0]]}], "select":[[-15,0]], "points":[[0,0]], "parameters":[["dx","10"],["dy","5"],["angle","90"]], "type":"circle", "count":2},
+  {"tool":"select", "id":"selection-drag", "stage":"D", "setup":[{"tool":"line","points":[[-24,-12],[-6,-12]]},{"tool":"line","points":[[-24,9],[-6,9]]}], "points":[], "selection":[[[-15,-12],1],[[-15,9],2],[[-15,-12],1],[[-15,-12],2]], "drag":[[-15,-12],[-12,-16]], "type":"line", "count":2}
 ]

@@ -1496,6 +1496,7 @@ def build_solid(req,base=None):
                      draft2=bool(req.get("draft2")),draft_angle2=val("draft_angle2",3,angle=True))
         else:
             raw=req.get("axis","Z")
+            if not raw:raise ValueError("Выберите ось вращения")
             axis={"kind":"std","name":raw} if isinstance(raw,str) else dict(raw or {})
             if axis.get("kind")=="edge":axis={"kind":"edge","edge":ref_for_pick(state,axis,"edge")}
             elif axis.get("kind")=="sketch_line":

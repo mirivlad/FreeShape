@@ -93,7 +93,7 @@ export class SketchEditor {
   this.attachVariableCompletion($("sk-value"));this.attachVariableCompletion($("sk-offer-value"));
   $("sk-offer-value").addEventListener("blur",()=>{if(!this.busy)this.clearOffers();});
   $("sk-offer-value").addEventListener("keydown",e=>{if(e.key==="Enter"||e.key==="Escape"){e.preventDefault();e.stopPropagation();if(e.key==="Enter")this.applyOffer();else {this.clearOffers();this.canvas.focus();}}});
-  $("sk-op-prompt").onsubmit=e=>{e.preventDefault();this.applyOperation();};
+  $("sk-op-prompt").onsubmit=e=>{e.preventDefault();this.confirmOperation();};
   $("sk-op-cancel").onclick=()=>this.cancelOperation();
   $("sk-delete").onclick=()=>this.remove();
   $("sk-undo").onclick=()=>this.change("sketch_undo");
@@ -110,7 +110,7 @@ export class SketchEditor {
   const constraints={I:"coincident",H:"horizontal",V:"vertical",E:"equal",T:"tangent",B:"parallel"};
   const shifted={A:"arc_tan",L:"perpendicular",O:"concentric",J:"fix",M:"midpoint",Q:"symmetric",F:"sk_fillet",S:"point",X:"polygon"};
   if(key==="Escape"){
-   if(this.opSession)this.cancelOperation();
+   if(this.opSession)this.dismissOperation();
    else if(splines.has(this.tool)&&this.anchors.length>=2)this.finishSpline(false);
    else if(this.anchors.length||this.dimensionMode&&this.dimensionPicks.length){this.selection.clear();this.setTool(this.tool);this.updateInfo();}
    else{this.selection.clear();this.setTool("select");this.updateInfo();}
@@ -201,8 +201,11 @@ export class SketchEditor {
   this.startOperation({tool:"text",point,id},id?this.state.draft.points[e.p]:point.uv,fields);
  }
  startOperation(args,anchor,fields){
-  this.cancelOperation(false);this.opSession={args,anchor,fields,version:0,valid:false,index:0};this.opView=null;this.mouse=null;
+  this.cancelOperation(false);
+  const inline=args.tool!=="text";
+  this.opSession={args,anchor,fields,version:0,valid:false,index:0,inline,confirmation:null};this.opView=null;this.mouse=null;
   const form=$("sk-op-prompt"),container=$("sk-op-fields");container.replaceChildren();
+  form.classList.toggle("inline-operation",inline);
   $("sk-op-title").textContent=editHints[args.tool];$("sk-op-error").textContent="";
   for(const f of fields){
    const label=document.createElement("label"),input=document.createElement(f.kind==="choice"?"select":"input");
@@ -212,16 +215,18 @@ export class SketchEditor {
    }else{
     if(f.kind==="choice")for(const value of f.options)input.add(new Option(value,value));
     else{input.type="text";if(f.kind!=="text")input.inputMode="decimal";this.attachVariableCompletion(input);}
-    input.value=String(f.value);label.append(f.label,input);
+    input.value=String(inline?Number(f.value.toFixed(4)):f.value);label.append(f.label,input);
    }
+   if(inline){label.hidden=f!==fields[0];input.title=f.label;}
    container.append(label);
    input.addEventListener("input",()=>this.queueOperation());
    input.addEventListener("keydown",e=>{
-    if(e.key==="Escape"){e.preventDefault();e.stopPropagation();this.cancelOperation();}
+    if(e.key==="Escape"){e.preventDefault();e.stopPropagation();this.dismissOperation();}
     else if(e.key==="Enter"&&input.type==="text"){
      e.preventDefault();e.stopPropagation();
+     if(inline){this.confirmOperation();return;}
      const inputs=[...container.querySelectorAll("input[type=text]")],i=inputs.indexOf(input);
-     if(i<inputs.length-1){inputs[i+1].focus();inputs[i+1].select();}else this.applyOperation();
+     if(i<inputs.length-1){inputs[i+1].focus();inputs[i+1].select();}else this.confirmOperation();
     }
    });
   }
@@ -231,28 +236,50 @@ export class SketchEditor {
  }
  positionOperation(){
   if(!this.opSession)return;const form=$("sk-op-prompt"),p=this.screen(this.opSession.anchor);
-  form.style.left=Math.max(6,Math.min(this.w-form.offsetWidth-6,p[0]+45))+"px";
-  form.style.top=Math.max(6,Math.min(this.h-form.offsetHeight-6,p[1]-26))+"px";
+  const inline=this.opSession.inline;
+  form.style.left=Math.max(6,Math.min(this.w-form.offsetWidth-6,p[0]+(inline?15:45)))+"px";
+  form.style.top=Math.max(6,Math.min(this.h-form.offsetHeight-6,p[1]-(inline?38:26)))+"px";
  }
  operationArgs(){
   const s=this.opSession,args={...s.args};for(const f of s.fields){const input=$("sk-op-"+f.key);args[f.key]=f.kind==="boolean"?input.checked:input.value.trim();}return args;
  }
  queueOperation(){
-  if(!this.opSession)return;this.opSession.version++;this.opSession.valid=false;this.opSession.acceptWhenReady=false;this.opQueued=true;
+  if(!this.opSession)return;this.opSession.version++;this.opSession.valid=false;this.opSession.confirmation=null;this.opQueued=true;
   $("sk-op-apply").disabled=true;clearTimeout(this.opTimer);this.opTimer=setTimeout(()=>this.previewOperation(),100);
  }
  async previewOperation(){
   if(this.opFlight||!this.opSession||!this.opQueued)return;const s=this.opSession,version=s.version,args=this.operationArgs();this.opQueued=false;this.opFlight=true;
   try{
    const r=await this.preview("sketch_operation_preview",args);
-   if(this.opSession===s&&version===s.version){this.opView=r;s.valid=true;$("sk-op-error").textContent="";$("sk-op-apply").disabled=false;this.canvas.dataset.opPreview=String(Number(this.canvas.dataset.opPreview||0)+1);this.canvas.dataset.opEntities=String(Object.keys(r.draft.entities).length);this.draw();if(s.acceptWhenReady)this.applyOperation();}
-  }catch(e){if(this.opSession===s&&version===s.version){this.opView=null;s.valid=false;$("sk-op-error").textContent=String(e);$("sk-op-apply").disabled=true;this.draw();}}
+   if(this.opSession===s&&version===s.version){this.opView=r;s.valid=true;$("sk-op-error").textContent="";$("sk-op-apply").disabled=false;this.canvas.dataset.opPreview=String(Number(this.canvas.dataset.opPreview||0)+1);this.canvas.dataset.opEntities=String(Object.keys(r.draft.entities).length);this.draw();if(s.confirmation)this.confirmOperation(...s.confirmation);}
+  }catch(e){if(this.opSession===s&&version===s.version){
+   if(s.confirmation?.[0]===false){this.cancelOperation();s.confirmation[1]?.();}
+   else{this.opView=null;s.valid=false;$("sk-op-error").textContent=String(e);$("sk-op-apply").disabled=true;this.draw();}
+  }}
   finally{this.opFlight=false;if(this.opSession&&this.opQueued)this.previewOperation();}
  }
+ dismissOperation(){
+  if(this.opSession?.inline)this.confirmOperation(false);else this.cancelOperation();
+ }
+ confirmOperation(advance=true,after=null){
+  const s=this.opSession;if(!s||this.busy)return;
+  if(!s.valid){
+   if(this.opFlight||this.opQueued)s.confirmation=[advance,after];
+   else if(!advance){this.cancelOperation();after?.();}
+   return;
+  }
+  s.confirmation=null;
+  if(advance&&s.inline&&s.index+1<s.fields.length){
+   const previous=$("sk-op-"+s.fields[s.index++].key),next=$("sk-op-"+s.fields[s.index].key);
+   previous.parentElement.hidden=true;next.parentElement.hidden=false;next.focus();next.select();
+   return;
+  }
+  this.applyOperation().then(ok=>{if(ok)after?.();});
+ }
  async applyOperation(){
-  const s=this.opSession;if(!s||this.busy)return;if(!s.valid){if(this.opFlight||this.opQueued)s.acceptWhenReady=true;return;}
+  const s=this.opSession;if(!s?.valid||this.busy)return;
   const args=this.operationArgs();this.cancelOperation(false);const ok=await this.change("sketch_operation",args);
-  if(ok&&pickFirstTools.has(args.tool))this.setTool("select");this.canvas.focus();
+  if(ok&&pickFirstTools.has(args.tool))this.setTool("select");this.canvas.focus();return ok;
  }
  cancelOperation(redraw=true){
   clearTimeout(this.opTimer);this.opSession=null;this.opView=null;this.opQueued=false;this.closeVariableCompletion();$("sk-op-prompt").hidden=true;$("dimension-overlay").classList.remove("operation-preview");delete this.canvas.dataset.opEntities;
@@ -503,7 +530,7 @@ export class SketchEditor {
   }
   return (point||edge)?.ref;
  }
- down(e){if(!this.active)return;const p=this.eventPos(e);if(e.button===1||e.button===2){this.pan={p,center:[...this.center]};this.canvas.setPointerCapture(e.pointerId);e.preventDefault();return;}if(e.button!==0||this.busy||this.opSession)return;if(this.pendingPolygon){this.acceptPolygon();return;}this.clearOffers();const q=this.uv(p);
+ down(e){if(!this.active)return;const p=this.eventPos(e);if(e.button===1||e.button===2){this.pan={p,center:[...this.center]};this.canvas.setPointerCapture(e.pointerId);e.preventDefault();return;}if(e.button!==0||this.busy)return;if(this.opSession){if(this.opSession.inline){e.preventDefault();this.dismissOperation();}return;}if(this.pendingPolygon){this.acceptPolygon();return;}this.clearOffers();const q=this.uv(p);
   if(this.constraintTool){const id=this.pickPoint(q)||this.pick(q);if(id){if(this.selection.has(id))this.selection.delete(id);else this.selection.add(id);this.updateInfo();this.draw();if(this.constraintReady(this.constraintTool,[...this.selection]))this.applyConstraint(this.constraintTool);}return;}
   if(this.dimensionMode){
    const hit=this.dimensionHit(q),picks=this.dimensionPicks;
@@ -520,15 +547,20 @@ export class SketchEditor {
   }
   if(this.tool==="select"){
    const pid=this.pickPoint(q),id=pid||this.pick(q),additive=e.shiftKey||e.ctrlKey;
-   if(!id){if(!additive)this.selection.clear();this.boxDrag={start:p,end:p,additive};this.canvas.setPointerCapture(e.pointerId);}
-   else{if(!additive)this.selection.clear();if(this.selection.has(id))this.selection.delete(id);else this.selection.add(id);
-    if(id!=="origin"&&!additive){this.drag={id,start:p,startUV:q,uv:pid?this.state.draft.points[pid]:q,moved:false};this.canvas.setPointerCapture(e.pointerId);}}
+   if(!id){if(!additive)this.selection.clear();this.boxDrag={start:p,end:p,additive};}
+   else{
+    const toggle=this.selection.has(id);
+    this.selection.add(id);
+    this.drag={id,start:p,startUV:q,uv:q,moved:false,toggle};
+   }
+   this.canvas.setPointerCapture(e.pointerId);
    this.updateInfo();this.draw();return;
   }
-  if(editTools.has(this.tool)){this.opClick(q,e);return;}
+  if(editTools.has(this.tool)){this.opClick(q,e);if(this.opSession)e.preventDefault();return;}
   if(this.modifying()){const id=this.modTarget(q);if(id)this.change("sketch_modify",{tool:this.tool,id,uv:q});return;}
    const hit=this.snap(q,e.shiftKey),tool=this.tool;
    if(tool==="text"){
+    e.preventDefault();
     this.startText(this.drawingPoint(hit,e.shiftKey||!$("sk-snap-enabled").checked));
     return;
    }
@@ -555,7 +587,7 @@ export class SketchEditor {
    if(this.anchors.length===count){
     const points=this.anchors,construction=$("construction").checked;
     this.anchors=[];this.clearDrawingPreview();
-    if(tool==="conic")this.startConic({points,construction},hit.uv);
+    if(tool==="conic"){e.preventDefault();this.startConic({points,construction},hit.uv);}
     else if(polygons.has(tool)){e.preventDefault();this.startPolygon({tool,points,construction});}
     else this.change("sketch_draw",{tool,points,construction,clockwise:this.arcSweep<0});
    }else this.draw();
@@ -586,7 +618,7 @@ export class SketchEditor {
   if(!this.active)return;const p=this.eventPos(e);
   if(this.pan){this.center=[this.pan.center[0]-(p[0]-this.pan.p[0])/this.scale,this.pan.center[1]+(p[1]-this.pan.p[1])/this.scale];this.draw();return;}
   if(this.boxDrag){this.boxDrag.end=p;this.draw();return;}
-  if(this.drag){const d=this.drag;d.moved ||= distance(p,d.start)>4;d.uv=this.uv(p);if(d.moved){this.dragQueued=true;this.previewDrag();}this.draw();return;}
+  if(this.drag){const d=this.drag;d.moved ||= distance(p,d.start)>4;d.uv=this.uv(p);if(d.moved&&d.id!=="origin"){this.dragQueued=true;this.previewDrag();}this.draw();return;}
   const q=this.uv(p);if(this.opSession)return;if(this.dimensionMode){if(this.dimensionPicks.length)this.scheduleDimensionPreview(q);const hit=this.dimensionHit(q);this.mouse={uv:q,ref:typeof hit==="string"?{id:hit}:hit};this.draw();return;}if(editTools.has(this.tool)&&this.tool!=="slot"){this.mouse={uv:q,ref:{id:["sk_fillet","sk_chamfer"].includes(this.tool)?this.pickPoint(q):this.pick(q,x=>!x.helper)||this.pickPoint(q)}};this.draw();return;}this.mouse=this.modifying()?{uv:q,ref:{id:this.modTarget(q)}}:this.snap(q,e.shiftKey,true);this.drawingFree=e.shiftKey||!$("sk-snap-enabled").checked;this.trackArcDirection(this.mouse.uv);if(splines.has(this.tool)||this.tool in constructionCounts)this.scheduleDrawingPreview();this.draw();
  }
  up(e){
@@ -594,7 +626,9 @@ export class SketchEditor {
   if(this.boxDrag){const d=this.boxDrag;this.boxDrag=null;d.end=this.eventPos(e);if(distance(d.start,d.end)>4)this.boxPick(d);this.updateInfo();this.draw();return;}
   if(!this.drag)return;
   const d=this.drag;this.drag=null;this.dragQueued=false;this.dragView=null;
-  if(d.moved){d.uv=this.uv(this.eventPos(e));this.change("sketch_drag",this.dragArgs(d));}else this.draw();
+  if(d.moved&&d.id!=="origin"){d.uv=this.uv(this.eventPos(e));this.change("sketch_drag",this.dragArgs(d));return;}
+  if(!d.moved&&d.toggle)this.selection.delete(d.id);
+  this.updateInfo();this.draw();
  }
 
  wheel(e){e.preventDefault();const p=this.eventPos(e),before=this.uv(p);this.scale=Math.max(.02,Math.min(10000,this.scale*Math.exp(-e.deltaY*.0015)));const after=this.uv(p);this.center=add(this.center,sub(before,after));this.draw();}
@@ -666,7 +700,7 @@ export class SketchEditor {
   args.new_variable={name,expr:value.trim()};
   return true;
  }
- async change(op,args={}){if(!this.active||this.busy)return false;if(this.opSession)this.cancelOperation(false);if(!await this.prepareVariable(op,args))return false;if(!this.active||this.busy)return false;this.closeVariableCompletion();if(op!=="sketch_offer_dimension")this.clearOffers();if(op==="sketch_undo"||op==="sketch_redo"){this.snapSources=[];this.wakeEntities=[];this.anchors=[];this.clearDrawingPreview();}this.busy=true;this.clearDimensionPreview();this.updateInfo();let ok=false;try{this.state=await this.send(op,args);$("sk-info").dataset.revision=String(Number($("sk-info").dataset.revision||0)+1);this.dimEditing=null;this.selection.clear();this.mouse=null;
+ async change(op,args={}){if(!this.active||this.busy)return false;if(this.opSession)this.cancelOperation(false);if(!await this.prepareVariable(op,args))return false;if(!this.active||this.busy)return false;this.closeVariableCompletion();if(op!=="sketch_offer_dimension")this.clearOffers();if(op==="sketch_undo"||op==="sketch_redo"){this.snapSources=[];this.wakeEntities=[];this.anchors=[];this.clearDrawingPreview();}this.busy=true;this.clearDimensionPreview();this.updateInfo();let ok=false;try{this.state=await this.send(op,args);$("sk-info").dataset.revision=String(Number($("sk-info").dataset.revision||0)+1);this.dimEditing=null;if(op!=="sketch_drag")this.selection.clear();this.mouse=null;
   if(op==="sketch_draw"&&args.tool==="line"&&this.state.chain_end){const id=this.state.chain_end;this.anchors=[{uv:this.state.draft.points[id],ref:{kind:"point",id}}];}
   if(op==="sketch_offer_dimension"&&this.anchors[0]?.ref?.kind==="point"){const p=this.state.draft.points[this.anchors[0].ref.id];if(p)this.anchors[0].uv=p;}
   if(op==="sketch_draw"&&this.state.offers?.length){
@@ -690,7 +724,7 @@ export class SketchEditor {
  }
 
  remove(){if(this.selection.size)this.change("sketch_delete",{ids:[...this.selection]});}
- async end(op){if(this.busy)return;if(this.opSession){if(op==="sketch_finish"){this.status("Подтвердите или отмените текущую операцию");return;}this.cancelOperation(false);}if(op==="sketch_finish"&&splines.has(this.tool)&&this.anchors.length){this.status("Завершите сплайн или отмените построение (Esc)");return;}this.busy=true;try{const result=await this.send(op),sketchView={frame:this.state.frame,center:this.center,scale:this.scale};this.hide();this.finish(result,sketchView);}catch(e){this.status(String(e));}finally{this.busy=false;this.updateInfo();}}
+ async end(op){if(this.busy)return;if(this.opSession){if(op==="sketch_finish"){if(this.opSession.inline)this.confirmOperation(false,()=>this.end(op));else this.status("Подтвердите или отмените текущую операцию");return;}this.cancelOperation(false);}if(op==="sketch_finish"&&splines.has(this.tool)&&this.anchors.length){this.status("Завершите сплайн или отмените построение (Esc)");return;}this.busy=true;try{const result=await this.send(op),sketchView={frame:this.state.frame,center:this.center,scale:this.scale};this.hide();this.finish(result,sketchView);}catch(e){this.status(String(e));}finally{this.busy=false;this.updateInfo();}}
  updateInfo(){if(!this.active)return;const s=this.state;$("sk-value-label").textContent="Размер, "+s.units;const pending=$("sk-pending-variables");pending.hidden=!(s.pending_variables||[]).length;pending.replaceChildren(...(s.pending_variables||[]).map(v=>{const line=document.createElement("div");line.textContent="#"+v.name+" = "+this.dimensionNumber(s.variables[v.name],v.mtype==="fixed_angle"?"angle":"distance")+(v.mtype==="fixed_angle"?"°":" "+s.units);return line;}));$("sk-info").textContent=Object.keys(s.draft.entities).length+" объектов · степеней свободы: "+(s.dof??"—")+" · выбрано: "+this.selection.size;
   $("sk-constraints").replaceChildren(...s.draft.constraints.map(c=>{const div=document.createElement("div");div.className="constraint-row"+(s.bad.includes(c.id)?" bad":"");const label=document.createElement("span");label.textContent=(constraintGlyphs[c.type]?constraintGlyphs[c.type]+" ":"")+c.type+" · "+c.refs.join(", ");label.title=constraintHints[c.type]||c.type;div.dataset.constraintType=c.type;div.dataset.constraintId=c.id;div.onmouseenter=()=>{this.constraintHover=c.refs;this.draw();};div.onmouseleave=()=>{this.constraintHover=null;this.draw();};div.append(label);if(typeof c.value==="number"&&["distance","hdistance","vdistance","radius","diameter","angle"].includes(c.type)){const input=document.createElement("input");input.type="text";input.value=c.expr||String(this.dimensionNumber(c.value,c.type));input.title="Изменить размер";input.disabled=this.busy;this.attachVariableCompletion(input);input.onchange=()=>{if(input.checkValidity())this.change("sketch_dimension",{id:c.id,value:input.value});};input.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();input.blur();}});div.append(input);}const del=document.createElement("button");del.textContent="×";del.title="Удалить ограничение";del.disabled=this.busy;del.onclick=()=>this.change("sketch_delete",{ids:[c.id]});div.append(del);return div;}));$("sk-undo").disabled=this.busy||!s.undo;$("sk-redo").disabled=this.busy||!s.redo;$("sk-finish").disabled=this.busy;$("sk-cancel").disabled=this.busy;
  }
@@ -785,11 +819,9 @@ export class SketchEditor {
      badge.title=constraintHints[type];
      badge.onpointerenter=()=>{this.badgeHover=id;this.draw();};
      badge.onpointerleave=()=>{this.badgeHover=null;this.draw();};
-     badge.onclick=e=>{
+     badge.onclick=()=>{
       if(this.busy)return;
-      const selected=this.selection.has(id);
-      if(!e.shiftKey&&!e.ctrlKey&&!e.metaKey)this.selection.clear();
-      if(selected)this.selection.delete(id);else this.selection.add(id);
+      if(this.selection.has(id))this.selection.delete(id);else this.selection.add(id);
       this.canvas.focus();this.updateInfo();this.draw();
      };
      overlay.append(badge);
@@ -815,8 +847,8 @@ export class SketchEditor {
   input.addEventListener("blur",()=>close(false));
  }
  line(a,b,color,width=1,dash=[]){const c=this.ctx,p=this.screen(a),q=this.screen(b);c.beginPath();c.setLineDash(dash);c.strokeStyle=color;c.lineWidth=width;c.moveTo(...p);c.lineTo(...q);c.stroke();c.setLineDash([]);}
- draw(){if(!this.active||!this.state||!this.w)return;const original=this.state;if(this.dragView&&this.drag)this.state=this.dragView;else if(this.opView&&this.opSession)this.state=this.opView;try{this.drawFrame();}finally{this.state=original;}if(this.opSession)this.positionOperation();}
- drawFrame(){this.canvas.dataset.snap=this.mouse?.label||"";this.canvas.dataset.transform=JSON.stringify({center:this.center,scale:this.scale,width:this.w,height:this.h});const c=this.ctx;c.fillStyle="#fff";c.fillRect(0,0,this.w,this.h);
+ draw(){if(!this.active||!this.state||!this.w)return;const original=this.state;if(this.dragView&&this.drag)this.state=this.dragView;else if(this.opView&&this.opSession)this.state=this.opView;try{this.drawFrame(this.opSession?.inline?original.regions:this.state.regions);}finally{this.state=original;}if(this.opSession)this.positionOperation();}
+ drawFrame(regions){this.canvas.dataset.snap=this.mouse?.label||"";this.canvas.dataset.transform=JSON.stringify({center:this.center,scale:this.scale,width:this.w,height:this.h});const c=this.ctx;c.fillStyle="#fff";c.fillRect(0,0,this.w,this.h);
   this.updateScaleBar(this.scale,this.state.units);
   const step=10**Math.floor(Math.log10(60/this.scale)),span=1200/this.scale;
   const start=this.center.map(q=>Math.floor((q-span/2)/step)*step);
@@ -828,7 +860,7 @@ export class SketchEditor {
   }
   this.line([0,0],[28/this.scale,0],"#d93025",1.5);
   this.line([0,0],[0,28/this.scale],"#2e9e44",1.5);
-  if($("sk-show-regions").checked){c.fillStyle="rgba(102,158,242,.42)";for(const region of this.state.regions||[]){c.beginPath();for(const tri of region.triangles){c.moveTo(...this.screen(region.vertices[tri[0]]));c.lineTo(...this.screen(region.vertices[tri[1]]));c.lineTo(...this.screen(region.vertices[tri[2]]));c.closePath();}c.fill();}}
+  if($("sk-show-regions").checked){c.fillStyle="rgba(102,158,242,.42)";for(const region of regions||[]){c.beginPath();for(const tri of region.triangles){c.moveTo(...this.screen(region.vertices[tri[0]]));c.lineTo(...this.screen(region.vertices[tri[1]]));c.lineTo(...this.screen(region.vertices[tri[2]]));c.closePath();}c.fill();}}
   for(const m of this.state.model_edges||[]){const color=this.mouse?.ref?.id===m.id||this.dimensionMode&&this.dimensionPicks.some(r=>r.id===m.id)?"#dca527":"#b0b6bd";for(let i=1;i<m.path.length;i++)this.line(m.path[i-1],m.path[i],color,1.4);}
   const {entities,points}=this.state.draft;
   const badgeRefs=this.state.draft.constraints.filter(c=>this.selection.has(c.id)||this.badgeHover===c.id).flatMap(c=>c.refs);

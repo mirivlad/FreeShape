@@ -543,7 +543,7 @@ try {
  await page.waitForFunction(()=>Number(document.body.dataset.previewVolume)>190);
  await page.locator("#solid-cancel").click();
  await page.locator("#revolve").click();await page.locator("#solid-creation").selectOption("surface");
- await page.locator("#solid-curves").selectOption({index:0});await page.locator("#solid-axis").selectOption("Y");
+ await page.locator("#solid-curves").selectOption({index:0});await page.locator("#solid-axis-std").selectOption("Y");
  await page.waitForFunction(()=>Number(document.body.dataset.previewArea)>2400);
  await page.locator("#solid-cancel").click();
  console.log("PASS surface and thin open-sketch profiles; full revolve preview");
@@ -666,7 +666,9 @@ try {
  await page.locator("#solid-creation").selectOption("surface");
  await menuCommand("view-top");
  await page.screenshot({path:"webcad-solid-profile.png"});
- const fitted=await page.locator("#view").boundingBox(),projection=fitted.height/(1.45*Math.hypot(40,30,10));
+ const fitted=await page.locator("#view").boundingBox();
+ const ruler=page.locator("#scale-bar");
+ const projection=(await ruler.locator("span").boundingBox()).width/parseFloat(await ruler.locator("b").textContent());
  await page.mouse.click(fitted.x+fitted.width/2,fitted.y+fitted.height/2-15*projection);
  assert.equal(await page.locator("#solid-curves option:checked").count(),3);
  await page.locator("#solid-creation").selectOption("solid");
@@ -772,14 +774,18 @@ try {
  async function freshSketch(){await menuCommand("new");await volume(0);await page.locator("#sketch").click();await page.locator("#sketch-canvas").waitFor({state:"visible"});}
  async function opField(key,value){await page.locator("#sk-op-"+key).fill(String(value));}
  async function opPreview(n){await page.waitForFunction(n=>Number(document.querySelector("#sketch-canvas").dataset.opEntities)===n&&!document.querySelector("#sk-op-apply").disabled,n);}
- async function acceptOp(n){await opPreview(n);await page.locator("#sk-op-apply").click();await objects(n);}
+ async function acceptOp(n,key="value"){await opPreview(n);await page.locator("#sk-op-"+key).press("Enter");await objects(n);}
+ async function nextOpField(key,value){await opField(key,value);await page.locator("#sk-op-"+key).press("Enter");}
  async function finishNative(){await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});await noError();return JSON.parse((await save()).toString()).features[0].params.sketch;}
  await freshSketch();
  await page.locator('[data-tool="rect"]').click();await conAt(-30,-15,true);await conAt(-10,5,true);await objects(4);
  await page.locator('[data-tool="sk_fillet"]').click();await conAt(-30,-15);
  await page.locator("#sk-op-value").waitFor();await opField("value",2);await opPreview(6);
  await opField("value",100);await page.waitForFunction(()=>document.querySelector("#sk-op-error").textContent.length>0);
- await opField("value",2);await opPreview(6);await page.locator("#sk-op-cancel").click();await objects(4);
+ await page.locator("#sk-op-value").press("Escape");await objects(4);
+ await conAt(-30,-15);await opField("value",2);await opPreview(6);
+ await page.locator("#sk-op-value").press("Escape");await objects(6);
+ await page.locator("#sk-undo").click();await objects(4);
  await conAt(-30,-15);await opField("value",2);await acceptOp(6);
  await page.locator("#sk-undo").click();await objects(4);await page.locator("#sk-redo").click();await objects(6);
  await page.locator('[data-tool="sk_chamfer"]').click();await conAt(-10,5);await opField("value",2);await acceptOp(10);
@@ -797,9 +803,9 @@ try {
   await page.locator('[data-tool="line"]').click();await page.locator("#construction").check();await conAt(0,-20,true);await conAt(0,20,true);await objects(2);await page.locator("#construction").uncheck();
   await page.locator('[data-tool="select"]').click();await conAt(-15,0);await page.locator('[data-tool="'+tool+'"]').click();
   if(tool==="sk_mirror"){await conAt(0,10);await objects(3);}
-  else if(tool==="sk_lpattern"){await conAt(0,10);await opField("count",3);await opField("spacing",12);await acceptOp(4);}
-  else if(tool==="sk_cpattern"){await conAt(0,0);await opField("count",4);await opField("angle",360);await acceptOp(5);}
-  else {await conAt(0,0);await opField("dx",10);await opField("dy",5);await opField("angle",90);await acceptOp(tool==="sk_transform"?2:3);}
+  else if(tool==="sk_lpattern"){await conAt(0,10);await nextOpField("count",3);await opField("spacing",12);await acceptOp(4,"spacing");}
+  else if(tool==="sk_cpattern"){await conAt(0,0);await nextOpField("count",4);await opField("angle",360);await acceptOp(5,"angle");}
+  else {await conAt(0,0);await nextOpField("dx",10);await nextOpField("dy",5);await opField("angle",90);await acceptOp(tool==="sk_transform"?2:3,"angle");}
   const native=await finishNative();const circles=Object.values(native.entities).filter(e=>e.type==="circle");
   assert.equal(circles.length,{sk_mirror:2,sk_lpattern:3,sk_cpattern:4,sk_transform:1,sk_copy:2}[tool]);
   assert(circles.every(e=>Math.abs(e.r-5)<.01));
@@ -861,11 +867,11 @@ try {
  await page.locator("#sk-op-value").fill("1");
  await page.waitForFunction(()=>document.querySelector("#sk-op-error").textContent.includes("Rho"));
  await page.locator("#sk-op-value").fill("0.6");
- await page.locator("#sk-op-apply").click();await objects(1);
+ await page.locator("#sk-op-value").press("Enter");await objects(1);
  await page.locator('[data-tool="select"]').click();
  await page.mouse.dblclick(...await screenPoint(-5,2.8));
  assert.equal(await page.locator("#sk-op-value").inputValue(),"0.6");
- await page.locator("#sk-op-value").fill("0.5");await page.locator("#sk-op-apply").click();await objects(1);
+ await page.locator("#sk-op-value").fill("0.5");
  const conic=Object.values((await finishDrawing()).entities)[0];
  assert(conic.poles);assert.equal(conic.rho,.5);assert(Math.abs(conic.weights[1]-1)<1e-12);
  console.log("PASS conic validates rho and saves native rational weights");

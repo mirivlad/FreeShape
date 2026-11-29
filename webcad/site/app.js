@@ -381,7 +381,58 @@ if(renderer){
   else showHoverFace(item,true);
  });
 }
+const featureMenu=document.createElement("div");
+featureMenu.id="feature-menu";
+featureMenu.popover="manual";
+document.body.append(featureMenu);
+function selectTreeFeature(row,id){
+ selected=id;selectFeature();
+ for(const node of $("features").children)node.classList.toggle("selected",node===row);
+}
+function openFeatureMenu(event,row,feature,message){
+ if(busy||solidKind||sketchEditor.active)return;
+ event.preventDefault();
+ selectTreeFeature(row,feature.id);
+ const edit=feature.type==="sketch"?"edit-sketch":"edit-solid";
+ const commands=[[edit,"Редактировать…"],["rename","Переименовать…"],
+  ["suppress",$("suppress").textContent],["delete","Удалить"]];
+ featureMenu.replaceChildren();
+ for(const [id,label] of commands){
+  if($(id).hidden)continue;
+  const button=document.createElement("button");
+  button.type="button";button.textContent=label;button.dataset.featureCommand=id;
+  button.onclick=()=>{featureMenu.hidePopover();$(id).click();};
+  featureMenu.append(button);
+ }
+ if(message){
+  const note=document.createElement("div");note.className="feature-menu-error";note.textContent=message;
+  featureMenu.append(note);
+ }
+ featureMenu.showPopover();
+ const bounds=row.getBoundingClientRect(),key=!event.clientX&&!event.clientY;
+ featureMenu.style.left=Math.max(0,Math.min(key?bounds.left:event.clientX,innerWidth-featureMenu.offsetWidth))+"px";
+ featureMenu.style.top=Math.max(0,Math.min(key?bounds.bottom:event.clientY,innerHeight-featureMenu.offsetHeight))+"px";
+ featureMenu.querySelector("button").focus({preventScroll:true});
+}
+featureMenu.addEventListener("keydown",event=>{
+ if(event.key==="Escape"){
+  event.preventDefault();
+  featureMenu.hidePopover();
+  $("features").querySelector(".selected")?.focus({preventScroll:true});
+  return;
+ }
+ if(!["ArrowDown","ArrowUp","Home","End"].includes(event.key))return;
+ event.preventDefault();
+ const buttons=[...featureMenu.querySelectorAll("button")],index=buttons.indexOf(document.activeElement);
+ const next=event.key==="Home"?0:event.key==="End"?buttons.length-1:
+  (index+(event.key==="ArrowDown"?1:-1)+buttons.length)%buttons.length;
+ buttons[next].focus();
+});
+document.addEventListener("pointerdown",event=>{
+ if(featureMenu.matches(":popover-open")&&!featureMenu.contains(event.target))featureMenu.hidePopover();
+});
 function renderModel(result,refit=false){
+ if(featureMenu.matches(":popover-open"))featureMenu.hidePopover();
  clearPreview();clearModelHover();current=result;dispose(group);dispose(highlight);pickables=[];edgeData=[];edgeProjection=null;facePick=null;edgePicks=[];partPick=null;sketchCurvePicks=[];
  for(const m of result.meshes){
   const g=lineGeometry(m.vertices);g.setIndex(m.triangles);
@@ -392,7 +443,21 @@ function renderModel(result,refit=false){
  }
  $("name").textContent=result.name;$("tab-name").textContent=result.name;$("units").value=result.units;$("feature-count").textContent="("+result.features.length+")";$("part-count").textContent="("+result.parts.length+")";$("parts").replaceChildren(...result.parts.map(p=>{const b=treeButton("part",p.name);b.dataset.part=p.id;b.onclick=()=>{if(solidKind){const mode=$("solid-pick").value;if(mode==="scope"){setPicked("solid-scope",p.id,true);solidAutoOp=false;syncSolidHighlights();schedulePreview();return;}if(["target","target2"].includes(mode)){const suffix=mode==="target2"?"2":"";if($("solid-end"+suffix).value==="up_to_part"){setPicked("solid-target"+suffix,{kind:"part",id:p.id});solidAutoDirection=true;syncSolidHighlights();schedulePreview();return;}}}facePick=null;edgePicks=[];partPick=partPick===p.id?null:p.id;updateSelection();};return b;}));$("features").replaceChildren();
  if(!result.features.some(x=>x.id===selected))selected=null;
- for(const f of result.features){const b=treeButton(f.type,f.name+(f.suppressed?" (подавлено)":""));b.dataset.feature=f.id;b.className=f.id===selected?"selected":"";b.onclick=()=>{if(solidKind&&f.type==="plane"&&["target","target2"].includes($("solid-pick").value)){const suffix=$("solid-pick").value==="target2"?"2":"";if($("solid-end"+suffix).value==="up_to_face"){setPicked("solid-target"+suffix,{kind:"plane",id:f.id});solidAutoDirection=true;syncSolidHighlights();schedulePreview();return;}}selected=f.id;selectFeature();for(const n of $("features").children)n.classList.toggle("selected",n===b);};b.ondblclick=()=>{if(f.type==="sketch")startSketch(f.id);else if(["extrude","revolve","fillet","chamfer"].includes(f.type))openSolid(f.type,f.id);};$("features").append(b);}
+ for(const f of result.features){
+  const b=treeButton(f.type,f.name+(f.suppressed?" (подавлено)":"")),message=result.errors?.[f.id];
+  b.dataset.feature=f.id;b.classList.toggle("selected",f.id===selected);
+  if(message){b.classList.add("feature-error");b.title=message;}
+  b.onclick=()=>{
+   if(solidKind&&f.type==="plane"&&["target","target2"].includes($("solid-pick").value)){
+    const suffix=$("solid-pick").value==="target2"?"2":"";
+    if($("solid-end"+suffix).value==="up_to_face"){setPicked("solid-target"+suffix,{kind:"plane",id:f.id});solidAutoDirection=true;syncSolidHighlights();schedulePreview();return;}
+   }
+   selectTreeFeature(b,f.id);
+  };
+  b.oncontextmenu=event=>openFeatureMenu(event,b,f,message);
+  b.ondblclick=()=>{if(f.type==="sketch")startSketch(f.id);else if(["extrude","revolve","fillet","chamfer"].includes(f.type))openSolid(f.type,f.id);};
+  $("features").append(b);
+ }
  $("metrics").textContent="Объём: "+(result.volume/unitFactor(result.units)**3).toFixed(3)+" "+displayUnit(result.units)+"³ · деталей: "+result.meshes.length+" · "+result.ms+" мс";
  $("errors").textContent=Object.entries(result.errors||{}).map(([id,msg])=>id+": "+msg).join("\n");
  $("hint").textContent="";$("errors").hidden=!$("errors").textContent;filterTree();
@@ -429,6 +494,7 @@ function setPicked(id,pick,add=false){
   const {from,...ref}=JSON.parse(o.value);return from&&j(ref)===key;
  })||[...el.options].find(o=>o.value===key):[...el.options].find(o=>o.value===key);
  if(!opt)return false;if(el.multiple){opt.selected=!opt.selected;}else el.value=el.value===key?"":key;
+ if(id==="solid-axis")$("solid-axis-std").value="";
  return true;
 }
 function saveRegionChecks(){const fid=$("solid-regions").dataset.sketch;if(fid)solidProfiles.set(fid,[...$("solid-regions").querySelectorAll("input:checked")].map(x=>Number(x.value)));}
@@ -469,7 +535,7 @@ function solidVisibility(){
  vis("solid-regions",profile&&creation==="solid");vis("solid-faces-label",profile&&creation==="solid");vis("solid-curves-label",profile&&creation!=="solid");
  vis("solid-op-label",profile&&!surface);vis("solid-surface-op-label",profile&&surface);vis("solid-scope-label",profile&&!surface&&$("solid-op").value!=="new");
  vis("solid-separate-label",profile&&creation==="solid"&&$("solid-op").value==="new");vis("solid-separate-colors-label",!$("solid-separate-label").hidden&&$("solid-separate").checked);vis("solid-thin",profile&&thin);vis("solid-thickness2-label",thin&&$("solid-thin-side").value==="two");
- vis("solid-axis-label",rev);vis("solid-value-row",!profile||(!up&&!["through","full"].includes(end)));
+ vis("solid-axis-label",rev);vis("solid-axis-std-label",rev);vis("solid-value-row",!profile||(!up&&!["through","full"].includes(end)));
  vis("solid-target-label",profile&&up&&end!=="up_to_next");vis("solid-offset-label",profile&&(end==="up_to_face"||(extr&&end==="up_to_vertex")));
  vis("solid-flip-label",(profile&&end!=="symmetric"&&end!=="full")||(ch&&ct!=="equal"));
  vis("solid-both-label",extr&&end==="through");vis("solid-mirror-end-label",rev&&up);
@@ -484,7 +550,7 @@ async function openSolid(kind,id=null){
  if(busy||sketchEditor.active)return;closeSolid();$("edit").hidden=true;busy=true;buttons();
  let ctx;try{ctx=await call("solid_context",{kind,id});}catch(e){error(e);return;}finally{busy=false;buttons();}
  solidContext=ctx;solidEdit=id;solidAutoOp=!id;solidAutoDirection=false;solidVars=[];solidVarOffer=null;solidDefaults.clear();$("solid-new-variable").hidden=true;
- if(id){solidOriginal=current;renderModel({...current,meshes:ctx.meshes,sketch_regions:ctx.sketch_regions,sketch_curves:ctx.sketch_curves,parts:ctx.catalog.parts},true);}
+ if(id){solidOriginal=current;renderModel({...current,meshes:ctx.meshes,sketch_regions:ctx.sketch_regions,sketch_curves:ctx.sketch_curves,parts:ctx.catalog.parts});}
  solidKind=kind;$("edit").hidden=true;solidProfiles=new Map();$("solid-regions").dataset.sketch="";
  $("solid-icon").src="icons/"+kind+".png";$("solid-title").textContent=(id?"Изменить: ":"")+{extrude:"Выдавливание",revolve:"Вращение",fillet:"Скругление",chamfer:"Фаска"}[kind];
  const profile=profileMode(),p=ctx.params||{},saved=ctx.picks||{},cat=catalogItems(),c=ctx.catalog;
@@ -498,7 +564,8 @@ async function openSolid(kind,id=null){
  options("solid-faces",cat.faces,saved.faces||(!id&&facePick?[facePick]:[]));options("solid-curves",cat.curves,saved.curves||(!id&&profile&&!facePick?[...edgePicks.map(p=>({kind:"edge",...p})),...sketchCurvePicks]:[]));
  // Preserve loaded chain / region-edge selections not directly represented by the one-curve catalogue.
  for(const r of saved.curves||[])if(![...$("solid-curves").options].some(o=>o.value===j(r))){const o=new Option("Сохранённая кривая · "+(r.entity||r.sketch||r.part),j(r),true,true);$("solid-curves").append(o);}
- options("solid-axis",[["","— Выбрать ось —"],["X","X"],["Y","Y"],["Z","Z"],...cat.axis],[saved.axis?.kind==="std"?saved.axis.name:saved.axis||(id&&kind==="revolve"?"":"Z")]);
+ options("solid-axis",[["","— Выбрать ось —"],...cat.axis],[saved.axis?.kind!=="std"&&saved.axis||""]);
+ $("solid-axis-std").value=saved.axis?.kind==="std"?saved.axis.name:"";
  options("solid-scope",c.parts.map(p=>[j(p.id),p.name]),(saved.scope||[]).map(j));
  options("solid-edges",cat.edges,saved.edges||edgePicks);options("solid-edge-faces",cat.allFaces,!id&&facePick?[facePick]:[]);
  put("solid-name",id?(current.features.find(f=>f.id===id)?.name||""):"");put("solid-creation",p.creation||(!id&&profile&&!facePick&&(edgePicks.length||sketchCurvePicks.length)?"surface":"solid"));solidCreation=$("solid-creation").value;put("solid-op",p.op||(current.meshes.length?"add":"new"));put("solid-surface-op",p.surface_op||"new");
@@ -594,7 +661,7 @@ function moveSolidProfiles(next){
  solidCreation=next;
 }
 function solidArgs(){
- saveRegionChecks();const num=id=>{const input=$("solid-"+id);return input.closest("[hidden]")?(solidDefaults.get(input.id)||input.value.trim()):input.value.trim();},checked=id=>$("solid-"+id).checked,choice=id=>$("solid-"+id).value,axis=choice("axis"),creation=choice("creation");
+ saveRegionChecks();const num=id=>{const input=$("solid-"+id);return input.closest("[hidden]")?(solidDefaults.get(input.id)||input.value.trim()):input.value.trim();},checked=id=>$("solid-"+id).checked,choice=id=>$("solid-"+id).value,axis=choice("axis-std"),creation=choice("creation");
  return {id:solidEdit,kind:solidKind,name:$("solid-name").value,auto_op:solidAutoOp,auto_direction:solidAutoDirection&&!solidDrag,new_variables:solidVars,diagnostic:true,replace_missing:$("solid-replace-missing").checked,value:num("value"),sketch:choice("sketch"),profiles:[...solidProfiles].flatMap(([sketch,ids])=>ids.map(index=>({sketch,index}))),
  faces:vals("solid-faces"),curves:creation==="solid"?[]:solidCurveRefs(),operation:choice("op"),creation,surface_op:choice("surface-op"),scope:vals("solid-scope"),separate:checked("separate"),separate_colors:checked("separate-colors"),axis:["X","Y","Z"].includes(axis)?axis:val("solid-axis"),flip:checked("flip"),end:choice("end"),end2:choice("end2"),second:checked("second"),both:checked("both"),mirror_end:checked("mirror-end"),target:val("solid-target"),target2:val("solid-target2"),offset:num("offset"),offset2:num("offset2"),depth2:num("depth2"),angle2:num("angle2"),thickness:num("thickness"),thickness2:num("thickness2"),thin_side:choice("thin-side"),draft:checked("draft")&&!$("solid-draft-label").hidden,draft2:checked("draft2")&&!$("solid-draft2-label").hidden,draft_angle:num("draft-angle"),draft_angle2:num("draft-angle2"),edges:vals("solid-edges"),edge_faces:vals("solid-edge-faces"),variable:checked("variable"),radius2:num("radius2"),chamfer_type:choice("chamfer-type"),distance2:num("distance2"),chamfer_angle:num("chamfer-angle"),tangent:checked("tangent")};
 }
@@ -627,7 +694,7 @@ function drawSolidSelection(){
  const axis=visible("solid-axis")?val("solid-axis"):null;
  if(axis?.kind==="edge")edges.push(axis);
  else if(visible("solid-axis")){
-  const axisIndex=["X","Y","Z"].indexOf($("solid-axis").value);
+  const axisIndex=["X","Y","Z"].indexOf($("solid-axis-std").value);
   if(axisIndex>=0){const v=[0,0,0];v[axisIndex]=half;outline([...v.map(x=>-x),...v]);}
  }
  for(const id of ["solid-target","solid-target2"]){
@@ -730,7 +797,7 @@ for(const input of $("solid-dialog").querySelectorAll("input[inputmode=decimal]"
  });
 }
 function clearPreview(){solidArrows=[];solidDrag=null;drawSolidArrows();clearTimeout(previewTimer);previewVersion++;previewQueued=false;dispose(previewGroup);group.visible=true;delete document.body.dataset.previewVolume;delete document.body.dataset.previewArea;$("preview-error").hidden=true;invalidate();}
-function closeSolid(){closeSolidCompletion();clearPreview();clearModelHover();const original=solidOriginal;solidOriginal=null;solidContext=null;solidEdit=null;solidKind=null;$("solid-dialog").hidden=true;if(original)renderModel(original,true);else{updateSelection();drawRegions();}buttons();}
+function closeSolid(){closeSolidCompletion();clearPreview();clearModelHover();const original=solidOriginal;solidOriginal=null;solidContext=null;solidEdit=null;solidKind=null;$("solid-dialog").hidden=true;if(original)renderModel(original);else{updateSelection();drawRegions();}buttons();}
 function schedulePreview(){if(!solidKind||$("solid-dialog").hidden||busy)return;clearTimeout(previewTimer);previewVersion++;previewQueued=true;previewTimer=setTimeout(renderPreview,120);}
 async function renderPreview(){
  if(previewInFlight||!previewQueued||!solidKind||busy)return;
@@ -758,9 +825,10 @@ async function renderPreview(){
   for(const m of result.meshes){
    const g=lineGeometry(m.vertices);g.setIndex(m.triangles);
    if(m.normals.length===m.vertices.length)g.setAttribute("normal",new THREE.Float32BufferAttribute(m.normals,3));else g.computeVertexNormals();
-   previewGroup.add(new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0xeac88d,roughness:.7,side:THREE.DoubleSide})));
+   const color=m.color?new THREE.Color(...m.color.slice(0,3)):0xb9c8db;
+   previewGroup.add(new THREE.Mesh(g,new THREE.MeshStandardMaterial({color,roughness:.65,metalness:.05,side:THREE.DoubleSide})));
    const edges=[];for(const v of m.edges)segments(v,edges);
-   if(edges.length)previewGroup.add(new THREE.LineSegments(lineGeometry(edges),new THREE.LineBasicMaterial({color:0x69562f})));
+   if(edges.length)previewGroup.add(new THREE.LineSegments(lineGeometry(edges),new THREE.LineBasicMaterial({color:0x31465e})));
   }
   group.visible=false;$("preview-error").hidden=true;document.body.dataset.previewVolume=String(result.volume);document.body.dataset.previewArea=String(result.area);
   invalidate();
@@ -775,6 +843,8 @@ $("solid-flip").onchange=()=>{solidAutoDirection=false;};
 $("solid-op").onchange=$("solid-scope").onchange=()=>{solidAutoOp=false;};
 $("solid-separate").onchange=()=>{if($("solid-separate").checked){solidAutoOp=false;$("solid-op").value="new";for(const o of $("solid-scope").options)o.selected=false;}};
 $("solid-creation").onchange=()=>{moveSolidProfiles($("solid-creation").value);};
+$("solid-axis").onchange=()=>{$("solid-axis-std").value="";};
+$("solid-axis-std").onchange=()=>{$("solid-axis").value="";};
 
 for(const [id,mode] of Object.entries({"solid-faces":"profile","solid-curves":"curve","solid-axis":"axis","solid-target":"target","solid-target2":"target2","solid-scope":"scope","solid-edges":"edge","solid-edge-faces":"edge_face"}))$(id).addEventListener("focus",()=>{if([...$("solid-pick").options].some(o=>o.value===mode))$("solid-pick").value=mode;});
 $("solid-dialog").addEventListener("input",schedulePreview);

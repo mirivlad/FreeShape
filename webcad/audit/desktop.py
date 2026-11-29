@@ -1,13 +1,15 @@
 """Capture the real FreeShape window after comparable GUI actions."""
 import argparse
 import json
+import math
 from pathlib import Path
 import shutil
 
 from PySide6.QtCore import QPoint, Qt, QTimer
-from PySide6.QtGui import QFont, QSurfaceFormat
+from PySide6.QtGui import QContextMenuEvent, QFont, QSurfaceFormat
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialogButtonBox, QFontComboBox, QLineEdit, QPushButton, QToolButton
+from PySide6.QtWidgets import (QApplication, QDialogButtonBox, QFontComboBox, QLineEdit,
+                               QMenu, QMessageBox, QPushButton, QToolButton)
 
 from freeshape.__main__ import _snapshot
 from freeshape import kernel as K
@@ -15,7 +17,7 @@ from freeshape.i18n import initialize
 from freeshape.ui.mainwindow import MainWindow, ROLE_ID
 
 
-def run(output, reload_web=False):
+def run(output, reload_web=False, edit_only=False, history_only=False, solids_only=False, dimensions_only=False):
     fmt = QSurfaceFormat()
     fmt.setSamples(4)
     fmt.setDepthBufferSize(24)
@@ -40,6 +42,16 @@ def run(output, reload_web=False):
     def toolbar(name):
         return next(b for b in window.findChildren(QToolButton)
                     if b.isVisible() and b.property("icon_name") == name)
+
+    def new_document():
+        button = next(b for b in window.findChildren(QToolButton, "menuButton")
+                      if b.isVisible() and b.text().startswith("☰"))
+        menu = button.menu()
+        action = next(a for a in menu.actions() if a.shortcut().toString() == "Ctrl+N")
+        QTimer.singleShot(100, lambda: QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(action).center()))
+        button.showMenu()
+        QTest.qWait(150)
+        assert not window.doc.features
 
     def choose_feature(name, edit=False):
         tree = window.left.features
@@ -120,18 +132,45 @@ def run(output, reload_web=False):
         for case in json.loads(Path(__file__).with_name("drawing.json").read_text(encoding="utf-8")):
             if case.get("webOnly"):
                 continue
+            if edit_only and case.get("stage") != "D":
+                continue
             name = case["tool"]
             case_id = case.get("id", name)
             prefix = f"{case.get('stage', 'B')}-{case_id}"
             sketch_setup()
+            setup = case.get("setup", [])
             if "line" in case:
-                activate_tool("line")
-                for point in case["line"]:
+                setup = [{"tool": "line", "points": case["line"]}]
+            for shape in setup:
+                activate_tool(shape["tool"])
+                construction = shape.get("construction", False)
+                if construction:
+                    QTest.mouseClick(toolbar("construction"), Qt.LeftButton)
+                for point in shape["points"]:
                     click_at(point)
                 if window.sketcher._editor:
                     QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
+                if construction:
+                    QTest.mouseClick(toolbar("construction"), Qt.LeftButton)
+            if case.get("select"):
+                activate_tool("select")
+                for point in case["select"]:
+                    click_at(point)
             activate_tool(case.get("qtTool", name))
             capture(f"{prefix}-ready")
+            selection = []
+            for step, (point, expected) in enumerate(case.get("selection", []), 1):
+                click_at(point)
+                capture(f"{prefix}-selection-{step}")
+                selection.append(len(window.sketcher.selection))
+                assert selection[-1] == expected, (name, step, selection)
+            if case.get("drag"):
+                start, end = map(pixel, case["drag"])
+                QTest.mousePress(view, Qt.LeftButton, pos=start)
+                QTest.mouseMove(view, end)
+                capture(f"{prefix}-drag-preview")
+                QTest.mouseRelease(view, Qt.LeftButton, pos=end)
+                assert len(window.sketcher.selection) == selection[-1]
             for step, point in enumerate(case["points"], 1):
                 QTest.mouseMove(view, pixel(point))
                 capture(f"{prefix}-{step:02}-move")
@@ -144,6 +183,13 @@ def run(output, reload_web=False):
                 assert editor is not None, name
                 capture(f"{prefix}-parameters")
                 type_value(editor, case["qtParameter"])
+                QTest.keyClick(editor, Qt.Key_Return)
+            for key, value in case.get("parameters", []):
+                editor = window.sketcher._editor
+                assert editor is not None, (name, key)
+                capture(f"{prefix}-parameter-{key}")
+                type_value(editor, value)
+                capture(f"{prefix}-preview-{key}")
                 QTest.keyClick(editor, Qt.Key_Return)
             if case.get("enter"):
                 QTest.keyClick(view, Qt.Key_Return)
@@ -163,6 +209,10 @@ def run(output, reload_web=False):
             if "closed" in case:
                 assert any(e["type"] == "spline" and e["closed"] == case["closed"] for e in sketch.entities.values())
             results[case_id] = {"types": types, "constraints": [c["type"] for c in sketch.constraints]}
+            if case.get("stage") == "D":
+                results[case_id]["sketch"] = sketch.to_dict()
+            if case.get("selection"):
+                results[case_id]["selection"] = selection
             dialog_action("cancel")
         return results
 
@@ -197,6 +247,175 @@ def run(output, reload_web=False):
             results[name] = {"before_mm3": before, "after_mm3": after, "parts": len(window.doc.state.parts)}
         return results
 
+    def history():
+        window.open_any(str(Path.cwd() / "examples" / "bracket.fshape"))
+        assert not window.doc.errors
+        results = {}
+
+        def record(stage):
+            capture(f"F-{stage}")
+            results[stage] = {"volume_mm3": volume(), "errors": sorted(window.doc.errors),
+                              "features": len(window.doc.features)}
+
+        def command(fid, action, stage, accept=None):
+            tree = window.left.features
+            item = next(tree.item(i) for i in range(tree.count()) if tree.item(i).data(ROLE_ID) == fid)
+            tree.scrollToItem(item)
+            point = tree.visualItemRect(item).center()
+            QTest.mouseClick(tree.viewport(), Qt.LeftButton, pos=point)
+            position = tree.viewport().mapToGlobal(point)
+            errors = []
+
+            def choose():
+                menu = app.activePopupWidget()
+                try:
+                    assert isinstance(menu, QMenu)
+                    QTest.qWait(120)
+                    frame = window.frameGeometry()
+                    shot = menu.screen().grabWindow(0, frame.x(), frame.y(), frame.width(), frame.height())
+                    assert shot.save(str(output / f"F-{stage}-menu-qt.png"))
+                    actions.append(f"F-{stage}-menu")
+                    entry = next(a for a in menu.actions() if a.text().replace("&", "") in action)
+                    if accept is not None:
+                        QTimer.singleShot(150, respond)
+                    QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(entry).center())
+                except Exception as exc:
+                    errors.append(exc)
+                    if menu is not None:
+                        menu.close()
+
+            def respond():
+                dialog = app.activeModalWidget()
+                try:
+                    assert dialog is not None
+                    accept(dialog)
+                except Exception as exc:
+                    errors.append(exc)
+                    if dialog is not None:
+                        dialog.reject()
+
+            QTimer.singleShot(200, choose)
+            event = QContextMenuEvent(QContextMenuEvent.Mouse, point, position)
+            QApplication.sendEvent(tree.viewport(), event)
+            assert not errors, errors
+            QTest.qWait(250)
+            record(stage)
+
+        def rename(dialog):
+            editor = dialog.findChild(QLineEdit)
+            type_value(editor, "Bracket base")
+            QTest.keyClick(editor, Qt.Key_Return)
+
+        record("10-history-opened")
+        command("F2", {"Rename…", "Переименовать…"}, "11-renamed", rename)
+        assert window.doc.feature("F2")["name"] == "Bracket base"
+        command("F2", {"Suppress", "Подавить"}, "12-suppressed")
+        assert window.doc.feature("F2")["suppressed"] and window.doc.errors
+        command("F2", {"Unsuppress", "Восстановить"}, "13-restored")
+        assert not window.doc.feature("F2").get("suppressed") and not window.doc.errors
+        command("F2", {"Delete", "Удалить"}, "14-deleted",
+                lambda dialog: QTest.mouseClick(dialog.button(QMessageBox.Yes), Qt.LeftButton))
+        assert window.doc.feature("F2") is None and window.doc.errors
+        for icon, stage, broken in (("undo", "15-history-undo", False), ("redo", "16-history-redo", True)):
+            QTest.mouseClick(toolbar(icon), Qt.LeftButton)
+            assert bool(window.doc.errors) == broken
+            record(stage)
+        return results
+
+    def revolve_cases():
+        new_document()
+        sketch_setup()
+        activate_tool("rect")
+        click_at((10, -8))
+        click_at((20, 8))
+        for value in (10, 16):
+            editor = window.sketcher._editor
+            type_value(editor, value)
+            QTest.keyClick(editor, Qt.Key_Return)
+        profile = pixel((15, 0))
+        dialog_action("ok")
+        results = {}
+
+        def choice(key, value):
+            combo = window.dialog.widgets[key]
+            wanted = next(i for i in range(combo.count()) if combo.itemData(i) == value)
+            QTest.keyClick(combo, Qt.Key_Home)
+            for _ in range(wanted):
+                QTest.keyClick(combo, Qt.Key_Down)
+            assert combo.currentData() == value
+
+        for end, angle, back in (("full", 360, 0), ("one", 90, 0),
+                                 ("symmetric", 120, 0), ("two", 60, 30)):
+            if end == "full":
+                QTest.mouseClick(toolbar("revolve"), Qt.LeftButton)
+                QTest.qWait(300)
+                QTest.mouseClick(view, Qt.LeftButton, pos=profile)
+                capture("E-revolve-missing-axis")
+                assert window.dialog.err.isVisible()
+                choice("axis_std", "Y")
+            else:
+                choose_feature(window.doc.features[-1]["id"], edit=True)
+            assert window.dialog.ftype == "revolve"
+            choice("end", end)
+            if end != "full":
+                type_value(window.dialog.widgets["angle"], angle)
+            if back:
+                type_value(window.dialog.widgets["angle2"], 330)
+                capture("E-revolve-invalid-two")
+                assert window.dialog.err.isVisible()
+                type_value(window.dialog.widgets["angle2"], back)
+            capture(f"E-revolve-{end}-preview")
+            assert not window.dialog.err.isVisible(), window.dialog.err.text()
+            preview = sum(K.volume(shape) for shape in view.part_shapes.values())
+            assert abs(preview - math.radians(angle + back) * 2400) < .01, (end, preview)
+            dialog_action("ok")
+            assert not window.doc.errors and abs(preview - volume()) < 1e-4
+            feature = window.doc.features[-1]
+            assert feature["params"]["end"] == end and feature["params"]["axis"] == {"kind": "std", "name": "Y"}
+            capture(f"E-revolve-{end}-committed")
+            results[end] = {"volume_mm3": volume(), "preview_mm3": preview}
+            assert len(window.doc.features) == 2
+        return results
+
+    def dimension_cases():
+        new_document()
+        sketch_setup()
+        for tool, points in (
+            ("circle", ((-25, 10), (-19, 10))),
+            ("arc3", ((-2, 8), (10, 8), (4, 14))),
+            ("line", ((-26, -18), (-12, -18))),
+            ("line", ((5, -20), (16, -12))),
+        ):
+            activate_tool(tool)
+            for point in points:
+                click_at(point)
+            if window.sketcher._editor:
+                QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
+        results = {}
+        for kind, points, expression, expected in (
+            ("diameter", ((-19, 10), (-16, 19)), "2 * 7", 14),
+            ("radius", ((8.24, 12.24), (15, 20)), "7", 7),
+            ("angle", ((-20, -18), (11, -16), (0, -5)), "90 / 2", 45),
+        ):
+            activate_tool("dimension")
+            for point in points[:-1]:
+                click_at(point)
+            QTest.mouseMove(view, pixel(points[-1]))
+            capture(f"C-{kind}-preview")
+            click_at(points[-1])
+            editor = window.sketcher._editor
+            assert editor is not None, kind
+            constraint = window.sketcher.sk.constraints[-1]
+            assert constraint["type"] == kind, constraint
+            type_value(editor, expression)
+            capture(f"C-{kind}-editor")
+            QTest.keyClick(editor, Qt.Key_Return)
+            capture(f"C-{kind}-result")
+            constraint = next(c for c in window.sketcher.sk.constraints if c["id"] == constraint["id"])
+            assert abs(constraint["value"] - expected) < 1e-5, constraint
+            results[kind] = constraint["value"]
+        return results
+
     if reload_web:
         recorded = json.loads((output / "browser.json").read_text(encoding="utf-8"))["projects"]
         assert recorded, "Run the browser project audit before reloading web files"
@@ -217,6 +436,26 @@ def run(output, reload_web=False):
     QTest.qWait(250)
     assert window.doc is not None and view.isVisible()
     capture("A-01-document")
+    if dimensions_only:
+        data = {"actions": actions, "manual_dimensions": dimension_cases(), "valid_gl": view.isValid(),
+                "platform": app.platformName()}
+        (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+        return
+    if solids_only:
+        data = {"actions": actions, "revolve": revolve_cases(), "valid_gl": view.isValid(),
+                "platform": app.platformName()}
+        (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+        return
+    if history_only:
+        data = {"actions": actions, "history": history(), "valid_gl": view.isValid(),
+                "platform": app.platformName()}
+        (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+        return
+    if edit_only:
+        data = {"actions": actions, "drawing": drawing_cases(), "valid_gl": view.isValid(),
+                "platform": app.platformName()}
+        (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+        return
     sketch_setup()
     capture("A-02-sketch")
     dialog_action("ok")
@@ -289,12 +528,32 @@ def run(output, reload_web=False):
             "valid_gl": view.isValid(), "actions": actions, "dimensions_mm": dims,
             "area_mm2": area, "volume_mm3": volume(), "constraints": [c["type"] for c in sketch["constraints"]]}
     assert data["valid_gl"] and abs(area - 600) < 1e-4
+    choose_feature(window.doc.features[0]["id"], edit=True)
+    assert window.sketcher is not None
+    QTest.qWait(250)
+    position = window.sketcher._dim_rects[width["id"]].center().toPoint()
+    QTest.mouseDClick(view, Qt.LeftButton, pos=position)
+    editor = window.sketcher._editor
+    assert editor is not None
+    type_value(editor, 36)
+    capture("F-04-early-sketch-dimension")
+    QTest.keyClick(editor, Qt.Key_Return)
+    dialog_action("ok")
+    assert not window.doc.errors and abs(volume() - 7200) < 1e-4
+    data["rebuilt_mm3"] = volume()
+    capture("F-05-early-sketch-rebuilt")
+    QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+    QTest.qWait(200)
+    assert abs(volume() - 6000) < 1e-4
     for _ in range(2):
         QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
         QTest.qWait(180)
     assert not window.doc.features
     data["drawing"] = drawing_cases()
     data["projects"] = projects()
+    data["history"] = history()
+    data["revolve"] = revolve_cases()
+    data["manual_dimensions"] = dimension_cases()
     (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
     print(json.dumps(data))
 
@@ -303,6 +562,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path)
     parser.add_argument("--reload-web", action="store_true")
+    parser.add_argument("--edit-only", action="store_true")
+    parser.add_argument("--history-only", action="store_true")
+    parser.add_argument("--solids-only", action="store_true")
+    parser.add_argument("--dimensions-only", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    run(args.output, args.reload_web)
+    run(args.output, args.reload_web, args.edit_only, args.history_only, args.solids_only, args.dimensions_only)
