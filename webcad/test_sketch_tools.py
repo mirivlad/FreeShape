@@ -112,7 +112,7 @@ class SketchTools(unittest.TestCase):
         result = self.draw("circle", [(15, 15), (15, 20)])
         circle = next(i for i,e in result["draft"]["entities"].items() if e["type"] == "circle")
         with self.assertRaises(ValueError):
-            self.modify("trim", circle, (15, 20))
+            self.modify("split", circle, (15, 20))
         self.assertIn(circle, bridge.draft["sketch"].entities)
 
     def test_failed_geometry_serialization_rolls_back(self):
@@ -367,6 +367,14 @@ class SketchTools(unittest.TestCase):
         committed=bridge.call({"op":"sketch_drag",**req})
         self.assertEqual(preview["draft"],committed["draft"])
 
+    def test_solver_freedom_is_exposed_for_points_and_curves(self):
+        r=self.draw("line",[(10,10),(30,13)])
+        eid,e=next(iter(r["draft"]["entities"].items()))
+        self.assertTrue({eid,e["p1"],e["p2"]}.issubset(r["free"]))
+        r=self.geometric("fix",eid)
+        self.assertEqual(r["dof"],0)
+        self.assertFalse(r["free"])
+
     def test_circle_drag_radius_and_fixed_fallback(self):
         r=self.draw("circle",[(10,10),(15,10)])
         eid=next(iter(r["draft"]["entities"]))
@@ -413,6 +421,51 @@ class SketchTools(unittest.TestCase):
         self.assertEqual(len(bridge.draft["undo"]),count+1)
         with self.assertRaises(ValueError):
             bridge.call({"op":"sketch_constraint","kind":"distance","value":"90 deg",**req})
+
+    def test_trim_removes_a_whole_curved_entity(self):
+        for tool,pts in [
+            ("circle",[(10,10),(20,10)]),
+            ("ellipse",[(10,10),(20,10),(10,16)]),
+            ("spline",[(10,10),(15,13),(20,10)]),
+        ]:
+            with self.subTest(tool=tool):
+                bridge.call({"op":"begin_sketch","plane":"Top"})
+                r=self.draw(tool,pts)
+                eid=next(eid for eid,e in r["draft"]["entities"].items() if not e.get("helper"))
+                before=bridge.sketch_snapshot()
+                r=bridge.call({"op":"sketch_modify","tool":"trim","id":eid,"uv":[20,10]})
+                self.assertNotIn(eid,r["draft"]["entities"])
+                bridge.call({"op":"sketch_undo"})
+                self.assertEqual(bridge.sketch_snapshot(),before)
+
+    def test_dimension_against_model_edge_is_one_transaction(self):
+        bridge.call({"op":"sketch_cancel"})
+        bridge.call({"op":"demo"})
+        r=bridge.call({"op":"begin_sketch","plane":"Top"})
+        edge=next(e for e in r["model_edges"] if e.get("kind")=="line" and e["a"][0]==e["b"][0]==0)
+        r=self.draw("point",[(-8,15)])
+        point=next(e["p"] for e in r["draft"]["entities"].values() if e["type"]=="point")
+        req={"kind":"auto","refs":[point,{"kind":"model_edge","id":edge["id"]}],"pos":[-5,20]}
+        before=bridge.sketch_snapshot()
+        count=len(bridge.draft["undo"])
+        probe=bridge.call({"op":"sketch_dimension_probe",**req})
+        self.assertEqual(probe["type"],"distance")
+        self.assertAlmostEqual(probe["value"],8)
+        helper=probe["refs"][1]
+        self.assertEqual(probe["geometry"]["entities"][helper]["model_snap"],edge["id"])
+        self.assertEqual(bridge.sketch_snapshot(),before)
+        r=bridge.call({"op":"sketch_constraint",**req,"value":"12"})
+        self.assertEqual(r["draft"]["constraints"][-1]["refs"],[point,helper])
+        self.assertAlmostEqual(r["draft"]["points"][point][0],-12)
+        self.assertEqual(len(bridge.draft["undo"]),count+1)
+        bridge.call({"op":"sketch_undo"})
+        self.assertEqual(bridge.sketch_snapshot(),before)
+        bridge.call({"op":"sketch_redo"})
+        bridge.call({"op":"sketch_finish"})
+        bridge.call({"op":"open","content":bridge.doc.to_json()})
+        saved=bridge.doc.features[-1]["params"]["sketch"]
+        self.assertAlmostEqual(saved["points"][point][0],-12)
+        self.assertTrue(saved["entities"][helper]["construction"])
 
     def test_variable_driven_dimension_rebuild_and_invalid_expression(self):
         bridge.call({"op":"new"})

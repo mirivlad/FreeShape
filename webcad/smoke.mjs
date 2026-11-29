@@ -295,6 +295,19 @@ try {
  await conAt(-7,0,true);await conAt(-3,0,true);await objects(2);
  await page.locator('[data-tool="select"]').click();await conAt(-25,6);
  await page.locator('[data-constraint="fix"]').click();await conCount("fix",1);await conCount("radius",1);
+ async function sketchPixel(x,y){
+  const p=await screenPoint(x,y);
+  return page.locator("#sketch-canvas").evaluate((cv,[px,py])=>{
+   const r=cv.getBoundingClientRect();
+   const X=Math.round((px-r.x)*cv.width/r.width),Y=Math.round((py-r.y)*cv.height/r.height);
+   return [...cv.getContext("2d").getImageData(X,Y,1,1).data].slice(0,3);
+  },p);
+ }
+ const fixedColor=await sketchPixel(-25,0),freeColor=await sketchPixel(-7,0);
+ const closeColor=(actual,expected)=>actual.every((channel,i)=>Math.abs(channel-expected[i])<=3);
+ assert(closeColor(fixedColor,[242,245,249]),"fixed geometry must use the constrained color");
+ assert(closeColor(freeColor,[155,200,255]),"free geometry must stay blue");
+ await page.screenshot({path:"webcad-sketch-dof.png"});
  await page.locator("#sketch-canvas").focus();await page.keyboard.press("e");
  assert(await page.locator('[data-constraint="equal"]').evaluate(b=>b.classList.contains("active")));
  await conAt(-25,6);await conAt(-7,4);await conCount("equal",1);
@@ -380,6 +393,38 @@ try {
  const ms=JSON.parse((await save()).toString()).features.at(-1).params.sketch;
  assert(Object.values(ms.entities).some(e=>e.model_snap&&e.helper&&e.construction));
  console.log("PASS coplanar model midpoint and edge constraints");
+ // Dimension directly from a model edge. Preview and Undo leave no helper in the sketch.
+ await page.locator("#sketch").click();await page.locator("#sketch-canvas").waitFor({state:"visible"});
+ await page.locator('[data-tool="point"]').click();await conAt(32,15,true);await objects(1);
+ await page.locator("#sketch-canvas").focus();await page.keyboard.press("d");
+ await conAt(32,15);await conAt(40,18);
+ await page.mouse.move(...await screenPoint(35,23));
+ await page.locator("#sk-dimension-preview").waitFor({state:"visible"});
+ assert.match(await page.locator("#sk-dimension-preview").textContent(),/ mm$/);
+ assert.equal(await page.locator("#sk-constraints [data-constraint-type=fix]").count(),0);
+ await conAt(35,23);
+ await page.locator("#dimension-overlay .dimension-input").fill("12");
+ await page.locator("#dimension-overlay .dimension-input").press("Enter");
+ await conCount("distance",1);await conCount("fix",2);
+ await page.locator("#sk-undo").click();await conCount("distance",1);
+ await page.locator("#sk-undo").click();await conCount("fix",0);await objects(1);
+ await page.locator("#sk-redo").click();await conCount("distance",1);
+ await page.locator("#sk-redo").click();await conCount("fix",2);
+ await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
+ const fromModel=JSON.parse((await save()).toString()).features.at(-1).params.sketch;
+ const annotation=fromModel.constraints.find(c=>c.type==="distance");
+ assert.equal(annotation.value,12);
+ assert(fromModel.entities[annotation.refs[1]].model_snap);
+ assert(Math.abs(fromModel.points[annotation.refs[0]][0]-28)<.001);
+ console.log("PASS auto dimension directly to a model edge with native undo and redo");
+
+ await page.locator("#sketch").click();await page.locator("#sketch-canvas").waitFor({state:"visible"});
+ await page.locator('[data-tool="circle"]').click();await conAt(14,5,true);await conAt(21,5,true);await objects(1);
+ await page.locator('[data-tool="trim"]').click();await conAt(21,5);await objects(0);
+ await page.locator("#sk-undo").click();await objects(1);
+ await page.locator("#sk-cancel").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
+ console.log("PASS trim removes a whole circular curve and Undo restores it");
+
  // Interaction parity: box selection, live native drag and dimensions with expressions.
  await menuCommand("new");await volume(0);
  await page.locator("#sketch").click();await page.locator("#sketch-canvas").waitFor({state:"visible"});

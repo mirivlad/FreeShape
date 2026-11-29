@@ -133,8 +133,10 @@ def sketch_view():
     s = draft["sketch"]
     plane = K.std_plane("Top")
     regions = [region_mesh(face, plane) for face in K.sketch_regions(plane, s.curves())]
+    free=s.status.get("free",set())
     return {"regions": regions, "draft": s.to_dict(), "plane": draft["plane"], "id": draft["id"],
             "dof": s.status.get("dof"), "bad": list(s.status.get("bad", [])),
+            "free":[*sorted(free & s.points.keys()),*(eid for eid in s.entities if s.is_entity_free(eid))],
             "curves": {eid: [q.tolist() for q in s.polylines(eid, 80)]
                        for eid in s.entities if s.entities[eid]["type"] not in ("image", "text")},
             "undo": bool(draft["undo"]), "redo": bool(draft["redo"]),
@@ -232,32 +234,57 @@ def fixed_point(s, uv):
     return pid
 
 
-def model_ref(s, ref, uv):
+def model_curve(s, item):
+    eid=next((i for i,e in s.entities.items() if e.get("model_snap")==item["id"]),None)
+    if eid is not None:
+        return eid
+    if item.get("kind")=="line":
+        eid=s.add_line(fixed_point(s,item["a"]),fixed_point(s,item["b"]),True)
+    elif item.get("kind")=="circle":
+        c=fixed_point(s,item["c"])
+        if "arc" in item:
+            eid=s.add_arc(c,fixed_point(s,item["a"]),fixed_point(s,item["b"]),True)
+        else:
+            eid=s.add_circle(c,item["r"],True)
+            s.add_constraint("radius",eid,value=item["r"])
+    else:
+        return None
+    s.entities[eid].update(helper=True,model_snap=item["id"])
+    return eid
+
+
+def model_item(ref):
     item=next((e for e in draft["model_edges"] if e["id"]==ref["id"]),None)
     if item is None:
         raise ValueError("Unknown model edge")
+    return item
+
+
+def model_ref(s, ref, uv):
+    item=model_item(ref)
     if ref["kind"]=="model_point":
         i=int(ref["index"])
         if not 0<=i<len(item["points"]):
             raise ValueError("Unknown model point")
         return fixed_point(s,item["points"][i]["uv"])
-    eid=next((i for i,e in s.entities.items() if e.get("model_snap")==item["id"]),None)
+    eid=model_curve(s,item)
     if eid is None:
-        if item.get("kind")=="line":
-            eid=s.add_line(fixed_point(s,item["a"]),fixed_point(s,item["b"]),True)
-        elif item.get("kind")=="circle":
-            c=fixed_point(s,item["c"])
-            if "arc" in item:
-                eid=s.add_arc(c,fixed_point(s,item["a"]),fixed_point(s,item["b"]),True)
-            else:
-                eid=s.add_circle(c,item["r"],True)
-                s.add_constraint("radius",eid,value=item["r"])
-        else:
-            return fixed_point(s,uv)
-        s.entities[eid].update(helper=True,model_snap=item["id"])
+        return fixed_point(s,uv)
     pid=s.add_point(*uv)
     s.add_constraint("point_on",pid,eid)
     return pid
+
+
+def dimension_ref(s, ref):
+    if isinstance(ref,str):
+        return ref
+    if ref["kind"]=="model_point":
+        return model_ref(s,ref,None)
+    if ref["kind"]=="model_edge":
+        eid=model_curve(s,model_item(ref))
+        if eid is not None:
+            return eid
+    raise ValueError("Выберите вершину или плоское ребро модели")
 
 
 def point_at(s, p):
@@ -589,7 +616,7 @@ def parse_dimension(value,kind):
 
 def set_dimension(s, kind, refs, value, pos=None):
     # Convert point entities and circular centers to native point references.
-    refs=list(refs)
+    refs=[dimension_ref(s,ref) for ref in refs]
     ents=s.entities
     def ptof(ref):
         return ref if ref in s.points else ents.get(ref,{}).get("c",ents.get(ref,{}).get("p"))
@@ -911,13 +938,15 @@ def sketch_edit(req):
         elif op == "sketch_modify":
             tool, eid = req["tool"], req["id"]
             e = s.entities.get(eid, {})
-            if e.get("helper") or e.get("type") not in ("line","arc"):
-                raise ValueError("Select a line or arc")
+            kinds=("line","arc","circle","ellipse","ellipse_arc","spline") if tool=="trim" else ("line","arc")
+            if e.get("helper") or e.get("type") not in kinds:
+                raise ValueError("Select a curve supported by this tool")
             at = [number(v) for v in req["uv"]]
             if tool == "trim":
-                if e["type"] != "line":
-                    raise ValueError("Trim currently supports lines only")
-                trim_line(s,eid,at)
+                if e["type"]=="line":
+                    trim_line(s,eid,at)
+                else:
+                    s.delete([eid])
             elif tool == "split":
                 OPS.split(s,eid,at)
             elif tool == "extend":
@@ -1486,7 +1515,13 @@ def call(request):
             restore_sketch_snapshot(draft[source].pop())
         return sketch_view()
     elif op == "sketch_dimension_probe":
-        c=set_dimension(draft["sketch"].copy(),request["kind"],request["refs"],None,request.get("pos"))
+        original=draft["sketch"]
+        trial=original.copy()
+        c=set_dimension(trial,request["kind"],request["refs"],None,request.get("pos"))
+        extra={"points":{k:v for k,v in trial.points.items() if k not in original.points},
+               "entities":{k:v for k,v in trial.entities.items() if k not in original.entities}}
+        if any(extra.values()):
+            c["geometry"]=extra
         return {**c,"kind":c["type"]}
     elif op == "sketch_operation_preview":
         return sketch_operation_preview(request)

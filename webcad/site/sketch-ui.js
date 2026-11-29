@@ -81,7 +81,7 @@ export class SketchEditor {
   const shifted={L:"perpendicular",O:"concentric",J:"fix",M:"midpoint",Q:"symmetric",F:"sk_fillet",S:"point",X:"polygon"};
   if(key==="Escape"){
    if(this.opSession)this.cancelOperation();
-   else if(this.anchors.length||this.dimensionMode&&this.selection.size){this.selection.clear();this.setTool(this.tool);this.updateInfo();}
+   else if(this.anchors.length||this.dimensionMode&&this.dimensionPicks.length){this.selection.clear();this.setTool(this.tool);this.updateInfo();}
    else{this.selection.clear();this.setTool("select");this.updateInfo();}
   }else if(e.altKey||e.metaKey)return;
   else if(e.ctrlKey){
@@ -90,7 +90,7 @@ export class SketchEditor {
    else return;
   }else if(key==="Enter"&&this.tool==="spline")this.finishSpline();
   else if(key==="Delete"||key==="Backspace")this.remove();
-  else if(key===" "&&!e.shiftKey){this.selection.clear();this.clearDimensionPreview();this.updateInfo();this.draw();}
+  else if(key===" "&&!e.shiftKey){this.selection.clear();this.dimensionPicks=[];this.clearDimensionPreview();this.updateInfo();this.draw();}
   else if(key==="Q"&&!e.shiftKey){
    const ids=[...this.selection].filter(id=>this.state.draft.entities[id]);
    if(ids.length)this.change("sketch_construction",{ids});
@@ -111,12 +111,12 @@ export class SketchEditor {
  uv(p){return [this.center[0]+(p[0]-this.w/2)/this.scale,this.center[1]-(p[1]-this.h/2)/this.scale];}
  eventPos(e){const r=this.canvas.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top];}
  fit(){const pts=[...Object.values(this.state?.draft.points||{}),...Object.values(this.state?.curves||{}).flat(2),...(this.state?.model_edges||[]).flatMap(m=>m.path)];if(pts.length>1){const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),a=Math.min(...xs),b=Math.max(...xs),c=Math.min(...ys),d=Math.max(...ys);this.center=[(a+b)/2,(c+d)/2];this.scale=Math.min(this.w/Math.max(b-a,10),this.h/Math.max(d-c,10))*.72;}else {this.center=[0,0];this.scale=Math.min(this.w,this.h)/100;}this.draw();}
- setTool(t){if(this.busy)return;this.cancelOperation(false);this.closeVariableCompletion();this.dimensionMode=t==="dimension";this.drag=null;this.boxDrag=null;this.dragView=null;this.snapSources=[];this.wakeEntities=[];this.setConstraintTool(null);this.clearOffers();this.clearSplinePreview();this.clearDimensionPreview();this.tool=t;this.anchors=[];if(t==="dimension"||editTools.has(t)&&!pickFirstTools.has(t))this.selection.clear();this.mouse=null;this.toolOptions();for(const b of document.querySelectorAll("[data-tool]"))b.classList.toggle("active",b.dataset.tool===t);this.draw();}
+ setTool(t){if(this.busy)return;this.cancelOperation(false);this.closeVariableCompletion();this.dimensionMode=t==="dimension";this.dimensionPicks=[];this.drag=null;this.boxDrag=null;this.dragView=null;this.snapSources=[];this.wakeEntities=[];this.setConstraintTool(null);this.clearOffers();this.clearSplinePreview();this.clearDimensionPreview();this.tool=t;this.anchors=[];if(t==="dimension"||editTools.has(t)&&!pickFirstTools.has(t))this.selection.clear();this.mouse=null;this.toolOptions();for(const b of document.querySelectorAll("[data-tool]"))b.classList.toggle("active",b.dataset.tool===t);this.draw();}
  toolOptions(){
   const polygon=["polygon","polygon_out"].includes(this.tool),spline=this.tool==="spline",ellipse=this.tool==="ellipse";
   const modify=this.modifying();
   $("sk-tool-options").hidden=!(polygon||spline||ellipse||modify||editTools.has(this.tool)||["line","arc","rect","center_rect","circle","dimension"].includes(this.tool));$("sk-polygon-options").hidden=!polygon;$("sk-spline-options").hidden=!spline;
-  $("sk-tool-help").textContent=ellipse?"Центр → конец оси → вторая полуось":spline?"Щёлкайте точки; Enter или двойной щелчок — завершить, первая точка — замкнуть, Esc — отменить":polygon?(this.tool==="polygon"?"Центр → вершина":"Центр → середина стороны"):({dimension:"Выберите один или два объекта, затем щёлкните место размера",line:"Цепочка отрезков; Esc — закончить",arc:"Начало → конец → точка на дуге",rect:"Два противоположных угла",center_rect:"Центр → угол",circle:"Центр → радиус",trim:"Щёлкните удаляемый участок отрезка между пересечениями",split:"Щёлкните точку разделения отрезка или дуги",extend:"Щёлкните ближе к концу, который нужно удлинить до следующей кривой"}[this.tool]||editHints[this.tool]||"");
+  $("sk-tool-help").textContent=ellipse?"Центр → конец оси → вторая полуось":spline?"Щёлкайте точки; Enter или двойной щелчок — завершить, первая точка — замкнуть, Esc — отменить":polygon?(this.tool==="polygon"?"Центр → вершина":"Центр → середина стороны"):({dimension:"Выберите один или два объекта, затем щёлкните место размера",line:"Цепочка отрезков; Esc — закончить",arc:"Начало → конец → точка на дуге",rect:"Два противоположных угла",center_rect:"Центр → угол",circle:"Центр → радиус",trim:"Щёлкните участок отрезка между пересечениями или кривую целиком",split:"Щёлкните точку разделения отрезка или дуги",extend:"Щёлкните ближе к концу, который нужно удлинить до следующей кривой"}[this.tool]||editHints[this.tool]||"");
  }
  nice(px=30){const raw=px/this.scale,mag=10**Math.floor(Math.log10(Math.max(raw,1e-9)));return ([1,2,5,10].find(n=>n*mag>=raw)||10)*mag;}
  dimensionNumber(v,kind){const factor=kind==="angle"?1:({mm:1,cm:10,m:1000,in:25.4,ft:304.8})[this.state.units]||1;return Number((v/factor).toFixed(8));}
@@ -195,20 +195,40 @@ export class SketchEditor {
   if(redraw){this.canvas.focus();this.draw();}
  }
  modifying(){return ["trim","split","extend"].includes(this.tool);}
- modTarget(q){return this.pick(q,e=>!e.helper&&(e.type==="line"||(this.tool!=="trim"&&e.type==="arc")));}
+ modTarget(q){const types=this.tool==="trim"?["line","arc","circle","ellipse","ellipse_arc","spline"]:["line","arc"];return this.pick(q,e=>!e.helper&&types.includes(e.type));}
  polygonSides(){const n=Number($("sk-sides").value);return Number.isInteger(n)&&n>=3&&n<=64?n:null;}
  finishSpline(closed=$("sk-spline-closed").checked){if(this.busy||this.tool!=="spline")return;if(this.anchors.length<(closed?3:2)){this.status("Недостаточно точек сплайна");return;}const points=this.anchors;this.anchors=[];this.clearSplinePreview();this.change("sketch_draw",{tool:"spline",points,closed,construction:$("construction").checked});}
  clearOffers(){this.offers=[];$("sk-draw-dims").hidden=true;}
  showOffer(){const o=this.offers[0];$("sk-draw-dims").hidden=!o;if(!o)return;$("sk-offer-label").textContent=o.label+", "+this.state.units;const input=$("sk-offer-value");input.value=this.dimensionNumber(o.value,o.kind);input.focus();input.select();}
  async applyOffer(){if(this.busy||!this.offers.length)return;const o=this.offers[0],input=$("sk-offer-value"),value=input.value.trim();if(!value)return;if(await this.change("sketch_offer_dimension",{kind:o.kind,refs:o.refs,value})){this.offers.shift();this.showOffer();if(!this.offers.length)this.canvas.focus();}}
- clearSplinePreview(){clearTimeout(this.splineTimer);this.splineVersion++;this.splinePath=null;}
- scheduleSplinePreview(){this.clearSplinePreview();if(!this.active||this.tool!=="spline"||!this.mouse||!this.anchors.length||this.busy)return;const version=this.splineVersion,pts=this.anchors.map(a=>a.uv);if(distance(pts.at(-1),this.mouse.uv)>1e-8&&pts.length<128)pts.push(this.mouse.uv);const closed=$("sk-spline-closed").checked&&pts.length>=3;this.splineTimer=setTimeout(async()=>{if(this.splineInFlight||version!==this.splineVersion||this.busy)return;this.splineInFlight=true;try{const r=await this.preview("sketch_spline_preview",{points:pts,closed});if(version===this.splineVersion&&this.active&&this.tool==="spline"){this.splinePath=r.points;this.draw();}}catch{}finally{this.splineInFlight=false;}},45);}
+ clearSplinePreview(){clearTimeout(this.splineTimer);this.splineVersion++;this.splineRequest=null;this.splinePath=null;}
+ scheduleSplinePreview(){
+  this.clearSplinePreview();
+  if(!this.active||this.tool!=="spline"||!this.mouse||!this.anchors.length||this.busy)return;
+  const points=this.anchors.map(a=>a.uv);
+  if(distance(points.at(-1),this.mouse.uv)>1e-8&&points.length<128)points.push(this.mouse.uv);
+  const closed=$("sk-spline-closed").checked&&points.length>=3;
+  this.splineRequest={version:this.splineVersion,points,closed};
+  this.splineTimer=setTimeout(()=>this.previewSpline(),45);
+ }
+ async previewSpline(){
+  const request=this.splineRequest;
+  if(this.splineInFlight||!request||this.busy)return;
+  this.splineInFlight=true;this.splineRequest=null;
+  try{
+   const result=await this.preview("sketch_spline_preview",{points:request.points,closed:request.closed});
+   if(request.version===this.splineVersion){this.splinePath=result.points;this.draw();}
+  }catch{}finally{
+   this.splineInFlight=false;
+   if(this.splineRequest)this.previewSpline();
+  }
+ }
  clearDimensionPreview(){
   clearTimeout(this.dimensionTimer);this.dimensionProbe=null;this.dimensionPreview=null;
  }
  scheduleDimensionPreview(pos){
   clearTimeout(this.dimensionTimer);
-  const probe={state:this.state,refs:[...this.selection],pos};this.dimensionProbe=probe;
+  const probe={state:this.state,refs:[...this.dimensionPicks],pos};this.dimensionProbe=probe;
   this.dimensionTimer=setTimeout(()=>this.previewDimension(),55);
  }
  async previewDimension(){
@@ -348,12 +368,36 @@ export class SketchEditor {
  pickPoint(q){let best=null;for(const [id,p] of Object.entries(this.state.draft.points)){const d=distance(q,p);if(d<7/this.scale&&(!best||d<best.d))best={id,d};}return best?.id;}
  pick(q,filter=()=>true){let best=null;for(const [id,paths] of Object.entries(this.state.curves)){if(!filter(this.state.draft.entities[id]))continue;for(const path of paths)for(let i=1;i<path.length;i++){const a=path[i-1],b=path[i],d=sub(b,a),p=add(a,d,Math.max(0,Math.min(1,dot(sub(q,a),d)/Math.max(dot(d,d),1e-20)))),dist=distance(p,q);if(dist<7/this.scale&&(!best||dist<best.dist))best={id,dist};}}
   for(const [id,e] of Object.entries(this.state.draft.entities))if(e.type==="point"&&filter(e)){const dist=distance(q,this.state.draft.points[e.p]);if(dist<7/this.scale&&(!best||dist<best.dist))best={id,dist};}return best?.id;}
+ dimensionHit(q){
+  const id=this.pickPoint(q)||this.pick(q,e=>!e.model_snap);
+  if(id)return id;
+  const limit=7/this.scale,edges=this.state.model_edges||[];
+  let point=null,edge=null;
+  for(const item of edges){
+   for(const [index,p] of item.points.entries()){
+    const d=distance(q,p.uv);
+    if(d<limit&&(!point||d<point.d))point={d,ref:{kind:"model_point",id:item.id,index}};
+   }
+   if(item.kind){
+    const p=project(item,q),d=distance(q,p);
+    if(d<limit&&contains(item,p)&&(!edge||d<edge.d))edge={d,ref:{kind:"model_edge",id:item.id}};
+   }
+  }
+  return (point||edge)?.ref;
+ }
  down(e){if(!this.active)return;const p=this.eventPos(e);if(e.button===1||e.button===2){this.pan={p,center:[...this.center]};this.canvas.setPointerCapture(e.pointerId);e.preventDefault();return;}if(e.button!==0||this.busy||this.opSession)return;this.clearOffers();const q=this.uv(p);
   if(this.constraintTool){const id=this.pickPoint(q)||this.pick(q);if(id){if(this.selection.has(id))this.selection.delete(id);else this.selection.add(id);this.updateInfo();this.draw();if(this.constraintReady(this.constraintTool,[...this.selection]))this.applyConstraint(this.constraintTool);}return;}
   if(this.dimensionMode){
-   const id=this.pickPoint(q)||this.pick(q);
-   if(id&&!this.selection.has(id)&&this.selection.size<2){this.clearDimensionPreview();this.selection.add(id);this.updateInfo();this.draw();return;}
-   if(this.selection.size){this.clearDimensionPreview();const refs=[...this.selection];this.change("sketch_constraint",{kind:"auto",refs,pos:q}).then(ok=>{if(ok){const last=this.state.draft.constraints.at(-1);this.editDimension(last.id);}});}
+   const hit=this.dimensionHit(q),picks=this.dimensionPicks;
+   const duplicate=picks.some(r=>typeof r==="string"?r===hit:r.kind===hit?.kind&&r.id===hit?.id&&r.index===hit?.index);
+   if(hit&&!duplicate&&picks.length<2){
+    this.clearDimensionPreview();picks.push(hit);if(typeof hit==="string")this.selection.add(hit);
+    this.updateInfo();this.draw();return;
+   }
+   if(picks.length){
+    this.dimensionPicks=[];this.selection.clear();this.clearDimensionPreview();
+    this.change("sketch_constraint",{kind:"auto",refs:picks,pos:q}).then(ok=>{if(ok)this.editDimension(this.state.draft.constraints.at(-1).id);});
+   }
    return;
   }
   if(this.tool==="select"){
@@ -378,8 +422,11 @@ export class SketchEditor {
  dragArgs(d){return {id:d.id,start:d.startUV,uv:d.uv};}
  async previewDrag(){
   if(this.dragFlight||!this.dragQueued||!this.drag?.moved||this.busy)return;
-  const d=this.drag;this.dragQueued=false;this.dragFlight=true;
-  try{const r=await this.preview("sketch_drag_preview",this.dragArgs(d));if(this.drag===d&&this.active){this.dragView=r;this.canvas.dataset.dragPreview=String(Number(this.canvas.dataset.dragPreview||0)+1);this.draw();}}catch{}finally{this.dragFlight=false;if(this.dragQueued&&this.drag===d)this.previewDrag();}
+  const d=this.drag,args=this.dragArgs(d);this.dragQueued=false;this.dragFlight=true;
+  try{
+   const r=await this.preview("sketch_drag_preview",args);
+   if(this.drag===d&&d.uv===args.uv&&this.active){this.dragView=r;this.canvas.dataset.dragPreview=String(Number(this.canvas.dataset.dragPreview||0)+1);this.draw();}
+  }catch{}finally{this.dragFlight=false;if(this.dragQueued)this.previewDrag();}
  }
  boxPick(d){
   const r=[Math.min(d.start[0],d.end[0]),Math.min(d.start[1],d.end[1]),Math.max(d.start[0],d.end[0]),Math.max(d.start[1],d.end[1])],crossing=d.end[0]<d.start[0];
@@ -399,7 +446,7 @@ export class SketchEditor {
   if(this.pan){this.center=[this.pan.center[0]-(p[0]-this.pan.p[0])/this.scale,this.pan.center[1]+(p[1]-this.pan.p[1])/this.scale];this.draw();return;}
   if(this.boxDrag){this.boxDrag.end=p;this.draw();return;}
   if(this.drag){const d=this.drag;d.moved ||= distance(p,d.start)>4;d.uv=this.uv(p);if(d.moved){this.dragQueued=true;this.previewDrag();}this.draw();return;}
-  const q=this.uv(p);if(this.opSession)return;if(this.dimensionMode){if(this.selection.size)this.scheduleDimensionPreview(q);this.mouse={uv:q,ref:{id:this.pickPoint(q)||this.pick(q)}};this.draw();return;}if(editTools.has(this.tool)&&this.tool!=="slot"){this.mouse={uv:q,ref:{id:["sk_fillet","sk_chamfer"].includes(this.tool)?this.pickPoint(q):this.pick(q,x=>!x.helper)||this.pickPoint(q)}};this.draw();return;}this.mouse=this.modifying()?{uv:q,ref:{id:this.modTarget(q)}}:this.snap(q,e.shiftKey,true);if(this.tool==="spline")this.scheduleSplinePreview();this.draw();
+  const q=this.uv(p);if(this.opSession)return;if(this.dimensionMode){if(this.dimensionPicks.length)this.scheduleDimensionPreview(q);const hit=this.dimensionHit(q);this.mouse={uv:q,ref:typeof hit==="string"?{id:hit}:hit};this.draw();return;}if(editTools.has(this.tool)&&this.tool!=="slot"){this.mouse={uv:q,ref:{id:["sk_fillet","sk_chamfer"].includes(this.tool)?this.pickPoint(q):this.pick(q,x=>!x.helper)||this.pickPoint(q)}};this.draw();return;}this.mouse=this.modifying()?{uv:q,ref:{id:this.modTarget(q)}}:this.snap(q,e.shiftKey,true);if(this.tool==="spline")this.scheduleSplinePreview();this.draw();
  }
  up(e){
   this.pan=null;
@@ -503,7 +550,9 @@ export class SketchEditor {
   $("sk-constraints").replaceChildren(...s.draft.constraints.map(c=>{const div=document.createElement("div");div.className="constraint-row"+(s.bad.includes(c.id)?" bad":"");const label=document.createElement("span");label.textContent=(constraintGlyphs[c.type]?constraintGlyphs[c.type]+" ":"")+c.type+" · "+c.refs.join(", ");label.title=constraintHints[c.type]||c.type;div.dataset.constraintType=c.type;div.dataset.constraintId=c.id;div.onmouseenter=()=>{this.constraintHover=c.refs;this.draw();};div.onmouseleave=()=>{this.constraintHover=null;this.draw();};div.append(label);if(typeof c.value==="number"&&["distance","hdistance","vdistance","radius","diameter","angle"].includes(c.type)){const input=document.createElement("input");input.type="text";input.value=c.expr||String(this.dimensionNumber(c.value,c.type));input.title="Изменить размер";input.disabled=this.busy;this.attachVariableCompletion(input);input.onchange=()=>{if(input.checkValidity())this.change("sketch_dimension",{id:c.id,value:input.value});};input.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();input.blur();}});div.append(input);}const del=document.createElement("button");del.textContent="×";del.title="Удалить ограничение";del.disabled=this.busy;del.onclick=()=>this.change("sketch_delete",{ids:[c.id]});div.append(del);return div;}));$("sk-undo").disabled=this.busy||!s.undo;$("sk-redo").disabled=this.busy||!s.redo;$("sk-finish").disabled=this.busy;$("sk-cancel").disabled=this.busy;
  }
  dimensionGeometry(c){
-  const {points,entities}=this.state.draft,refs=c.refs||[],e=entities[refs[0]],kind=c.type;
+  const points=c.geometry?{...this.state.draft.points,...c.geometry.points}:this.state.draft.points;
+  const entities=c.geometry?{...this.state.draft.entities,...c.geometry.entities}:this.state.draft.entities;
+  const refs=c.refs||[],e=entities[refs[0]],kind=c.type;
   if(["distance","hdistance","vdistance"].includes(kind)){
    let p,q;if(refs.length===2){p=points[refs[0]];q=points[refs[1]];if(p&&!q&&entities[refs[1]]?.type==="line"){const l=entities[refs[1]],a=points[l.p1],d=sub(points[l.p2],a);q=add(a,d,dot(sub(p,a),d)/Math.max(dot(d,d),1e-20));}}else if(e?.type==="line"){p=points[e.p1];q=points[e.p2];}
    if(!p||!q)return null;
@@ -588,13 +637,17 @@ export class SketchEditor {
   for(let y=Math.ceil(lo[1]/spacing)*spacing;y<=hi[1];y+=spacing)this.line([lo[0],y],[hi[0],y],"#77818b");
   this.line([lo[0],0],[hi[0],0],"#c78383");this.line([0,lo[1]],[0,hi[1]],"#79ad87");
   if($("sk-show-regions").checked){c.fillStyle="#9bc8ff35";for(const region of this.state.regions||[]){c.beginPath();for(const tri of region.triangles){c.moveTo(...this.screen(region.vertices[tri[0]]));c.lineTo(...this.screen(region.vertices[tri[1]]));c.lineTo(...this.screen(region.vertices[tri[2]]));c.closePath();}c.fill();}}
-  for(const m of this.state.model_edges||[]){const color=this.mouse?.ref?.id===m.id?"#dca527":"#b0b6bd";for(let i=1;i<m.path.length;i++)this.line(m.path[i-1],m.path[i],color,1.4);}
+  for(const m of this.state.model_edges||[]){const color=this.mouse?.ref?.id===m.id||this.dimensionMode&&this.dimensionPicks.some(r=>r.id===m.id)?"#dca527":"#b0b6bd";for(let i=1;i<m.path.length;i++)this.line(m.path[i-1],m.path[i],color,1.4);}
   const {entities,points}=this.state.draft;
   const highlighted=new Set([...(this.mouse?.ref?.ids||[this.mouse?.ref?.id]),...(this.constraintHover||[]),this.mouse?.relation?.id]);
-  for(const [id,paths] of Object.entries(this.state.curves)){const e=entities[id];c.strokeStyle=this.selection.has(id)?"#e89116":highlighted.has(id)?(this.tool==="trim"?"#f08b80":"#dca527"):"#9bc8ff";c.lineWidth=this.selection.has(id)||highlighted.has(id)?2.6:1.8;c.setLineDash(e.construction?[6,4]:[]);
+  const free=new Set(this.state.free),bad=new Set(this.state.bad);
+  for(const constraint of this.state.draft.constraints)if(bad.has(constraint.id))for(const ref of constraint.refs)bad.add(ref);
+  const geometryColor=(id,construction=false)=>this.selection.has(id)?"#e89116":
+   highlighted.has(id)?(this.tool==="trim"?"#f08b80":"#dca527"):bad.has(id)?"#ff9a90":construction?"#b4c1d0":free.has(id)?"#9bc8ff":"#f2f5f9";
+  for(const [id,paths] of Object.entries(this.state.curves)){const e=entities[id];c.strokeStyle=geometryColor(id,e.construction);c.lineWidth=this.selection.has(id)||highlighted.has(id)?2.6:1.8;c.setLineDash(e.construction?[6,4]:[]);
    for(const path of paths){if(!path.length)continue;c.beginPath();c.moveTo(...this.screen(path[0]));for(const p of path.slice(1))c.lineTo(...this.screen(p));c.stroke();}c.setLineDash([]);
   }
-  for(const [id,p] of Object.entries(points)){const q=this.screen(p);c.fillStyle=this.selection.has(id)||highlighted.has(id)?"#e89116":id==="origin"?"#b84545":"#a7d0ff";c.beginPath();c.arc(...q,id==="origin"?4:3,0,tau);c.fill();}
+  for(const [id,p] of Object.entries(points)){const q=this.screen(p);c.fillStyle=id==="origin"&&!this.selection.has(id)&&!highlighted.has(id)?"#b84545":geometryColor(id);c.beginPath();c.arc(...q,id==="origin"?4:3,0,tau);c.fill();}
   if(this.modifying()&&this.mouse?.ref?.id){
    const e=entities[this.mouse.ref.id],q=this.mouse.uv;
    if(this.tool==="split"){const curve=this.curves().find(v=>v.id===this.mouse.ref.id);if(curve){const p=this.screen(project(curve,q));c.strokeStyle="#e89116";c.lineWidth=2;c.beginPath();c.arc(...p,5,0,tau);c.stroke();}}

@@ -252,3 +252,19 @@ non-Latin layouts.
 
 See [the parity matrix](DESKTOP_PARITY.md) for checked scenarios and
 outstanding differences. The 0.4.1 sketch construction stage is pending.
+
+## 0.4.0-r2 — model dimensions and curve trim
+
+Auto Dimension can measure against a point or edge of the model in the
+sketch plane. The preview leaves the sketch untouched. Placement adds the
+dimension and its fixed reference in one undo step. The reference is static
+geometry saved in the native sketch.
+
+Trim on a circular, elliptical or spline curve removes the entire curve
+as in FreeShape Desktop. Trim on a line removes the selected interval
+between intersections and keeps the existing browser behavior for the
+surviving endpoints and constraints.
+
+The sketch viewport distinguishes constrained, free, construction and
+conflicting geometry using native solver state. Spline and drag previews
+discard outdated worker results and keep only the latest pending request.
