@@ -37,6 +37,8 @@ jobs:
       - name: Verify actual CAD in browser
         run: node webcad/smoke.mjs
       - name: Check sketch viewport and interactions
+        env:
+          CAD_URL: http://127.0.0.1:8086
         run: node webcad/audit/browser.mjs webcad-audit-captures
       - name: Upload UI screenshots
         if: always()
