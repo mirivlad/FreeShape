@@ -322,6 +322,33 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             record(stage)
         return results
 
+    def click_away():
+        results = {}
+        for name, initial, count in (("valid", 3, 2), ("invalid", 100, 1)):
+            sketch_setup()
+            activate_tool("rect")
+            click_at((-24, -12))
+            click_at((-4, 8))
+            if window.sketcher._editor:
+                QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
+            activate_tool("sk_fillet")
+            click_at((-24, -12))
+            first = window.sketcher._editor
+            type_value(first, initial)
+            capture(f"D-fillet-first-radius-{name}")
+            click_at((-4, 8))
+            second = window.sketcher._editor
+            capture(f"D-fillet-click-next-corner-{name}")
+            assert second is not None and second is not first
+            type_value(second, 3)
+            QTest.keyClick(second, Qt.Key_Return)
+            sk = window.sketcher.sk.to_dict()
+            assert sum(e["type"] == "arc" for e in sk["entities"].values()) == count
+            capture(f"D-fillet-after-click-{name}")
+            results[name] = sk
+            dialog_action("cancel")
+        return results
+
     def extrude_targets():
         window.open_any(str(Path(__file__).with_name("stop_slab.fshape")))
         assert not window.doc.errors
@@ -416,7 +443,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         dialog_action("cancel")
         return results
 
-    def open_profile_cases():
+    def open_profile_cases(tool="extrude"):
         new_document()
         sketch_setup()
         activate_tool("line")
@@ -425,9 +452,16 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         editor = window.sketcher._editor
         type_value(editor, 20)
         QTest.keyClick(editor, Qt.Key_Return)
+        if tool == "revolve":
+            activate_tool("dimension")
+            for point in ((0, 0), (10, 0), (5, 5)):
+                click_at(point)
+            editor = window.sketcher._editor
+            type_value(editor, 10)
+            QTest.keyClick(editor, Qt.Key_Return)
         point = pixel((10, 0))
         dialog_action("ok")
-        QTest.mouseClick(toolbar("extrude"), Qt.LeftButton)
+        QTest.mouseClick(toolbar(tool), Qt.LeftButton)
         QTest.qWait(400)
 
         def creation(value):
@@ -436,20 +470,28 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
 
         creation("surface")
         QTest.mouseClick(view, Qt.LeftButton, pos=point)
-        type_value(window.dialog.widgets["depth"], 5)
-        capture("E-extrude-open-surface")
+        if tool == "revolve":
+            axis = window.dialog.widgets["axis_std"]
+            QTest.keyClick(axis, Qt.Key_Home)
+            for _ in range(next(i for i in range(axis.count()) if axis.itemData(i) == "Y")):
+                QTest.keyClick(axis, Qt.Key_Down)
+            expected_area = 400 * math.pi
+        else:
+            type_value(window.dialog.widgets["depth"], 5)
+            expected_area = 100
+        capture(f"E-{tool}-open-surface")
         assert not window.dialog.err.isVisible(), window.dialog.err.text()
         area = sum(K.face_info(face)["area"] for shape in view.part_shapes.values() for face in K.faces(shape))
-        assert abs(area - 100) < .01, area
+        assert abs(area - expected_area) < .01, area
         creation("thin")
         type_value(window.dialog.widgets["thickness"], 2)
-        capture("E-extrude-open-thin")
+        capture(f"E-{tool}-open-thin")
         assert not window.dialog.err.isVisible(), window.dialog.err.text()
         preview = sum(K.volume(shape) for shape in view.part_shapes.values())
-        assert abs(preview - 200) < .01, preview
+        assert abs(preview - 2 * expected_area) < .01, preview
         dialog_action("ok")
         assert abs(volume() - preview) < 1e-5
-        capture("E-extrude-open-thin-committed")
+        capture(f"E-{tool}-open-thin-committed")
         return {"surface_mm2": area, "thin_mm3": volume()}
 
     def revolve_references():
@@ -861,7 +903,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         return
     if solids_only:
         data = {"actions": actions, "revolve": revolve_cases(), "extrude_targets": extrude_targets(),
-                "open_profile": open_profile_cases(), "revolve_references": revolve_references(),
+                "open_profile": open_profile_cases(), "open_revolve": open_profile_cases("revolve"),
+                "revolve_references": revolve_references(),
                 "valid_gl": view.isValid(),
                 "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -872,7 +915,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
     if edit_only:
-        data = {"actions": actions, "drawing": drawing_cases(), "valid_gl": view.isValid(),
+        data = {"actions": actions, "drawing": drawing_cases(), "click_away": click_away(),
+                "valid_gl": view.isValid(),
                 "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
@@ -917,6 +961,14 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     assert list(moved["pos"]) != previous_pos
     QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
     capture("C-03-dimension-undo")
+    restored_label = window.sketcher._dim_rects[width["id"]].center().toPoint()
+    QTest.mouseClick(view, Qt.LeftButton, pos=restored_label)
+    assert width["id"] in window.sketcher.selection and window.sketcher._editor is None
+    QTest.keyClick(view, Qt.Key_Delete)
+    assert all(c["id"] != width["id"] for c in window.sketcher.sk.constraints)
+    capture("C-dimension-deleted-from-label")
+    QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+    QTest.qWait(200)
     badge_rect, badge_id = window.sketcher._glyph_rects[0]
     QTest.mouseClick(view, Qt.LeftButton, pos=badge_rect.center().toPoint())
     assert badge_id in window.sketcher.selection
@@ -970,6 +1022,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         QTest.qWait(180)
     assert not window.doc.features
     data["drawing"] = drawing_cases()
+    data["click_away"] = click_away()
     data["projects"] = projects()
     data["plate"] = mounting_plate()
     data["fillet_modes"] = fillet_modes()
@@ -978,6 +1031,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["revolve"] = revolve_cases()
     data["extrude_targets"] = extrude_targets()
     data["open_profile"] = open_profile_cases()
+    data["open_revolve"] = open_profile_cases("revolve")
     data["revolve_references"] = revolve_references()
     data["manual_dimensions"] = dimension_cases()
     (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")

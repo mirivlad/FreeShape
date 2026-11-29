@@ -80,6 +80,13 @@ def compare(output):
             assert qt["selection"] == web["selection"], name
         lines.append(f"| {name} | {types} | {constraints} | {geometry} |")
 
+    if desktop.get("click_away") and browser.get("click_away"):
+        for name, qt in desktop["click_away"].items():
+            web = browser["click_away"][name]
+            assert geometry_matches(qt, web), name
+            assert Counter(c["type"] for c in qt["constraints"]) == Counter(c["type"] for c in web["constraints"]), name
+        lines += ["", "A click on the next corner opens its radius field after a valid or rejected fillet."]
+
     if desktop.get("projects") and browser.get("projects"):
         lines += ["", "## Project transfer", "", "| Project | Parts | Before, mm³ | After, mm³ |", "| --- | --- | --- | --- |"]
         for name, qt in desktop["projects"].items():
@@ -120,12 +127,13 @@ def compare(output):
             assert math.isclose(qt, web, abs_tol=.01), (end, qt, web)
             lines.append(f"| {end} | {qt:.3f} | {web:.3f} |")
 
-    if desktop.get("open_profile") and browser.get("open_profile"):
-        lines += ["", "## Open-profile Extrude", "", "| Result | Qt | Chromium |", "| --- | --- | --- |"]
-        for key, qt in desktop["open_profile"].items():
-            web = browser["open_profile"][key]
-            assert math.isclose(qt, web, abs_tol=.01), (key, qt, web)
-            lines.append(f"| {key} | {qt:.3f} | {web:.3f} |")
+    for case, tool in (("open_profile", "Extrude"), ("open_revolve", "Revolve")):
+        if desktop.get(case) and browser.get(case):
+            lines += ["", f"## Open-profile {tool}", "", "| Result | Qt | Chromium |", "| --- | --- | --- |"]
+            for key, qt in desktop[case].items():
+                web = browser[case][key]
+                assert math.isclose(qt, web, abs_tol=.01), (tool, key, qt, web)
+                lines.append(f"| {key} | {qt:.3f} | {web:.3f} |")
 
     if desktop.get("revolve_references") and browser.get("revolve_references"):
         lines += ["", "## Revolve by sketch axis and plane", "", "| Step | Qt, mm³ | Chromium, mm³ |", "| --- | --- | --- |"]

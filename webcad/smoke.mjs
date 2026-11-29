@@ -89,7 +89,7 @@ try {
  await page.locator("#sk-constraints input").waitFor({state:"visible"});
  await noError();
  await page.locator("#dimension-overlay .dimension-label").waitFor({state:"visible"});
- await page.locator("#dimension-overlay .dimension-label").click();
+ await page.locator("#dimension-overlay .dimension-label").dblclick();
  await page.locator("#dimension-overlay .dimension-input").fill("40");
  await page.locator("#dimension-overlay .dimension-input").press("Enter");
  await page.waitForFunction(()=>document.querySelector("#sk-constraints input")?.value==="40"&&document.body.dataset.status==="Готово");
@@ -490,7 +490,7 @@ try {
  await page.locator("#sk-redo").click();
  await page.waitForFunction(()=>!document.querySelector("#sk-pending-variables").hidden&&document.querySelector("#sk-constraints input")?.value==="#span + 5 mm");
  await page.locator('[data-tool="select"]').click();
- await page.locator("#dimension-overlay .dimension-label").first().click();
+ await page.locator("#dimension-overlay .dimension-label").first().dblclick();
  const dimInput=page.locator("#dimension-overlay .dimension-input");
  await dimInput.fill("2 * #sp");
  await page.locator("#variable-completion [data-variable-name=span]").waitFor({state:"visible"});

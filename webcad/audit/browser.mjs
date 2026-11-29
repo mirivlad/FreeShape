@@ -173,28 +173,37 @@ try{
   await page.locator("#solid-cancel").click();
   return results;
  }
- async function openProfileCases(){
+ async function openProfileCases(tool="extrude"){
   await documentMenu("new");await volume(0);await startSketch();await activateTool("line");
   const initial=await page.locator("#sk-info").getAttribute("data-revision");
   await page.mouse.click(...await pixel(10,-10));await page.mouse.click(...await pixel(10,10));
   await waitSketchRevision(initial);
   const drawn=await page.locator("#sk-info").getAttribute("data-revision");
   await offer.fill("20");await offer.press("Enter");await waitSketchRevision(drawn);
+  if(tool==="revolve"){
+   await activateTool("dimension");
+   for(const point of [[0,0],[10,0],[5,5]])await page.mouse.click(...await pixel(...point));
+   const editor=page.locator("#dimension-overlay input");
+   const before=await page.locator("#sk-info").getAttribute("data-revision");
+   await editor.fill("10");await editor.press("Enter");await waitSketchRevision(before);
+  }
   await page.locator("#sk-finish").click();await cv.waitFor({state:"hidden"});
-  await page.locator("#extrude").click();
+  await page.locator("#"+tool).click();
   await page.locator("#solid-dialog").waitFor({state:"visible"});
   await page.locator('[data-solid-segment="solid-creation:surface"]').click();
   await page.mouse.click(...await modelPixel([10,0,0],"top"));
-  await page.locator("#solid-value").fill("5");
-  await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewArea)-100)<.01);
+  if(tool==="revolve")await page.locator("#solid-axis-std").selectOption("Y");
+  else await page.locator("#solid-value").fill("5");
+  const expectedArea=tool==="revolve"?400*Math.PI:100;
+  await page.waitForFunction(a=>Math.abs(Number(document.body.dataset.previewArea)-a)<.01,expectedArea);
   const area=Number(await page.locator("body").getAttribute("data-preview-area"));
-  await capture("E-extrude-open-surface");
+  await capture(`E-${tool}-open-surface`);
   await page.locator('[data-solid-segment="solid-creation:thin"]').click();
   await page.locator("#solid-thickness").fill("2");
-  await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.previewVolume)-200)<.01);
-  await capture("E-extrude-open-thin");
-  await page.locator("#solid-apply").click();await volume(200);
-  await capture("E-extrude-open-thin-committed");
+  await page.waitForFunction(a=>Math.abs(Number(document.body.dataset.previewVolume)-2*a)<.01,expectedArea);
+  await capture(`E-${tool}-open-thin`);
+  await page.locator("#solid-apply").click();await volume(2*expectedArea);
+  await capture(`E-${tool}-open-thin-committed`);
   return {surface_mm2:area,thin_mm3:Number(await page.locator("body").getAttribute("data-volume"))};
  }
  async function revolveReferences(){
@@ -362,7 +371,7 @@ try{
   await editNumber(offer,4);
   await activateTool("select");
   const id=await page.locator('#sk-constraints [data-constraint-type="diameter"]').getAttribute("data-constraint-id");
-  await page.locator(`#dimension-overlay [data-constraint-id="${id}"]`).click();
+  await page.locator(`#dimension-overlay [data-constraint-id="${id}"]`).dblclick();
   page.once("dialog",dialog=>dialog.accept(dialog.defaultValue()));
   await editNumber(page.locator("#dimension-overlay input"),"#mounting_hole");
   await page.locator("#construction").check();
@@ -482,6 +491,41 @@ try{
   await page.locator("#redo").click();await volume(16962.955773);
   assert.equal((await err.textContent()).trim(),"");
   return {repaired_mm3:Number(await page.locator("body").getAttribute("data-volume"))};
+ }
+ async function clickAway(){
+  const results={};
+  for(const [name,initialValue,count] of [["valid","3",2],["invalid","100",1]]){
+   await documentMenu("new");await volume(0);await startSketch();
+   const revision=()=>page.locator("#sk-info").getAttribute("data-revision");
+   await activateTool("rect");
+   const initial=await revision();
+   await page.mouse.click(...await pixel(-24,-12));await page.mouse.click(...await pixel(-4,8));
+   await waitSketchRevision(initial);
+   if(await offer.isVisible())await offer.press("Escape");
+   await activateTool("sk_fillet");
+   await page.mouse.click(...await pixel(-24,-12));
+   const value=page.locator("#sk-op-value");
+   await value.fill(initialValue);
+   await capture(`D-fillet-first-radius-${name}`);
+   const beforeClick=await revision();
+   await page.mouse.click(...await pixel(-4,8));
+   if(name==="valid")await waitSketchRevision(beforeClick);
+   await page.waitForFunction(previous=>{
+    const field=document.querySelector("#sk-op-value");
+    return field&&field===document.activeElement&&field.value!==previous;
+   },initialValue);
+   await capture(`D-fillet-click-next-corner-${name}`);
+   assert(await value.isVisible(),"Clicking the next corner must open its radius field");
+   assert(await value.evaluate(input=>input===document.activeElement));
+   const second=await revision();
+   await value.fill("3");await value.press("Enter");await waitSketchRevision(second);
+   await capture(`D-fillet-after-click-${name}`);
+   await page.locator("#sk-finish").click();await cv.waitFor({state:"hidden"});
+   const sketch=JSON.parse(await saveDocument()).features.at(-1).params.sketch;
+   assert.equal(Object.values(sketch.entities).filter(e=>e.type==="arc").length,count);
+   results[name]=sketch;
+  }
+  return results;
  }
  async function dimensionCases(){
   await documentMenu("new");await volume(0);await startSketch();
@@ -659,14 +703,14 @@ try{
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,manual_dimensions},null,2));
  }else if(process.argv.includes("--solids-only")){
   const revolve=await revolveCases(),extrude_targets=await extrudeTargets(),open_profile=await openProfileCases();
-  const revolve_references=await revolveReferences();
-  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,revolve,extrude_targets,open_profile,revolve_references},null,2));
+  const open_revolve=await openProfileCases("revolve"),revolve_references=await revolveReferences();
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,revolve,extrude_targets,open_profile,open_revolve,revolve_references},null,2));
  }else if(process.argv.includes("--history-only")){
   const history=await historyCases();
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,history},null,2));
  }else if(process.argv.includes("--edit-only")){
-  const drawing=await drawingCases(true);
-  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,drawing},null,2));
+  const drawing=await drawingCases(true),click_away=await clickAway();
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,drawing,click_away},null,2));
  }else await auditAll();
 
  async function auditAll(){
@@ -743,6 +787,14 @@ try{
  await page.locator("#sk-undo").click();
  await page.waitForFunction(x=>Math.abs([...document.querySelectorAll(".dimension-label")].find(n=>n.textContent==="30").getBoundingClientRect().x-x)<1,labelBefore.x);
  await capture("C-03-dimension-undo");
+ await label.click();
+ assert.equal(await label.getAttribute("aria-pressed"),"true");
+ assert.equal(await page.locator("#dimension-overlay input").count(),0);
+ await page.keyboard.press("Delete");
+ await label.waitFor({state:"detached"});
+ await capture("C-dimension-deleted-from-label");
+ await page.locator("#sk-undo").click();
+ await label.waitFor({state:"visible"});
  await badges.first().click();
  assert.equal(await badges.first().getAttribute("aria-pressed"),"true");
  await page.keyboard.press("Delete");await badges.nth(3).waitFor({state:"detached"});
@@ -817,7 +869,7 @@ try{
  const rebuilt=Number(await page.locator("body").getAttribute("data-volume"));
  await capture("F-05-early-sketch-rebuilt");
  assert(Math.abs(area-600)<1e-4);
- const drawing=await drawingCases(false);
+ const drawing=await drawingCases(false),click_away=await clickAway();
  const projects={};
  if(process.env.CAD_EXAMPLES){
   const settings={bracket:{before:22426.812073,edited:23621.542165,operations:[["F3","fillet"],["F8","chamfer"],["F2","extrude",42,24948]]},
@@ -854,10 +906,11 @@ try{
  const revolve=await revolveCases();
  const extrude_targets=await extrudeTargets();
  const open_profile=await openProfileCases();
+ const open_revolve=await openProfileCases("revolve");
  const revolve_references=await revolveReferences();
  const manual_dimensions=await dimensionCases();
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
-  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,drawing,projects,history,revolve,extrude_targets,open_profile,revolve_references,manual_dimensions,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
+  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,drawing,click_away,projects,history,revolve,extrude_targets,open_profile,open_revolve,revolve_references,manual_dimensions,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
  }
 }finally{
  await browser.close();

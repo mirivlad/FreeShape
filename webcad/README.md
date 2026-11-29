@@ -355,3 +355,9 @@ single-choice picking controls stay out of the way during profile selection.
 New features use the native defaults, including a 25 mm Extrude depth.
 The paired audit adds Revolve to a plane using a sketch axis and a mirrored
 end, variable-radius Fillet, and replacement of a missing model edge.
+
+## 0.4.1-preview.8 — sketch clicks and dimensions
+
+A click on the next corner closes the current sketch-operation field and
+acts on the next corner as soon as the worker returns the updated sketch.
+A click selects a dimension label for Delete. A double-click edits it.
