@@ -82,10 +82,10 @@ def summary(d):
             "type": f["type"], "depth": f.get("params", {}).get("depth"),
             "params": {k: v for k, v in f.get("params", {}).items() if k in ("depth", "radius", "distance", "op", "end", "flip", "angle", "name", "expr", "mtype", "unit", "aunit", "creation")},
             "regions": len(d.state.sketches[f["id"]].regions) if f["id"] in d.state.sketches else 0,
-            "suppressed": f.get("suppressed", False),
+            "suppressed": f.get("suppressed", False), "folder": f.get("folder"),
             "label": MV.label(f, d.state) if f["type"] == "measure_value" and not f["name"].startswith("#") else None}
             for f in d.features],
-            "variable_names": sorted(d.state.vars), "next_variable_title": d.next_name("measure_value"),
+            "folders": d.folders, "variable_names": sorted(d.state.vars), "next_variable_title": d.next_name("measure_value"),
             "errors": d.errors, "meshes": meshes, "hidden_sketches":sorted(d.hidden_features & d.state.sketches.keys()),
             "sketch_regions": {fid: sketch_regions_view(sr) for fid, sr in d.state.sketches.items()},"sketch_curves":model_sketch_curves(d.state),
             "volume": sum(abs(float(K.volume(sol))) for p in d.state.parts.values() for sol in K.solids(p.shape))}
@@ -1833,6 +1833,33 @@ def call(request):
         if not isinstance(ids, list) or not ids or any(not isinstance(fid, str) or doc.feature(fid) is None for fid in ids):
             raise ValueError("Select existing features to delete")
         doc.delete_features(ids)
+    elif op in ("new_folder", "remove_from_folder"):
+        ids = request["ids"]
+        if not isinstance(ids, list) or not ids or any(not isinstance(fid, str) or doc.feature(fid) is None for fid in ids):
+            raise ValueError("Select existing features")
+        if op == "new_folder":
+            name = str(request.get("name", "")).strip()[:200]
+            folder_id = doc.make_folder(ids)
+            if name:
+                doc.folders[folder_id]["name"] = name
+        else:
+            transaction(lambda: doc.remove_from_folder(ids))
+    elif op == "folder":
+        folder_id, action = request["id"], request["action"]
+        if folder_id not in doc.folders:
+            raise ValueError("Select an existing folder")
+        if action == "open":
+            doc.set_folder_open(folder_id, bool(request["value"]))
+        elif action == "rename":
+            name = str(request["name"]).strip()[:200]
+            if name and name != doc.folders[folder_id]["name"]:
+                doc.rename_folder(folder_id, name)
+        elif action == "suppress":
+            doc.set_folder_suppressed(folder_id, bool(request["value"]))
+        elif action == "ungroup":
+            doc.ungroup_folder(folder_id)
+        else:
+            raise ValueError("Unknown folder command")
     elif op == "rollback":
         position = request.get("position")
         if type(position) is not int or not 0 <= position <= len(doc.features):

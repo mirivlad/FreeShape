@@ -423,3 +423,10 @@ Double-click a variable to edit it and rebuild operations that use it.
 Four arrows turn the camera by 90° around the screen axes. The two curved
 arrows rotate the screen by 90° around the current view direction. The paired
 audit compares the camera direction and screen orientation for all six clicks.
+
+## 0.4.1-preview.18 — feature history folders
+
+The feature header uses the desktop New Folder icon. Group adjacent operations
+and manage the folder from its context menu. The native document stores folder
+membership and whether each folder is open. Filtering and rolling back between
+members keep the relevant rows visible.

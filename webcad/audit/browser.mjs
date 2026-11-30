@@ -177,6 +177,77 @@ try{
   await capture(qtClipboard?"F-clipboard-from-qt":"F-clipboard-new-document");
   return history;
  }
+ async function folderCases(){
+  const normalVolume=22426.812,first=page.locator('[data-feature="F1"]'),second=page.locator('[data-feature="F2"]');
+  await openDocument(path.join(process.env.CAD_EXAMPLES||".","bracket.fshape"));await volume(normalVolume);
+  const folders=page.locator(".tree-folder"),folder=folders.first();
+  const toggle=folder.locator(".folder-toggle"),label=folder.locator(".folder-select");
+  const modal=page.locator("#folder-name-dialog"),field=page.locator("#folder-name");
+  const filter=page.locator("#feature-filter"),rollback=page.locator("#rollback-line"),results={};
+  async function record(stage){
+   await capture("F-folder-"+stage);
+   const errors=[...(await page.locator("#errors").textContent()).matchAll(/^(F\d+):/gm)].map(m=>m[1]).sort();
+   results[stage]={volume_mm3:Number(await page.locator("body").getAttribute("data-volume")),errors,
+    features:await page.locator("#features [data-feature]").count(),active_features:Number(await rollback.getAttribute("aria-valuenow"))};
+  }
+  async function command(target,id,stage,confirm=false){
+   await target.click({button:"right"});
+   const menu=page.locator("#feature-menu");
+   await menu.waitFor({state:"visible"});await capture("F-folder-"+stage+"-menu");
+   if(confirm)page.once("dialog",dialog=>dialog.accept());
+   await menu.locator(`[data-feature-command="${id}"]`).click();
+  }
+  async function named(text){
+   await modal.waitFor({state:"visible"});await field.fill(text);
+   await modal.locator('button[value="accept"]').click();await modal.waitFor({state:"hidden"});
+   await label.getByText(text,{exact:true}).waitFor();
+  }
+  const newFolder=page.locator("#new-folder");
+  assert.equal(await newFolder.locator("img").getAttribute("src"),"icons/new_folder.png");
+  assert(await newFolder.locator("img").evaluate(img=>img.complete&&img.naturalWidth>0));
+  await newFolder.click();assert(!(await modal.isVisible()));
+  await page.locator("#selection-info").getByText("Выберите операции для папки").waitFor();
+  await first.click();await second.click();
+  await newFolder.click();await named("Mounting history");
+  assert(await first.isVisible()&&await second.isVisible());
+  await record("created");
+  await page.locator("#undo").click();await folder.waitFor({state:"hidden"});
+  await page.locator("#redo").click();await folder.waitFor({state:"visible"});
+  await toggle.click();await first.waitFor({state:"hidden"});assert(!(await second.isVisible()));
+  await record("collapsed");
+  const filename=path.join(output,"bracket-folders-web.fshape"),saved=await saveDocument();
+  await fs.writeFile(filename,saved);
+  const parsed=JSON.parse(saved),id=Object.keys(parsed.folders)[0];
+  assert.deepEqual(parsed.folders[id],{name:"Mounting history",open:false});
+  assert.deepEqual(parsed.features.filter(f=>f.folder===id).map(f=>f.id),["F1","F2"]);
+  const native=path.join(output,"bracket-folders-qt.fshape");
+  await openDocument(await fs.access(native).then(()=>native,()=>filename));await volume(normalVolume);
+  await folder.waitFor({state:"visible"});assert(!(await first.isVisible()));
+  await filter.fill("Bracket profile");await first.waitFor({state:"visible"});assert(!(await second.isVisible()));
+  await command(first,"rollback-here","rollback");await volume(0);
+  await filter.fill("");await second.waitFor({state:"visible"});
+  assert.equal(await rollback.getAttribute("aria-valuenow"),"1");await record("rollback");
+  await page.locator("#undo").click();await volume(normalVolume);assert(!(await first.isVisible()));
+  await command(label,"folder-rename","renamed");await named("Bracket base history");
+  await command(label,"folder-suppress","suppressed");await volume(0);await record("suppressed");
+  await page.locator("#undo").click();await volume(normalVolume);
+  await command(label,"folder-ungroup","ungrouped");await folder.waitFor({state:"hidden"});await record("ungrouped");
+  await page.locator("#undo").click();await folder.waitFor({state:"visible"});
+  await command(label,"folder-open","expanded");await first.waitFor({state:"visible"});
+  await command(first,"remove-from-folder","remove-member");
+  await page.waitForFunction(()=>!document.querySelector('[data-feature="F1"]').dataset.folder);
+  assert.equal(await second.getAttribute("data-folder"),id);
+  await page.locator("#undo").click();await page.waitForFunction(()=>document.querySelector('[data-feature="F1"]').dataset.folder);
+  await command(label,"folder-delete","deleted",true);await folder.waitFor({state:"hidden"});await volume(0);
+  assert.equal(await page.locator("#features [data-feature]").count(),6);
+  await record("deleted");
+  await page.locator("#undo").click();await volume(normalVolume);await folder.waitFor({state:"visible"});await record("restored");
+  await label.click();await first.click();await page.locator('[data-feature="F3"]').click();
+  await newFolder.click();await page.locator("#errors").getByText("Выберите соседние операции для папки").waitFor();
+  assert.equal(await folders.count(),1);
+  assert.equal(await second.getAttribute("data-folder"),id);
+  return results;
+ }
  async function activateTool(name){
   const primary=page.locator(`[data-tool-current="${name}"]`);
   if(await primary.isVisible()){await primary.click();return;}
@@ -1101,7 +1172,10 @@ try{
  await documentMenu("new");
  await page.waitForFunction(()=>document.body.dataset.status==="Готово");
  await capture("A-01-document");
- if(process.argv.includes("--navigation-only")){
+ if(process.argv.includes("--folders-only")){
+  const folders=await folderCases();
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,folders},null,2));
+ }else if(process.argv.includes("--navigation-only")){
   const cube_turns=await cubeTurns(),sloped_face_sketch=await slopedFaceSketch();
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,cube_turns,sloped_face_sketch},null,2));
  }else if(process.argv.includes("--toolbar-only")){
@@ -1368,6 +1442,7 @@ try{
  const fillet_modes=plate?await filletModes():null;
  const reference_repair=plate?await referenceRepair():null;
  const history=process.env.CAD_EXAMPLES?await historyCases():{};
+ const folders=process.env.CAD_EXAMPLES?await folderCases():null;
  const revolve=await revolveCases();
  const extrude_targets={...await extrudeTargets(),...await extrudeScope()};
  const open_profile=await openProfileCases();
@@ -1375,7 +1450,7 @@ try{
  const revolve_references={...await revolveReferences(),edge_axis_mm3:await revolveEdgeAxis()};
  const variables=await variableCases(),manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases();
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
-  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,drawing,click_away,projects,history,revolve,extrude_targets,open_profile,open_revolve,revolve_references,variables,manual_constraints,manual_dimensions,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
+  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,drawing,click_away,projects,history,folders,revolve,extrude_targets,open_profile,open_revolve,revolve_references,variables,manual_constraints,manual_dimensions,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
  }
 }finally{
  await browser.close();

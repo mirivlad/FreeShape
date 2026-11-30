@@ -146,6 +146,17 @@ def compare(output):
             for name, faces in qt_faces.items():
                 lines.append(f"| {name} | {sum(map(len, faces.values()))} |")
 
+    if "folders" in desktop or browser.get("folders"):
+        qt_cases, web_cases = desktop["folders"], browser["folders"]
+        assert qt_cases.keys() == web_cases.keys()
+        lines += ["", "## History folders", "", "| Stage | Active | Total | Volume, mm³ | Errors |",
+                  "| --- | --- | --- | --- | --- |"]
+        for stage, qt in qt_cases.items():
+            web = web_cases[stage]
+            assert math.isclose(qt["volume_mm3"], web["volume_mm3"], abs_tol=.01), (stage, qt, web)
+            for key in ("errors", "features", "active_features"):
+                assert qt[key] == web[key], (stage, key, qt, web)
+            lines.append(f"| {stage} | {qt['active_features']} | {qt['features']} | {qt['volume_mm3']:.3f} | {', '.join(qt['errors']) or '—'} |")
     if "variables" in desktop or "variables" in browser:
         qt_values, web_values = desktop["variables"], browser["variables"]
         assert qt_values.keys() == web_values.keys()

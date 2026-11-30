@@ -18,7 +18,7 @@ from freeshape.ui.mainwindow import MainWindow, ROLE_ID
 
 
 def run(output, reload_web=False, edit_only=False, history_only=False, solids_only=False, dimensions_only=False,
-        projects_only=False, toolbar_only=False, navigation_only=False):
+        projects_only=False, toolbar_only=False, navigation_only=False, folders_only=False):
     fmt = QSurfaceFormat()
     fmt.setSamples(4)
     fmt.setDepthBufferSize(24)
@@ -313,6 +313,50 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             results[name] = {"before_mm3": before, "after_mm3": after, "parts": len(window.doc.state.parts)}
         return results
 
+    def tree_command(fid, action, stage, accept=None):
+        tree = window.left.features
+        item = next(tree.item(i) for i in range(tree.count()) if tree.item(i).data(ROLE_ID) == fid)
+        tree.scrollToItem(item)
+        point = tree.visualItemRect(item).center()
+        if not item.isSelected():
+            QTest.mouseClick(tree.viewport(), Qt.LeftButton, pos=point)
+        position = tree.viewport().mapToGlobal(point)
+        errors = []
+
+        def choose():
+            menu = app.activePopupWidget()
+            try:
+                assert isinstance(menu, QMenu)
+                QTest.qWait(120)
+                frame = window.frameGeometry()
+                shot = menu.screen().grabWindow(0, frame.x(), frame.y(), frame.width(), frame.height())
+                assert shot.save(str(output / f"F-{stage}-menu-qt.png"))
+                actions.append(f"F-{stage}-menu")
+                entry = next(a for a in menu.actions() if a.text().replace("&", "") in action)
+                if accept is not None:
+                    QTimer.singleShot(150, respond)
+                QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(entry).center())
+            except Exception as exc:
+                errors.append(exc)
+                if menu is not None:
+                    menu.close()
+
+        def respond():
+            dialog = app.activeModalWidget()
+            try:
+                assert dialog is not None
+                accept(dialog)
+            except Exception as exc:
+                errors.append(exc)
+                if dialog is not None:
+                    dialog.reject()
+
+        QTimer.singleShot(200, choose)
+        event = QContextMenuEvent(QContextMenuEvent.Mouse, point, position)
+        QApplication.sendEvent(tree.viewport(), event)
+        assert not errors, errors
+        QTest.qWait(250)
+
     def history():
         window.open_any(str(Path.cwd() / "examples" / "bracket.fshape"))
         assert not window.doc.errors
@@ -324,48 +368,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                               "features": len(window.doc.features), "active_features": window.doc.active_count()}
 
         def command(fid, action, stage, accept=None):
-            tree = window.left.features
-            item = next(tree.item(i) for i in range(tree.count()) if tree.item(i).data(ROLE_ID) == fid)
-            tree.scrollToItem(item)
-            point = tree.visualItemRect(item).center()
-            if not item.isSelected():
-                QTest.mouseClick(tree.viewport(), Qt.LeftButton, pos=point)
-            position = tree.viewport().mapToGlobal(point)
-            errors = []
-
-            def choose():
-                menu = app.activePopupWidget()
-                try:
-                    assert isinstance(menu, QMenu)
-                    QTest.qWait(120)
-                    frame = window.frameGeometry()
-                    shot = menu.screen().grabWindow(0, frame.x(), frame.y(), frame.width(), frame.height())
-                    assert shot.save(str(output / f"F-{stage}-menu-qt.png"))
-                    actions.append(f"F-{stage}-menu")
-                    entry = next(a for a in menu.actions() if a.text().replace("&", "") in action)
-                    if accept is not None:
-                        QTimer.singleShot(150, respond)
-                    QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(entry).center())
-                except Exception as exc:
-                    errors.append(exc)
-                    if menu is not None:
-                        menu.close()
-
-            def respond():
-                dialog = app.activeModalWidget()
-                try:
-                    assert dialog is not None
-                    accept(dialog)
-                except Exception as exc:
-                    errors.append(exc)
-                    if dialog is not None:
-                        dialog.reject()
-
-            QTimer.singleShot(200, choose)
-            event = QContextMenuEvent(QContextMenuEvent.Mouse, point, position)
-            QApplication.sendEvent(tree.viewport(), event)
-            assert not errors, errors
-            QTest.qWait(250)
+            tree_command(fid, action, stage, accept)
             record(stage)
 
         def rename(dialog):
@@ -449,6 +452,89 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             QTest.mouseClick(toolbar(icon), Qt.LeftButton)
             assert bool(window.doc.errors) == broken
             record(stage)
+        return results
+
+    def folder_cases():
+        source = output / "bracket-folder-input.fshape"
+        shutil.copyfile(Path.cwd() / "examples" / "bracket.fshape", source)
+        window.open_any(str(source))
+        tree = window.left.features
+        results = {}
+
+        def find(fid):
+            return next((tree.item(i) for i in range(tree.count()) if tree.item(i).data(ROLE_ID) == fid), None)
+
+        def name_folder(dialog, name):
+            editor = dialog.findChild(QLineEdit)
+            type_value(editor, name)
+            QTest.keyClick(editor, Qt.Key_Return)
+
+        def record(stage):
+            capture(f"F-folder-{stage}")
+            results[stage] = {"volume_mm3": volume(), "errors": sorted(window.doc.errors),
+                              "features": len(window.doc.features), "active_features": window.doc.active_count()}
+
+        QTest.mouseClick(window.left.new_folder_btn, Qt.LeftButton)
+        assert not window.doc.folders and "Select the features" in window.status.currentMessage()
+        choose_feature("F1")
+        choose_feature("F2")
+        assert tree.selected_feature_ids() == ["F1", "F2"]
+        QTimer.singleShot(170, lambda: name_folder(app.activeModalWidget(), "Mounting history"))
+        QTest.mouseClick(window.left.new_folder_btn, Qt.LeftButton)
+        assert len(window.doc.folders) == 1
+        folder_id, folder = next(iter(window.doc.folders.items()))
+        assert folder["name"] == "Mounting history" and window.doc.folder_members(folder_id) == ["F1", "F2"]
+        record("created")
+        QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+        assert not window.doc.folders
+        QTest.mouseClick(toolbar("redo"), Qt.LeftButton)
+        row = find(folder_id)
+        QTest.mouseClick(tree.viewport(), Qt.LeftButton, pos=QPoint(5, tree.visualItemRect(row).center().y()))
+        assert not window.doc.folders[folder_id]["open"] and find("F1").isHidden() and find("F2").isHidden()
+        record("collapsed")
+        filename = output / "bracket-folders-qt.fshape"
+        window.doc.path = str(filename)
+        assert window.save()
+        window.open_any(str(filename))
+        assert find("F1").isHidden() and window.doc.folder_members(folder_id) == ["F1", "F2"]
+        type_value(window.left.filter, "Bracket profile")
+        assert not find("F1").isHidden() and find("F2") is None
+        tree_command("F1", {"Roll to here", "Откатить до этой операции"}, "folder-rollback")
+        window.left.filter.clear()
+        assert window.doc.active_count() == 1 and not find("F1").isHidden() and not find("F2").isHidden()
+        record("rollback")
+        QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+        assert window.doc.active_count() == 8 and find("F1").isHidden()
+        tree_command(folder_id, {"Rename…", "Переименовать…"}, "folder-renamed",
+                     lambda dialog: name_folder(dialog, "Bracket base history"))
+        assert window.doc.folders[folder_id]["name"] == "Bracket base history"
+        tree_command(folder_id, {"Suppress all"}, "folder-suppressed")
+        assert all(window.doc.feature(fid)["suppressed"] for fid in ("F1", "F2"))
+        record("suppressed")
+        QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+        assert not window.doc.errors
+        tree_command(folder_id, {"Ungroup (keep the features)", "Разгруппировать"}, "folder-ungrouped")
+        assert not window.doc.folders and len(window.doc.features) == 8
+        record("ungrouped")
+        QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+        tree_command(folder_id, {"Expand"}, "folder-expanded")
+        tree_command("F1", {"Remove from folder"}, "folder-remove-member")
+        assert window.doc.folder_members(folder_id) == ["F2"]
+        QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+        tree_command(folder_id, {"Delete folder and its 2 feature(s)"}, "folder-deleted",
+                     lambda dialog: QTest.mouseClick(dialog.button(QMessageBox.Yes), Qt.LeftButton))
+        assert not window.doc.folders and len(window.doc.features) == 6
+        record("deleted")
+        QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+        assert not window.doc.errors and window.doc.folder_members(folder_id) == ["F1", "F2"]
+        record("restored")
+        QTest.keyClick(view, Qt.Key_Space)
+        choose_feature("F1")
+        choose_feature("F3")
+        assert tree.selected_feature_ids() == ["F1", "F3"]
+        QTimer.singleShot(170, lambda: app.activeModalWidget().accept())
+        QTest.mouseClick(window.left.new_folder_btn, Qt.LeftButton)
+        assert len(window.doc.folders) == 1 and window.doc.folder_members(folder_id) == ["F1", "F2"]
         return results
 
     def click_away():
@@ -1257,7 +1343,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         bushing = results.get("revolve", {}).get("chamfer_equal")
         if bushing:
             recorded["bushing"] = {"parts": 1, "after_mm3": bushing["volume_mm3"]}
-        assert recorded, "Run the browser project audit before reloading web files"
+        folder_file = output / "bracket-folders-web.fshape"
+        assert recorded or folder_file.is_file(), "Run the browser audit before reloading web files"
         for name, result in recorded.items():
             path = output / f"{name}-web.fshape"
             assert path.is_file(), path
@@ -1271,7 +1358,19 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             if name == "bushing":
                 assert [f["type"] for f in window.doc.features] == ["sketch", "revolve", "chamfer"]
             capture(f"G-{name}-from-web")
-        print(f"Qt rebuilt {len(recorded)} browser files")
+        if recorded:
+            print(f"Qt rebuilt {len(recorded)} browser files")
+        if folder_file.is_file():
+            window.open_any(str(folder_file))
+            assert not window.doc.errors and abs(volume() - 22426.812) < .01
+            folder_id, folder = next(iter(window.doc.folders.items()))
+            assert folder == {"name": "Mounting history", "open": False}
+            assert window.doc.folder_members(folder_id) == ["F1", "F2"]
+            tree = window.left.features
+            member = next(tree.item(i) for i in range(tree.count()) if tree.item(i).data(ROLE_ID) == "F1")
+            assert member.isHidden()
+            capture("F-folder-from-web")
+            print("Qt opened the collapsed folder saved by Chromium")
         clip = output / "bracket-features-web.txt"
         if clip.is_file():
             new_document()
@@ -1310,6 +1409,10 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     QTest.qWait(250)
     assert window.doc is not None and view.isVisible()
     capture("A-01-document")
+    if folders_only:
+        data = {"actions": actions, "folders": folder_cases(), "valid_gl": view.isValid(), "platform": app.platformName()}
+        (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+        return
     if navigation_only:
         data = {"actions": actions, "cube_turns": cube_turns(),
                 "sloped_face_sketch": sloped_face_sketch(),
@@ -1499,6 +1602,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["fillet_modes"] = fillet_modes()
     data["reference_repair"] = reference_repair()
     data["history"] = history()
+    data["folders"] = folder_cases()
     data["revolve"] = revolve_cases()
     data["extrude_targets"] = extrude_targets() | extrude_scope()
     data["open_profile"] = open_profile_cases()
@@ -1525,7 +1629,8 @@ if __name__ == "__main__":
     parser.add_argument("--projects-only", action="store_true")
     parser.add_argument("--toolbar-only", action="store_true")
     parser.add_argument("--navigation-only", action="store_true")
+    parser.add_argument("--folders-only", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     run(args.output, args.reload_web, args.edit_only, args.history_only, args.solids_only, args.dimensions_only,
-        args.projects_only, args.toolbar_only, args.navigation_only)
+        args.projects_only, args.toolbar_only, args.navigation_only, args.folders_only)

@@ -7,7 +7,7 @@ const unitFactor=unit=>({mm:1,cm:10,m:1000,in:25.4,ft:304.8})[unit]||1;
 const displayUnit=unit=>({mm:"мм",cm:"см",m:"м",in:"in",ft:"ft"})[unit]||"мм";
 const worker=new Worker("./worker.js");
 let seq=0,current=null,selected=null,busy=false,ready=false;
-let selectedRows=new Set(),selectionAnchor=null;
+let selectedRows=new Set(),selectionAnchor=null,selectedFolder=null;
 const pending=new Map();
 function status(text){$("status").textContent=text==="Готово"?"":text;document.body.dataset.status=text;}
 function error(err){const message=err instanceof Error?err.message:String(err);$("errors").hidden=false;$("errors").textContent=message;status("Ошибка");console.error(err); }
@@ -422,8 +422,9 @@ document.body.append(featureMenu);
 const rollbackBar=$("rollback-line");
 let rollbackDrag=null;
 let featureClipboard="";
+let menuInvoker=null;
 function positionRollbackBar(position){
- rollbackBar.style.order=2*position;
+ rollbackBar.style.order=3*position;
  rollbackBar.setAttribute("aria-valuenow",position);
 }
 function canMoveRollback(){
@@ -466,10 +467,10 @@ async function moveRollback(position){
 }
 rollbackBar.onpointerdown=event=>{
  if(event.button!==0||!canMoveRollback())return;
- const rows=[...$("features").children].flatMap((row,index)=>{
+ const rows=[...$("features").children].flatMap(row=>{
   if(row.hidden)return [];
   const bounds=row.getBoundingClientRect();
-  return [{index,middle:bounds.top+bounds.height/2}];
+  return [{index:Number(row.dataset.historyIndex),middle:bounds.top+bounds.height/2}];
  });
  rollbackDrag={pointer:event.pointerId,position:current.active_features,rows};
  rollbackBar.setPointerCapture(event.pointerId);
@@ -500,21 +501,29 @@ rollbackBar.onkeydown=event=>{
  moveRollback(position);
 };
 function styleFeatureRow(row){
- const active=selectedRows.has(row.dataset.feature);
+ const active=!selectedFolder&&selectedRows.has(row.dataset.feature);
  row.classList.toggle("selected",active);row.setAttribute("aria-pressed",String(active));
 }
 function selectTreeFeature(id){
- selectedRows=new Set(id?[id]:[]);selectionAnchor=id;selected=id;
+ selectedRows=new Set(id?[id]:[]);selectionAnchor=id;selected=id;selectedFolder=null;
  updateTreeSelection();
 }
 function updateTreeSelection(){
- if(selected)selectStandardPlane(null);
- for(const row of $("features").children)styleFeatureRow(row);
+ if(selected||selectedFolder)selectStandardPlane(null);
+ for(const row of $("features").children){
+  if(row.dataset.feature)styleFeatureRow(row);
+  else{
+   const active=row.dataset.folderId===selectedFolder;
+   row.querySelector(".folder-select").setAttribute("aria-pressed",String(active));
+   row.classList.toggle("selected",active);
+  }
+ }
  selectFeature();
 }
 function toggleTreeFeature(id,shift){
+ if(selectedFolder){selectTreeFeature(id);return;}
  if(shift&&selectionAnchor){
-  const visible=[...$("features").children].filter(row=>!row.hidden).map(row=>row.dataset.feature);
+  const visible=[...$("features").querySelectorAll("[data-feature]:not([hidden])")].map(row=>row.dataset.feature);
   const [start,end]=[visible.indexOf(selectionAnchor),visible.indexOf(id)].sort((a,b)=>a-b);
   if(start>=0){selectedRows=new Set(visible.slice(start,end+1));selected=id;updateTreeSelection();return;}
  }
@@ -560,7 +569,7 @@ async function updateFeatureHighlight(){
 function openFeatureMenu(event,row,feature,message){
  if(busy||solidKind||sketchEditor.active||choosingSketchPlane()||editingVariable())return;
  event.preventDefault();
- if(selectedRows.has(feature.id)){selected=feature.id;updateTreeSelection();}
+ if(!selectedFolder&&selectedRows.has(feature.id)){selected=feature.id;updateTreeSelection();}
  else selectTreeFeature(feature.id);
  const edit=feature.type==="sketch"?"edit-sketch":"edit-solid";
  const commands=[[edit,"Редактировать…",editableVariable(feature)?()=>openVariable(feature):null],["rename","Переименовать…"]];
@@ -570,7 +579,15 @@ function openFeatureMenu(event,row,feature,message){
  commands.push(["suppress",$("suppress").textContent]);
  if(position!==current.active_features)commands.push(["rollback-here","Откатить до этой операции",()=>moveRollback(position)]);
  if(current.active_features<current.features.length)commands.push(["rollback-end","Перейти в конец истории",()=>moveRollback(current.features.length)]);
+ commands.push(["new-folder","Добавить в новую папку…",createFolder]);
+ if(current.features.some(f=>f.folder&&selectedRows.has(f.id)))commands.push(
+  ["remove-from-folder","Убрать из папки",()=>run("remove_from_folder",{ids:selectedFeatureIds()})]);
  commands.push(["delete",selectedRows.size>1?"Удалить выбранные операции":"Удалить"]);
+ showTreeMenu(event,row,commands,message);
+}
+function showTreeMenu(event,row,commands,message){
+ event.preventDefault();
+ menuInvoker=row;
  featureMenu.replaceChildren();
  for(const [id,label,action] of commands){
   if(!action&&$(id).hidden)continue;
@@ -593,7 +610,7 @@ featureMenu.addEventListener("keydown",event=>{
  if(event.key==="Escape"){
   event.preventDefault();
   featureMenu.hidePopover();
-  $("features").querySelector(`[data-feature="${CSS.escape(selected||"")}"]`)?.focus({preventScroll:true});
+  menuInvoker?.focus({preventScroll:true});
   return;
  }
  if(!["ArrowDown","ArrowUp","Home","End"].includes(event.key))return;
@@ -603,6 +620,72 @@ featureMenu.addEventListener("keydown",event=>{
   (index+(event.key==="ArrowDown"?1:-1)+buttons.length)%buttons.length;
  buttons[next].focus();
 });
+function folderName(title,name){
+ const dialog=$("folder-name-dialog"),field=$("folder-name");
+ $("folder-name-title").textContent=title;
+ field.value=name;dialog.returnValue="";
+ dialog.showModal();field.focus();field.select();
+ return new Promise(resolve=>dialog.addEventListener("close",()=>resolve(
+  dialog.returnValue==="accept"?field.value.trim():null),{once:true}));
+}
+async function createFolder(){
+ if(!canUseFeatureClipboard())return;
+ if(!selectedRows.size){
+  $("selection-info").textContent="Выберите операции для папки";
+  return;
+ }
+ const ids=selectedFeatureIds();
+ const indexes=current.features.flatMap((f,i)=>selectedRows.has(f.id)?[i]:[]);
+ if(indexes.at(-1)-indexes[0]+1!==indexes.length){
+  error("Выберите соседние операции для папки");return;
+ }
+ const names=new Set(Object.values(current.folders).map(folder=>folder.name));
+ let number=1;
+ while(names.has("Folder "+number))number++;
+ const name=await folderName("Имя папки","Folder "+number);
+ await run("new_folder",{ids,name:name||""});
+}
+function selectFolder(id){
+ selectedFolder=id;selectionAnchor=selected=null;
+ selectedRows=new Set(current.features.filter(f=>f.folder===id).map(f=>f.id));
+ updateTreeSelection();
+}
+function makeFolderRow(id,index){
+ const folder=current.folders[id],row=document.createElement("div"),toggle=document.createElement("button");
+ const select=treeButton("folder",folder.name),members=current.features.filter(f=>f.folder===id);
+ const count=document.createElement("span"),suppressed=members.every(f=>f.suppressed);
+ count.className="folder-count";count.textContent="("+members.length+")";
+ select.append(count);
+ row.className="tree-folder";row.dataset.folderId=id;row.dataset.historyIndex=index;row.style.order=3*index+1;
+ select.className="folder-select";toggle.className="folder-toggle";toggle.type="button";
+ const value=folder.open===false;
+ toggle.onclick=()=>{if(canUseFeatureClipboard())run("folder",{id,action:"open",value});};
+ select.onclick=()=>{if(canUseFeatureClipboard())selectFolder(id);};
+ select.ondblclick=toggle.onclick;
+ row.oncontextmenu=event=>{
+  if(!canUseFeatureClipboard())return;
+  selectFolder(id);
+  const commands=[
+   ["folder-open",value?"Развернуть":"Свернуть",toggle.onclick],
+   ["folder-rename","Переименовать…",async()=>{
+    const name=await folderName("Переименовать папку",folder.name);
+    if(name)await run("folder",{id,action:"rename",name});
+   }],
+   ["folder-suppress",suppressed?"Восстановить все":"Подавить все",()=>run("folder",{id,action:"suppress",value:!suppressed})],
+   ["folder-ungroup","Разгруппировать",()=>run("folder",{id,action:"ungroup"})],
+   ["folder-delete","Удалить папку и операции ("+members.length+")",()=>$("delete").click()],
+  ];
+  showTreeMenu(event,select,commands);
+ };
+ const errors=members.flatMap(f=>current.errors[f.id]?[current.errors[f.id]]:[]);
+ if(errors.length){
+  row.classList.add("feature-error");select.firstElementChild.src="icons/error.png";
+  select.title=errors.slice(0,5).join("\n");
+ }else if(suppressed)row.classList.add("folder-suppressed");
+ row.append(toggle,select);
+ return row;
+}
+$("new-folder").onclick=createFolder;
 document.addEventListener("pointerdown",event=>{
  if(featureMenu.matches(":popover-open")&&!featureMenu.contains(event.target))featureMenu.hidePopover();
 });
@@ -619,12 +702,17 @@ function renderModel(result,refit=false){
  $("name").textContent=result.name;$("tab-name").textContent=result.name;$("units").value=result.units;$("feature-count").textContent="("+result.features.length+")";$("part-count").textContent="("+result.parts.length+")";$("parts").replaceChildren(...result.parts.map(p=>{const b=treeButton("part",p.name);b.dataset.part=p.id;b.onclick=()=>{if(solidKind){const mode=$("solid-pick").value;if(mode==="scope"){setPicked("solid-scope",p.id,true);solidAutoOp=false;syncSolidHighlights();schedulePreview();return;}if(["target","target2"].includes(mode)){const suffix=mode==="target2"?"2":"";if($("solid-end"+suffix).value==="up_to_part"){setPicked("solid-target"+suffix,{kind:"part",id:p.id});solidAutoDirection=true;syncSolidHighlights();schedulePreview();return;}}}facePick=null;edgePicks=[];partPick=partPick===p.id?null:p.id;updateSelection();};return b;}));$("features").replaceChildren();
  const available=new Set(result.features.map(f=>f.id));
  selectedRows=new Set([...selectedRows].filter(id=>available.has(id)));
- if(!selectedRows.has(selected))selected=[...selectedRows].at(-1)||null;
+ if(!Object.hasOwn(result.folders,selectedFolder))selectedFolder=null;
+ if(!selectedFolder&&!selectedRows.has(selected))selected=[...selectedRows].at(-1)||null;
  if(!available.has(selectionAnchor))selectionAnchor=null;
+ let previousFolder=null;
  for(const [index,f] of result.features.entries()){
+  if(f.folder&&f.folder!==previousFolder&&Object.hasOwn(result.folders,f.folder))$("features").append(makeFolderRow(f.folder,index));
+  previousFolder=f.folder;
   const b=treeButton(f.type,(f.label||f.name)+(f.suppressed?" (подавлено)":"")),message=result.errors?.[f.id];
-  b.dataset.feature=f.id;styleFeatureRow(b);
-  b.style.order=2*index+1;
+  b.dataset.feature=f.id;b.dataset.historyIndex=index;
+  if(f.folder&&Object.hasOwn(result.folders,f.folder))b.dataset.folder=f.folder;
+  b.style.order=3*index+2;
   b.classList.toggle("feature-inactive",index>=result.active_features);
   if(message){b.classList.add("feature-error");b.title=message;}
   b.onclick=event=>{
@@ -654,12 +742,31 @@ function renderModel(result,refit=false){
  $("metrics").textContent="Объём: "+(result.volume/unitFactor(result.units)**3).toFixed(3)+" "+displayUnit(result.units)+"³ · деталей: "+result.meshes.length+" · "+result.ms+" мс";
  $("errors").textContent=Object.entries(result.errors||{}).map(([id,msg])=>id+": "+msg).join("\n");
  $("hint").textContent="";$("errors").hidden=!$("errors").textContent;filterTree();
- selectFeature();updateSelection();if(refit)fit();invalidate();
+ updateTreeSelection();updateSelection();if(refit)fit();invalidate();
  document.body.dataset.volume=String(result.volume);document.body.dataset.meshes=String(result.meshes.length);
 }
 function treeButton(kind,label){const b=document.createElement("button"),img=document.createElement("img"),span=document.createElement("span");img.src="icons/"+(ICON_NAMES.has(kind)?kind:"part")+".png";img.alt="";span.textContent=label;b.append(img,span);return b;}
 const ICON_NAMES=new Set(["part","origin","plane","sketch","extrude","revolve","fillet","chamfer","undo","redo","line","rect","circle","arc3","point","construction","dimension","horizontal","vertical","parallel","perpendicular","equal","fix","coincident","midpoint","concentric","delete","fit","iso","finish_sketch","error","select","history","folder","variable","hole","thread","shell","sweep","loft","mirror","boolean","split","move","linear_pattern","circular_pattern","derived","configs","offset_surface","thicken","rib","draft","delete_face","move_face","bounding_box","compound","explode_part","helix","measure_value","mate_connector","sm_base","sm_flange","ellipse","spline","polygon","polygon_out","center_rect","arc_center","sk_fillet","sk_chamfer","trim","use","offset","slot","sk_mirror","sk_lpattern","sk_cpattern"]);
-function filterTree(){const q=$("feature-filter").value.toLowerCase();for(const b of $("features").children)b.hidden=!b.textContent.toLowerCase().includes(q);}
+function filterTree(){
+ const query=$("feature-filter").value.toLowerCase(),rows=$("features").children;
+ const active=current?.active_features||0,features=current?.features||[];
+ const before=features[active-1]?.folder,after=features[active]?.folder;
+ const forced=before===after?after:null;
+ const match=row=>row.textContent.toLowerCase().includes(query);
+ for(const row of rows){
+  if(row.dataset.feature){
+   const id=row.dataset.folder,folder=id&&current.folders[id];
+   row.hidden=folder?!((folder.open!==false||forced===id||query)&&(match(row)||folder.name.toLowerCase().includes(query))):!match(row);
+  }else{
+   const id=row.dataset.folderId,folder=current.folders[id],toggle=row.firstElementChild;
+   const open=folder.open!==false||forced===id||Boolean(query);
+   row.hidden=Boolean(query)&&!folder.name.toLowerCase().includes(query)&&![...rows].some(b=>b.dataset.folder===id&&match(b));
+   toggle.textContent=open?"▾":"▸";toggle.setAttribute("aria-expanded",String(open));
+   toggle.setAttribute("aria-label",open?"Свернуть папку":"Развернуть папку");
+   toggle.disabled=forced===id||Boolean(query);
+  }
+ }
+}
 function selectedFeature(){return current?.features.find(x=>x.id===selected);}
 function selectFeature(){const f=selectedFeature();$("feature-actions").hidden=!f;$("edit-sketch").hidden=f?.type!=="sketch";$("edit-solid").hidden=!["extrude","revolve","fillet","chamfer"].includes(f?.type);$("suppress").textContent=f?.suppressed?"Восстановить":"Подавить";$("edit").hidden=sketchEditor.active||!(f?.type==="extrude"&&typeof f.depth==="number"&&(f.params?.end||"blind")==="blind")||!!solidKind||editingVariable();if(!$("edit").hidden){const factor=unitFactor(current.units);$("depth").value=Number((f.depth/factor).toFixed(8));$("depth").min=.001/factor;$("quick-depth-label").textContent="Глубина, "+displayUnit(current.units);}drawRegions();updateFeatureHighlight();buttons();}
 function buttons(){const active=sketchEditor?.active;
@@ -669,12 +776,13 @@ function buttons(){const active=sketchEditor?.active;
  }
  $("main-tools").hidden=!!active;
  $("units").disabled=!ready||busy||!!active||!!solidKind||!current;
+ $("new-folder").disabled=!canUseFeatureClipboard();
  $("variable-menu").disabled=$("variable").disabled;
  rollbackBar.disabled=!canMoveRollback();
  $("sketch-plane-cancel").disabled=busy;
 }
 async function request(op,args={}){if(busy)throw Error("Вычисление уже выполняется");if(solidKind&&op!=="solid")closeSolid();if(editingVariable()&&op!=="variable")closeVariable();if(sketchEditor.active&&!op.startsWith("sketch_"))throw Error("Сначала завершите эскиз");busy=true;buttons();$("errors").textContent="";$("errors").hidden=true;status("Вычисление…");try{const r=await call(op,args);status("Готово");return r;}catch(e){error(e);throw e;}finally{busy=false;buttons();}}
-async function run(op,args={},refit=false){try{const r=await request(op,args);if(r.file!==undefined){const bytes=op==="export"?Uint8Array.from(atob(r.file),c=>c.charCodeAt(0)):r.file;const url=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}));const a=document.createElement("a");a.href=url;a.download=r.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}else{if(["open","demo","new"].includes(op)){selected=null;selectedRows.clear();selectionAnchor=null;selectStandardPlane(null);closeSketchPlanePrompt();}if(op==="solid"){solidOriginal=null;solidEdit=null;solidKind=null;solidContext=null;$("solid-dialog").hidden=true;}renderModel(r,refit);}return r;}catch(e){return null;}}
+async function run(op,args={},refit=false){try{const r=await request(op,args);if(r.file!==undefined){const bytes=op==="export"?Uint8Array.from(atob(r.file),c=>c.charCodeAt(0)):r.file;const url=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}));const a=document.createElement("a");a.href=url;a.download=r.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}else{if(["open","demo","new"].includes(op)){selected=null;selectedRows.clear();selectionAnchor=selectedFolder=null;selectStandardPlane(null);closeSketchPlanePrompt();}if(op==="solid"){solidOriginal=null;solidEdit=null;solidKind=null;solidContext=null;$("solid-dialog").hidden=true;}renderModel(r,refit);}return r;}catch(e){return null;}}
 const diagnosticsPanel=$("errors").parentElement;
 const sketchEditor=new SketchEditor(request,(result,sketchView)=>{
  diagnosticsPanel.append($("errors"));renderModel(result);restoreSketchCamera(sketchView);buttons();
