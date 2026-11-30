@@ -108,10 +108,18 @@ def compare(output):
         lines += ["", "## Feature history", "", "| Stage | Features | Volume, mm³ | Reference errors |",
                   "| --- | --- | --- | --- |"]
         for stage, qt in desktop["history"].items():
+            if stage == "highlighted_faces":
+                continue
             web = browser["history"][stage]
             assert qt["features"] == web["features"] and qt["errors"] == web["errors"], (stage, qt, web)
             assert math.isclose(qt["volume_mm3"], web["volume_mm3"], abs_tol=.01), (stage, qt, web)
             lines.append(f"| {stage} | {qt['features']} | {qt['volume_mm3']:.3f} | {', '.join(qt['errors']) or '—'} |")
+        qt_faces = desktop["history"].get("highlighted_faces")
+        if qt_faces is not None:
+            assert qt_faces == browser["history"]["highlighted_faces"]
+            lines += ["", "| Feature | Highlighted faces |", "| --- | --- |"]
+            for name, faces in qt_faces.items():
+                lines.append(f"| {name} | {sum(map(len, faces.values()))} |")
 
     if "manual_constraints" in desktop or "manual_constraints" in browser:
         qt_cases, web_cases = desktop["manual_constraints"], browser["manual_constraints"]

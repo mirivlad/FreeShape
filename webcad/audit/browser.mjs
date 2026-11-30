@@ -59,6 +59,20 @@ try{
   }
   const name="Bracket base",errors=page.locator("#errors");
   await record("10-history-opened");
+  const canvas=page.locator("#view > canvas").first(),initial=await canvas.screenshot(),faceMap={};
+  const bounds=await canvas.boundingBox();
+  for(const id of ["F2","F3","F8"]){
+   await page.locator(`[data-feature="${id}"]`).click();
+   await page.waitForFunction(()=>document.querySelector("#view > canvas").dataset.featureFaces);
+   const faces=JSON.parse(await canvas.getAttribute("data-feature-faces"));
+   assert(Object.values(faces).some(indices=>indices.length));
+   assert(!initial.equals(await canvas.screenshot()), "No visible highlighted geometry");
+   faceMap[id]=faces;
+   await capture(`F-feature-faces-${id}`);
+   await page.mouse.click(bounds.x+bounds.width-40,bounds.y+bounds.height-40);
+   await page.waitForFunction(()=>!document.querySelector("#view > canvas").dataset.featureFaces);
+  }
+  history.highlighted_faces=faceMap;
   await row.click({button:"right"});
   await menu.waitFor({state:"visible"});
   await page.keyboard.press("ArrowDown");
@@ -170,6 +184,24 @@ try{
   const measured=Number(await depth.inputValue());
   assert(measured>=14&&measured<=16,measured);
   await record("depth-drag",measured);
+  await depth.fill("10");
+  await page.locator("#solid-draft").check();
+  await page.locator("#solid-draft-angle").fill("5");
+  function taperReach(height,angle){
+   const radius=5-height*Math.tan(angle*Math.PI/180);
+   return height*(25+5*radius+radius**2)/75;
+  }
+  const first=taperReach(10,5);
+  await record("draft",first);
+  await page.locator("#solid-second").check();
+  await page.locator("#solid-depth2").fill("7");
+  await page.locator("#solid-draft2").check();
+  await page.locator("#solid-draft-angle2").fill("-3");
+  await record("draft-two-ends",first+taperReach(7,-3));
+  await page.locator("#solid-end2").selectOption("symmetric");
+  await record("draft-mirror-end",2*first);
+  await ending.selectOption("up_to_next");
+  await record("mirror-up-to-next",60);
   await page.locator("#solid-cancel").click();
   return results;
  }
@@ -531,8 +563,10 @@ try{
   const results={};
   const cases=JSON.parse(await fs.readFile(new URL("./manual-constraints.json",import.meta.url),"utf8"));
   const revision=()=>page.locator("#sk-info").getAttribute("data-revision");
-  for(const {id,kind,shapes,picks,expected} of cases){
-   const name=id||kind;
+  const runs=["before","after"].flatMap(order=>cases.map(test=>[test,order]));
+  runs.push(...cases.filter(test=>["parallel","symmetric"].includes(test.kind)).map(test=>[test,"mixed"]));
+  for(const [{id,kind,shapes,picks,expected},order] of runs){
+   const name=(id||kind)+(order==="before"?"":"-"+order);
    await documentMenu("new");await volume(0);await startSketch();
    for(const [tool,points] of shapes){
     await activateTool(tool);
@@ -542,13 +576,20 @@ try{
     if(await offer.isVisible())await offer.press("Escape");
    }
    await activateTool("select");
-   for(const point of picks)await page.mouse.click(...await pixel(...point));
-   assert.match(await page.locator("#sk-info").textContent(),new RegExp("выбрано: "+picks.length+"$"),kind);
+   const preselected=order==="before"?picks.length:Number(order==="mixed");
+   for(const point of picks.slice(0,preselected))await page.mouse.click(...await pixel(...point));
+   if(preselected)assert.match(await page.locator("#sk-info").textContent(),new RegExp("выбрано: "+preselected+"$"),name);
    await capture(`C-manual-${name}-selected`);
    const before=await revision();
    const button=page.locator(`[data-constraint="${kind}"]`);
    if(!(await button.isVisible()))await button.locator("xpath=ancestor::details[1]/summary").click();
-   await button.click();await waitSketchRevision(before);
+   await button.click();
+   if(order!=="before"){
+    assert(await button.evaluate(el=>el.classList.contains("active")),name);
+    if(preselected)assert.match(await page.locator("#sk-info").textContent(),new RegExp("выбрано: "+preselected+"$"),name);
+    for(const point of picks.slice(preselected))await page.mouse.click(...await pixel(...point));
+   }
+   await waitSketchRevision(before);
    assert.equal(await page.locator("#sk-constraints .bad").count(),0);
    await capture(`C-manual-${name}-solved`);
    await page.locator("#sk-finish").click();await cv.waitFor({state:"hidden"});
@@ -779,8 +820,24 @@ try{
   await page.locator("#"+button).click();await cv.waitFor({state:"hidden"});
   assert.equal(await page.locator("#features button").count(),0);
   assert(await page.locator("#undo").isDisabled());
-  await capture(stage);await startSketch();
+  await capture(stage);
+  if(button==="sk-finish")await startSketch();
  }
+ for(const plane of ["Front","Right"]){
+  await startSketch(plane);
+  await cubeFaces(plane.toLowerCase());
+  assert(await page.locator('[data-tool="line"].active').isVisible());
+  assert(!(await page.locator("#construction").isChecked()),plane);
+  await capture(`A-${plane.toLowerCase()}-sketch`);
+  if(plane==="Front"){
+   await page.locator("#construction").check();
+   assert(await page.locator("#construction").isChecked());
+  }
+  await page.locator("#sk-cancel").click();await cv.waitFor({state:"hidden"});
+  await cubeFaces(plane.toLowerCase());
+  assert.equal(await page.locator("#features button").count(),0);
+ }
+ await startSketch();
  const viewport=JSON.parse(await cv.getAttribute("data-transform"));
  const background=await viewportPixel(25,28);
  assert(background.every(channel=>channel>=230),`Sketch background RGB ${background}`);

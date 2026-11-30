@@ -87,6 +87,20 @@ def summary(d):
             "volume": sum(abs(float(K.volume(sol))) for p in d.state.parts.values() for sol in K.solids(p.shape))}
 
 
+def visible_feature_faces(d, fid):
+    feature = d.feature(fid)
+    index = d.feature_index(fid)
+    if (feature is None or index >= d.active_count() or feature.get("suppressed")
+            or feature["type"] in ("sketch", "plane", "variable", "measure_value")):
+        return {}
+    end = index + 1
+    after = d.state_before(end)
+    faces = F.feature_new_faces(d.state_before(index), after)
+    if end < d.active_count():
+        faces = F.map_faces_to(after, faces, d.state)
+    return {pid: sorted(indices) for pid, indices in faces.items() if pid not in d.hidden_parts}
+
+
 def open_document(content):
     d = json.loads(content)
     if d.get("format") != "freeshape" or not isinstance(d.get("features"), list):
@@ -1660,6 +1674,8 @@ def call(request):
         draft = None
     elif doc is None:
         raise ValueError("Open or create a document first")
+    elif op == "feature_faces":
+        return visible_feature_faces(doc, request["id"])
     elif op == "variable":
         name=str(request["name"]).strip().lstrip("#")
         expr=str(request["expr"]).strip()

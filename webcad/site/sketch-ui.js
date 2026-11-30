@@ -135,7 +135,7 @@ export class SketchEditor {
  }
  show(s){this.active=true;this.state=s;this.anchors=[];this.selection.clear();this.mouse=null;this.center=[0,0];this.scale=8;
   $("dimension-overlay").hidden=false;$("sketch-canvas").hidden=false;$("sketch-tools").hidden=false;$("sketch-panel").hidden=false;$("model-panel").hidden=true;$("view-controls").classList.add("sketch-view");
-  $("sk-title").textContent=s.id?"Эскиз "+s.id:"Новый эскиз";$("sk-plane").textContent=s.plane.kind==="std"?s.plane.name:s.plane.kind==="face"?"Грань":"Плоскость";$("sk-show-regions").checked=true;$("sk-show-constraints").checked=true;$("sk-constraints").hidden=false;$("sk-constraint-list").open=false;this.setTool("select");this.resize();this.fit();this.updateInfo();}
+  $("sk-title").textContent=s.id?"Эскиз "+s.id:"Новый эскиз";$("sk-plane").textContent=s.plane.kind==="std"?s.plane.name:s.plane.kind==="face"?"Грань":"Плоскость";$("sk-show-regions").checked=true;$("sk-show-constraints").checked=true;$("construction").checked=false;$("sk-constraints").hidden=false;$("sk-constraint-list").open=false;this.setTool(s.id?"select":"line");this.resize();this.fit();this.updateInfo();}
  hide(){this.pendingPointer=null;this.clearPolygon();this.cancelOperation(false);this.closeVariableCompletion();this.active=false;this.drag=null;this.boxDrag=null;this.dragView=null;this.clearOffers();this.clearDrawingPreview();this.clearDimensionPreview();this.dimEditing=null;$("dimension-overlay").replaceChildren();$("dimension-overlay").hidden=true;$("constraint-overlay").replaceChildren();$("constraint-overlay").hidden=true;this.badgeHover=null;this.state=null;this.anchors=[];this.selection.clear();$("sketch-canvas").hidden=true;$("sketch-tools").hidden=true;$("sketch-panel").hidden=true;$("model-panel").hidden=false;$("view-controls").classList.remove("sketch-view");}
  resize(){const r=this.canvas.getBoundingClientRect();this.w=Math.max(1,r.width);this.h=Math.max(1,r.height);const d=Math.min(devicePixelRatio,2);this.canvas.width=Math.round(this.w*d);this.canvas.height=Math.round(this.h*d);this.ctx.setTransform(d,0,0,d,0,0);this.draw();}
  screen(q){return [this.w/2+(q[0]-this.center[0])*this.scale,this.h/2-(q[1]-this.center[1])*this.scale];}
@@ -754,8 +754,10 @@ export class SketchEditor {
   return ({coincident:(p&&(t.every(x=>x==="point")||l||t.some(n)))||t.every(c),point_on:p&&(l||t.some(n)),midpoint:p&&(l||t.includes("arc")),parallel:t.every(x=>x==="line"),perpendicular:t.every(x=>x==="line")||(l&&t.some(n)),normal:l&&t.some(n),tangent:(l&&t.some(c))||t.every(c),equal:t.every(x=>x==="line")||t.every(c),concentric:t.every(x=>x==="point"||c(x))})[kind]||false;}
  async applyConstraint(kind){const refs=[...this.selection];await this.change("sketch_constraint",{kind,refs});}
  constraint(kind){if(this.busy)return;const refs=[...this.selection];if(kind in constraintHints){
-  if(this.constraintReady(kind,refs)){this.setConstraintTool(null);this.applyConstraint(kind);return;}
-  this.setTool("select");this.selection.clear();this.setConstraintTool(kind);this.canvas.focus();this.updateInfo();this.draw();return;}
+  const {points,entities}=this.state.draft;
+  this.setTool("select");this.selection=new Set(refs.filter(id=>id in points||id in entities));
+  if(this.constraintReady(kind,[...this.selection])){this.applyConstraint(kind);return;}
+  this.setConstraintTool(kind);this.canvas.focus();this.updateInfo();this.draw();return;}
   if(!refs.length){this.status("Выберите геометрию (Shift — несколько объектов)");return;}
   const args={kind,refs};if(["distance","hdistance","vdistance","radius","diameter","angle"].includes(kind)){const v=$("sk-value").value.trim();if(!v){this.status("Укажите размер или выражение");return;}args.value=v;}this.change("sketch_constraint",args);
  }

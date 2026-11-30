@@ -367,3 +367,11 @@ A click selects a dimension label for Delete. A double-click edits it.
 The CAD text dialog uses horizontal parameter rows and is centered on the
 sketch viewport. The paired audit checks the layout and 13 manual sketch
 constraints applied to preselected geometry, including point-on and normal.
+
+## 0.4.1-preview.10 — sketch entry and feature selection
+
+New sketches start with the line tool and construction mode off. Applying a
+constraint keeps any geometry already selected when further picks are needed.
+Selecting a solid feature in the tree highlights the faces it contributed to
+the current model. The paired audit covers all three base planes, 28 constraint
+sequences, and tapered and mirrored Extrude ends.

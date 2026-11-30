@@ -22,6 +22,9 @@ const camera=new THREE.OrthographicCamera(-65,65,65,-65,0.1,1e7);camera.position
 const viewCube=new ViewCube($("view-cube"),setViewDirection);
 let renderer,controls,frame=0,span=130,renderCount=0;
 const group=new THREE.Group(),highlight=new THREE.Group(),hoverGroup=new THREE.Group(),previewGroup=new THREE.Group(),regionGroup=new THREE.Group();scene.add(group,highlight,hoverGroup,previewGroup,regionGroup);
+const treeHighlight=new THREE.Group();scene.add(treeHighlight);
+const featureFaces=new Map();
+let treeHover=null,treeHighlightVersion=0;
 const clipBounds=new THREE.Box3();
 let clipBoundsDirty=true;
 const raycaster=new THREE.Raycaster(),mouse=new THREE.Vector2();let pickables=[],edgeData=[],facePick=null,edgePicks=[],solidKind=null,partPick=null,sketchCurvePicks=[];
@@ -112,14 +115,17 @@ function outline(vertices,layer=highlight,color=0xffbd54){
  line.renderOrder=9;layer.add(line);
 }
 function highlightFace(p,layer=highlight,color=0xffbd54,xray=!!solidKind){
- const mesh=pickables.find(x=>x.userData.part===p.part);
+ highlightFaces(p.part,new Set([p.index]),layer,color,xray);
+}
+function highlightFaces(part,indices,layer,color,xray=false,opacity=.40){
+ const mesh=pickables.find(x=>x.userData.part===part);
  if(!mesh)return;
  const pos=mesh.geometry.attributes.position.array,idx=mesh.geometry.index.array,tri=mesh.userData.tri_face,vertices=[];
- for(let i=0;i<tri.length;i++)if(tri[i]===p.index){
+ for(let i=0;i<tri.length;i++)if(indices.has(tri[i])){
   for(let j=0;j<3;j++){const a=idx[i*3+j]*3;vertices.push(pos[a],pos[a+1],pos[a+2]);}
  }
  if(!vertices.length)return;
- const surface=new THREE.Mesh(lineGeometry(vertices),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.40,side:THREE.DoubleSide,depthWrite:false,depthTest:!xray,polygonOffset:true,polygonOffsetFactor:-2}));
+ const surface=new THREE.Mesh(lineGeometry(vertices),new THREE.MeshBasicMaterial({color,transparent:true,opacity,side:THREE.DoubleSide,depthWrite:false,depthTest:!xray,polygonOffset:true,polygonOffsetFactor:-2}));
  surface.renderOrder=8;layer.add(surface);
 }
 function updateSelection(){
@@ -286,6 +292,7 @@ function pick(e){
   }
   facePick=null;if(!e.shiftKey)edgePicks=[];if(best){const i=edgePicks.findIndex(p=>p.part===best.part&&p.index===best.index);if(i>=0)edgePicks.splice(i,1);else edgePicks.push({part:best.part,index:best.index});}
  }else{edgePicks=[];const hit=firstFace();facePick=hit?{part:hit.object.userData.part,index:hit.object.userData.tri_face[hit.faceIndex]}:null;if(facePick?.index===undefined)facePick=null;if(solidKind&&facePick){setPicked(mode==="edge_face"?"solid-edge-faces":"solid-faces",facePick,e.shiftKey);syncSolidHighlights();schedulePreview();return;}}
+ if(!solidKind&&!facePick&&!edgePicks.length&&canHighlightFeature(selected))selectTreeFeature(null,null);
  updateSelection();schedulePreview();
 }
 let down=null,hoverPoint=null,hoverFrame=0,hoverKey="",viewCycle=null;
@@ -389,6 +396,32 @@ function selectTreeFeature(row,id){
  selected=id;selectFeature();
  for(const node of $("features").children)node.classList.toggle("selected",node===row);
 }
+function canHighlightFeature(id){
+ const f=current?.features.find(feature=>feature.id===id);
+ return f&&!f.suppressed&&current.meshes.length&&!["sketch","plane","variable","measure_value"].includes(f.type);
+}
+async function updateFeatureHighlight(){
+ if(!renderer)return;
+ const version=++treeHighlightVersion;
+ dispose(treeHighlight);delete renderer.domElement.dataset.featureFaces;invalidate();
+ if(solidKind||sketchEditor.active)return;
+ const ids=[selected,treeHover===selected?null:treeHover];
+ for(const id of ids){
+  if(canHighlightFeature(id)&&!featureFaces.has(id)){
+   featureFaces.set(id,call("feature_faces",{id}).catch(err=>{
+    console.warn("Не удалось подсветить операцию",err);
+    return {};
+   }));
+  }
+ }
+ const [selection,hover]=await Promise.all(ids.map(id=>featureFaces.get(id)));
+ if(version!==treeHighlightVersion)return;
+ for(const [faces,color,opacity] of [[selection,0xf7ad28,.78],[hover,0xffb453,.45]]){
+  for(const [part,indices] of Object.entries(faces||{}))highlightFaces(part,new Set(indices),treeHighlight,color,false,opacity);
+ }
+ if(selection)renderer.domElement.dataset.featureFaces=JSON.stringify(selection);
+ invalidate();
+}
 function openFeatureMenu(event,row,feature,message){
  if(busy||solidKind||sketchEditor.active)return;
  event.preventDefault();
@@ -433,7 +466,7 @@ document.addEventListener("pointerdown",event=>{
 });
 function renderModel(result,refit=false){
  if(featureMenu.matches(":popover-open"))featureMenu.hidePopover();
- clearPreview();clearModelHover();current=result;dispose(group);dispose(highlight);pickables=[];edgeData=[];edgeProjection=null;facePick=null;edgePicks=[];partPick=null;sketchCurvePicks=[];
+ clearPreview();clearModelHover();current=result;featureFaces.clear();treeHover=null;dispose(group);dispose(highlight);pickables=[];edgeData=[];edgeProjection=null;facePick=null;edgePicks=[];partPick=null;sketchCurvePicks=[];
  for(const m of result.meshes){
   const g=lineGeometry(m.vertices);g.setIndex(m.triangles);
   if(m.normals.length===m.vertices.length)g.setAttribute("normal",new THREE.Float32BufferAttribute(m.normals,3));else g.computeVertexNormals();
@@ -464,6 +497,8 @@ function renderModel(result,refit=false){
    selectTreeFeature(b,f.id);
   };
   b.oncontextmenu=event=>openFeatureMenu(event,b,f,message);
+  b.onpointerenter=()=>{treeHover=f.id;updateFeatureHighlight();};
+  b.onpointerleave=()=>{if(treeHover===f.id){treeHover=null;updateFeatureHighlight();}};
   b.ondblclick=()=>{if(f.type==="sketch")startSketch(f.id);else if(["extrude","revolve","fillet","chamfer"].includes(f.type))openSolid(f.type,f.id);};
   $("features").append(b);
  }
@@ -477,7 +512,7 @@ function treeButton(kind,label){const b=document.createElement("button"),img=doc
 const ICON_NAMES=new Set(["part","origin","plane","sketch","extrude","revolve","fillet","chamfer","undo","redo","line","rect","circle","arc3","point","construction","dimension","horizontal","vertical","parallel","perpendicular","equal","fix","coincident","midpoint","concentric","delete","fit","iso","finish_sketch","error","select","history","folder","variable","hole","thread","shell","sweep","loft","mirror","boolean","split","move","linear_pattern","circular_pattern","derived","configs","offset_surface","thicken","rib","draft","delete_face","move_face","bounding_box","compound","explode_part","helix","measure_value","mate_connector","sm_base","sm_flange","ellipse","spline","polygon","polygon_out","center_rect","arc_center","sk_fillet","sk_chamfer","trim","use","offset","slot","sk_mirror","sk_lpattern","sk_cpattern"]);
 function filterTree(){const q=$("feature-filter").value.toLowerCase();for(const b of $("features").children)b.hidden=!b.textContent.toLowerCase().includes(q);}
 function selectedFeature(){return current?.features.find(x=>x.id===selected);}
-function selectFeature(){const f=selectedFeature();$("feature-actions").hidden=!f;$("edit-sketch").hidden=f?.type!=="sketch";$("edit-solid").hidden=!["extrude","revolve","fillet","chamfer"].includes(f?.type);$("suppress").textContent=f?.suppressed?"Восстановить":"Подавить";$("edit").hidden=sketchEditor.active||!(f?.type==="extrude"&&typeof f.depth==="number"&&(f.params?.end||"blind")==="blind")||!!solidKind;if(!$("edit").hidden){const factor=unitFactor(current.units);$("depth").value=Number((f.depth/factor).toFixed(8));$("depth").min=.001/factor;$("quick-depth-label").textContent="Глубина, "+displayUnit(current.units);}drawRegions();buttons();}
+function selectFeature(){const f=selectedFeature();$("feature-actions").hidden=!f;$("edit-sketch").hidden=f?.type!=="sketch";$("edit-solid").hidden=!["extrude","revolve","fillet","chamfer"].includes(f?.type);$("suppress").textContent=f?.suppressed?"Восстановить":"Подавить";$("edit").hidden=sketchEditor.active||!(f?.type==="extrude"&&typeof f.depth==="number"&&(f.params?.end||"blind")==="blind")||!!solidKind;if(!$("edit").hidden){const factor=unitFactor(current.units);$("depth").value=Number((f.depth/factor).toFixed(8));$("depth").min=.001/factor;$("quick-depth-label").textContent="Глубина, "+displayUnit(current.units);}drawRegions();updateFeatureHighlight();buttons();}
 function buttons(){const active=sketchEditor?.active;
  for(const id of ["new","demo","open","save","step","stl","rebuild","variable","fit","apply","sketch","extrude","revolve","fillet","chamfer","undo","redo"]){
   const needsDoc=!["new","demo","open"].includes(id);
@@ -492,7 +527,7 @@ const diagnosticsPanel=$("errors").parentElement;
 const sketchEditor=new SketchEditor(request,(result,sketchView)=>{
  diagnosticsPanel.append($("errors"));renderModel(result);restoreSketchCamera(sketchView);buttons();
 },error,call,updateScaleBar);
-async function startSketch(id=null){if(busy||sketchEditor.active)return;try{const args=id?{id}:facePick?{face:facePick}:{plane:$("plane").value};const result=await request("begin_sketch",args);$("edit").hidden=true;$("solid-dialog").hidden=true;solidKind=null;$("view").append($("errors"));sketchEditor.show(result);$("hint").textContent="";buttons();invalidate();}catch(e){}}
+async function startSketch(id=null){if(busy||sketchEditor.active)return;try{const args=id?{id}:facePick?{face:facePick}:{plane:$("plane").value};const result=await request("begin_sketch",args);$("edit").hidden=true;$("solid-dialog").hidden=true;solidKind=null;$("view").append($("errors"));sketchEditor.show(result);$("hint").textContent="";updateFeatureHighlight();buttons();invalidate();}catch(e){}}
 const endOptions=[["up_to_next","До следующего"],["up_to_face","До грани / плоскости"],["up_to_part","До детали"],["up_to_vertex","До вершины"]];
 const extrudeEnds=[["blind","На глубину"],["symmetric","Симметрично"],["through","Насквозь"],...endOptions];
 const revolveEnds=[["full","Полный оборот"],["one","В одном направлении"],["symmetric","Симметрично"],["two","В двух направлениях"],...endOptions];
@@ -583,6 +618,7 @@ async function openSolid(kind,id=null){
  solidContext=ctx;solidEdit=id;solidAutoOp=!id;solidAutoDirection=false;solidVars=[];solidVarOffer=null;solidDefaults.clear();$("solid-new-variable").hidden=true;
  if(id){solidOriginal=current;renderModel({...current,meshes:ctx.meshes,sketch_regions:ctx.sketch_regions,sketch_curves:ctx.sketch_curves,parts:ctx.catalog.parts});}
  solidKind=kind;$("edit").hidden=true;solidProfiles=new Map();$("solid-regions").dataset.sketch="";
+ updateFeatureHighlight();
  const title={extrude:"Выдавливание",revolve:"Вращение",fillet:"Скругление",chamfer:"Фаска"}[kind];
  $("solid-icon").src="icons/"+kind+".png";$("solid-title").textContent=(id?"Изменить: ":"")+title;
  $("solid-name").placeholder=title;
@@ -830,7 +866,7 @@ for(const input of $("solid-dialog").querySelectorAll("input[inputmode=decimal]"
  });
 }
 function clearPreview(){solidArrows=[];solidDrag=null;drawSolidArrows();clearTimeout(previewTimer);previewVersion++;previewQueued=false;dispose(previewGroup);group.visible=true;delete document.body.dataset.previewVolume;delete document.body.dataset.previewArea;$("preview-error").hidden=true;invalidate();}
-function closeSolid(){closeSolidCompletion();clearPreview();clearModelHover();const original=solidOriginal;solidOriginal=null;solidContext=null;solidEdit=null;solidKind=null;$("solid-dialog").hidden=true;if(original)renderModel(original);else{updateSelection();drawRegions();}buttons();}
+function closeSolid(){closeSolidCompletion();clearPreview();clearModelHover();const original=solidOriginal;solidOriginal=null;solidContext=null;solidEdit=null;solidKind=null;$("solid-dialog").hidden=true;if(original)renderModel(original);else{updateSelection();drawRegions();updateFeatureHighlight();}buttons();}
 function schedulePreview(){if(!solidKind||$("solid-dialog").hidden||busy)return;clearTimeout(previewTimer);previewVersion++;previewQueued=true;previewTimer=setTimeout(renderPreview,120);}
 async function renderPreview(){
  if(previewInFlight||!previewQueued||!solidKind||busy)return;
@@ -903,7 +939,7 @@ $("save").onclick=()=>run("save");$("step").onclick=()=>run("export",{format:"st
 $("edit").onsubmit=e=>{e.preventDefault();run("depth",{id:selected,value:Number($("depth").value)*unitFactor(current.units)});};
 $("sketch").onclick=()=>startSketch();$("edit-sketch").onclick=()=>startSketch(selected);$("edit-solid").onclick=()=>{const f=selectedFeature();if(f)openSolid(f.type,f.id);};
 for(const kind of ["extrude","revolve","fillet","chamfer"])$(kind).onclick=()=>openSolid(kind);
-$("close-edit").onclick=()=>{$("edit").hidden=true;};$("feature-filter").oninput=filterTree;for(const b of document.querySelectorAll("[data-plane]"))b.onclick=()=>{if(sketchEditor.active)return;if(solidKind&&["target","target2"].includes($("solid-pick").value)){const suffix=$("solid-pick").value==="target2"?"2":"";if($("solid-end"+suffix).value==="up_to_face"){setPicked("solid-target"+suffix,{kind:"plane",name:b.dataset.plane});solidAutoDirection=true;syncSolidHighlights();schedulePreview();return;}}clearSelection();selected=null;$("plane").value=b.dataset.plane;for(const n of document.querySelectorAll("[data-plane]"))n.classList.toggle("selected",n===b);for(const n of $("features").children)n.classList.remove("selected");selectFeature();};$("fit-menu").onclick=fit;for(const n of Object.keys(viewDirections))$("view-"+n).onclick=()=>view(n);document.addEventListener("click",e=>{for(const d of document.querySelectorAll(".menu[open],.tool-menu[open]"))if(!d.contains(e.target)||e.target.closest("button"))d.open=false;});$("clear-selection").onclick=clearSelection;$("edge-mode").onchange=clearSelection;for(const b of document.querySelectorAll("[data-view]"))b.onclick=()=>view(b.dataset.view);
+$("close-edit").onclick=()=>{$("edit").hidden=true;};$("feature-filter").oninput=filterTree;for(const b of document.querySelectorAll("[data-plane]"))b.onclick=()=>{if(sketchEditor.active)return;if(solidKind&&["target","target2"].includes($("solid-pick").value)){const suffix=$("solid-pick").value==="target2"?"2":"";if($("solid-end"+suffix).value==="up_to_face"){setPicked("solid-target"+suffix,{kind:"plane",name:b.dataset.plane});solidAutoDirection=true;syncSolidHighlights();schedulePreview();return;}}clearSelection();selected=null;$("plane").value=b.dataset.plane;for(const n of document.querySelectorAll("[data-plane]"))n.classList.toggle("selected",n===b);for(const n of $("features").children)n.classList.remove("selected");selectFeature();};$("fit-menu").onclick=fit;for(const n of Object.keys(viewDirections))$("view-"+n).onclick=()=>view(n);document.addEventListener("click",e=>{for(const d of document.querySelectorAll(".menu[open],.tool-menu[open]"))if(!d.contains(e.target)||e.target.closest("button"))d.open=false;});$("clear-selection").onclick=()=>{if(!solidKind)selectTreeFeature(null,null);clearSelection();};$("edge-mode").onchange=clearSelection;for(const b of document.querySelectorAll("[data-view]"))b.onclick=()=>view(b.dataset.view);
 $("undo").onclick=()=>run("undo");$("redo").onclick=()=>run("redo");
 $("delete").onclick=()=>{if(selected&&confirm("Удалить выбранную операцию? Зависимые операции могут перестать работать."))run("delete",{id:selected});};
 $("rename").onclick=()=>{const f=selectedFeature();if(f){const name=prompt("Название",f.name);if(name?.trim())run("rename",{id:f.id,name:name.trim()});}};

@@ -307,6 +307,17 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             QTest.keyClick(editor, Qt.Key_Return)
 
         record("10-history-opened")
+        face_map = {}
+        for fid in ("F2", "F3", "F8"):
+            choose_feature(fid)
+            QTest.qWait(180)
+            faces = view.feature_sel["faces"]
+            assert faces and any(faces.values()), fid
+            face_map[fid] = {pid: sorted(indices) for pid, indices in faces.items()}
+            capture(f"F-feature-faces-{fid}")
+            QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(view.width() - 40, view.height() - 40))
+            assert view.feature_sel is None
+        results["highlighted_faces"] = face_map
         command("F2", {"Rename…", "Переименовать…"}, "11-renamed", rename)
         assert window.doc.feature("F2")["name"] == "Bracket base"
         command("F2", {"Suppress", "Подавить"}, "12-suppressed")
@@ -362,10 +373,10 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         end = window.dialog.widgets["end"]
         results = {}
 
-        def choose_end(value):
-            QTest.keyClick(end, Qt.Key_Home)
-            for _ in range(next(i for i in range(end.count()) if end.itemData(i) == value)):
-                QTest.keyClick(end, Qt.Key_Down)
+        def choose_end(value, combo=end):
+            QTest.keyClick(combo, Qt.Key_Home)
+            for _ in range(next(i for i in range(combo.count()) if combo.itemData(i) == value)):
+                QTest.keyClick(combo, Qt.Key_Down)
 
         for mode, target, reach in (
             ("up_to_next", None, 30), ("up_to_part", "part", 30),
@@ -439,6 +450,27 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         measured = float(window.dialog.feature["params"]["depth"])
         assert 14 <= measured <= 16, measured
         record("depth-drag", measured)
+
+        widgets = window.dialog.widgets
+        type_value(widgets["depth"], 10)
+        QTest.mouseClick(widgets["draft"], Qt.LeftButton)
+        type_value(widgets["draft_angle"], 5)
+
+        def taper_reach(height, angle):
+            radius = 5 - height * math.tan(math.radians(angle))
+            return height * (25 + 5 * radius + radius ** 2) / 75
+
+        first = taper_reach(10, 5)
+        record("draft", first)
+        QTest.mouseClick(widgets["second"], Qt.LeftButton)
+        type_value(widgets["depth2"], 7)
+        QTest.mouseClick(widgets["draft2"], Qt.LeftButton)
+        type_value(widgets["draft_angle2"], -3)
+        record("draft-two-ends", first + taper_reach(7, -3))
+        choose_end("symmetric", widgets["end2"])
+        record("draft-mirror-end", 2 * first)
+        choose_end("up_to_next")
+        record("mirror-up-to-next", 60)
 
         dialog_action("cancel")
         return results
@@ -795,9 +827,11 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     def manual_constraints():
         cases = json.loads(Path(__file__).with_name("manual-constraints.json").read_text(encoding="utf-8"))
         results = {}
-        for case in cases:
+        runs = [(case, order) for order in ("before", "after") for case in cases]
+        runs += [(case, "mixed") for case in cases if case["kind"] in ("parallel", "symmetric")]
+        for case, order in runs:
             kind = case["kind"]
-            name = case.get("id", kind)
+            name = case.get("id", kind) + (f"-{order}" if order != "before" else "")
             new_document()
             sketch_setup()
             for tool, points in case["shapes"]:
@@ -807,11 +841,16 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 if window.sketcher._editor:
                     QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
             activate_tool("select")
-            for point in case["picks"]:
+            picks = case["picks"]
+            preselected = len(picks) if order == "before" else int(order == "mixed")
+            for point in picks[:preselected]:
                 click_at(point)
-            assert len(window.sketcher.selection) == len(case["picks"]), kind
+            assert len(window.sketcher.selection) == preselected, name
             capture(f"C-manual-{name}-selected")
             QTest.mouseClick(toolbar(kind), Qt.LeftButton)
+            assert len(window.sketcher.selection) == (preselected if order != "before" else 0), name
+            for point in picks[preselected:]:
+                click_at(point)
             sketch = window.sketcher.sk.to_dict()
             constraints = [c["type"] for c in sketch["constraints"]]
             assert all(t in constraints for t in case["expected"]), (kind, constraints)
@@ -958,6 +997,18 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     dialog_action("cancel")
     assert window.mode == "idle" and not window.doc.features
     capture("A-04-cancel-sketch")
+    for plane in ("Front", "Right"):
+        sketch_setup(plane)
+        normal = K.std_plane(plane).normal
+        assert math.dist(view.cam.back, normal) < .001, plane
+        assert window.sketcher.tool == "line" and not window.sketcher.construction, plane
+        capture(f"A-{plane.lower()}-sketch")
+        if plane == "Front":
+            QTest.keyClick(view, Qt.Key_Q)
+            assert window.sketcher.construction
+        dialog_action("cancel")
+        assert window.mode == "idle" and not window.doc.features
+        assert math.dist(view.cam.back, normal) < .001, plane
     sketch_setup()
     QTest.mouseClick(toolbar("rect"), Qt.LeftButton)
     capture("B-01-rectangle-ready")
