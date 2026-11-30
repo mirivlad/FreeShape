@@ -18,7 +18,7 @@ from freeshape.ui.mainwindow import MainWindow, ROLE_ID
 
 
 def run(output, reload_web=False, edit_only=False, history_only=False, solids_only=False, dimensions_only=False,
-        projects_only=False, toolbar_only=False):
+        projects_only=False, toolbar_only=False, navigation_only=False):
     fmt = QSurfaceFormat()
     fmt.setSamples(4)
     fmt.setDepthBufferSize(24)
@@ -1119,6 +1119,68 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         dialog_action("cancel")
         return results
 
+    def cube_turns():
+        cube = view.cube
+        center = cube._centre(view.width())
+        results = {}
+        for key, shape in cube._arrows(center):
+            view.set_standard_view("Front", animate=False)
+            QTest.qWait(70)
+            point = shape.pointAtPercent(.5) if key.startswith("roll") else shape.boundingRect().center()
+            point = QPoint(round(point.x()), round(point.y()))
+            assert cube.pick(view.cam, view.width(), point.x(), point.y()) == key
+            QTest.mouseMove(view, point)
+            QTest.mouseClick(view, Qt.LeftButton, pos=point)
+            QTest.qWait(470)
+            results[key] = {"back": view.cam.back.tolist(), "up": view.cam.R[1].tolist()}
+            capture(f"A-cube-{key}")
+        view.set_standard_view("Isometric", animate=False)
+        return results
+
+    def sloped_face_sketch():
+        new_document()
+        sketch_setup()
+        activate_tool("rect")
+        click_at((-10, -10))
+        click_at((10, 10))
+        if window.sketcher._editor:
+            QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
+        dialog_action("ok")
+        QTest.mouseClick(toolbar("extrude"), Qt.LeftButton)
+        QTest.qWait(300)
+        assert window.dialog.ftype == "extrude"
+        if not window.dialog.feature["params"]["regions"]:
+            x, y = view.cam.to_screen((0, 0, 0))[:2]
+            QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(round(x), round(y)))
+        widgets = window.dialog.widgets
+        type_value(widgets["depth"], 10)
+        QTest.mouseClick(widgets["draft"], Qt.LeftButton)
+        type_value(widgets["draft_angle"], 15)
+        capture("A-sloped-extrude")
+        assert not window.dialog.err.isVisible(), window.dialog.err.text()
+        dialog_action("ok")
+        shaped = volume()
+        assert shaped > 0 and len(window.doc.features) == 2 and not window.doc.errors, (
+            shaped, window.doc.features, window.doc.errors)
+        view.set_standard_view("Front", animate=False)
+        QTest.keyClick(view, Qt.Key_Space)
+        assert not view.selection, view.selection
+        QTest.mouseClick(toolbar("sketch"), Qt.LeftButton)
+        QTest.qWait(180)
+        assert window.sketch_waiting_for_plane, (window.mode, view.selection)
+        angle = math.radians(15)
+        x, y = view.cam.to_screen((0, -10 + 5 * math.tan(angle), 5))[:2]
+        QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(round(x), round(y)))
+        QTest.qWait(550)
+        assert window.sketcher is not None
+        assert window.sk_ctx["feature"]["params"]["plane"]["kind"] == "face"
+        normal = view.cam.back.tolist()
+        assert math.dist(normal, (0, -math.cos(angle), math.sin(angle))) < 1e-5, normal
+        capture("A-sketch-sloped-face")
+        dialog_action("cancel")
+        assert len(window.doc.features) == 2 and math.isclose(volume(), shaped)
+        return {"normal": normal, "volume_mm3": shaped}
+
     def dimension_cases():
         new_document()
         sketch_setup()
@@ -1248,6 +1310,12 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     QTest.qWait(250)
     assert window.doc is not None and view.isVisible()
     capture("A-01-document")
+    if navigation_only:
+        data = {"actions": actions, "cube_turns": cube_turns(),
+                "sloped_face_sketch": sloped_face_sketch(),
+                "valid_gl": view.isValid(), "platform": app.platformName()}
+        (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+        return
     if projects_only:
         data = {"actions": actions, "plate": mounting_plate(), "valid_gl": view.isValid(),
                 "platform": app.platformName()}
@@ -1282,6 +1350,9 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         data = {"actions": actions, "toolbars": panel_toolbar, "valid_gl": view.isValid(), "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
+    navigation = cube_turns()
+    sloped = sloped_face_sketch()
+    new_document()
     QTest.mouseClick(toolbar("sketch"), Qt.LeftButton)
     QTest.qWait(150)
     assert window.sketch_waiting_for_plane and window.sketcher is None
@@ -1434,6 +1505,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["open_revolve"] = open_profile_cases("revolve")
     data["revolve_references"] = revolve_references() | {"edge_axis_mm3": revolve_edge_axis()}
     data["toolbars"] = panel_toolbar
+    data["cube_turns"] = navigation
+    data["sloped_face_sketch"] = sloped
     data["variables"] = variable_cases()
     data["manual_constraints"] = manual_constraints()
     data["manual_dimensions"] = dimension_cases()
@@ -1451,7 +1524,8 @@ if __name__ == "__main__":
     parser.add_argument("--dimensions-only", action="store_true")
     parser.add_argument("--projects-only", action="store_true")
     parser.add_argument("--toolbar-only", action="store_true")
+    parser.add_argument("--navigation-only", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     run(args.output, args.reload_web, args.edit_only, args.history_only, args.solids_only, args.dimensions_only,
-        args.projects_only, args.toolbar_only)
+        args.projects_only, args.toolbar_only, args.navigation_only)

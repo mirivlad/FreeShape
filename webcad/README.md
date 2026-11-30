@@ -417,3 +417,9 @@ The Variable toolbar button opens a compact editor with the four fixed
 desktop types. Lengths and angles accept their own input unit. The CAD
 worker displays the evaluated value and reports invalid expressions.
 Double-click a variable to edit it and rebuild operations that use it.
+
+## 0.4.1-preview.17 — navigation cube arrows
+
+Four arrows turn the camera by 90° around the screen axes. The two curved
+arrows rotate the screen by 90° around the current view direction. The paired
+audit compares the camera direction and screen orientation for all six clicks.

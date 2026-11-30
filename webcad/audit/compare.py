@@ -58,6 +58,20 @@ def compare(output):
                   "", "| Button | Menu actions in order |", "| --- | --- |"]
         for primary, variants in toolbars["groups"].items():
             lines.append(f"| {primary} | {', '.join(variants)} |")
+    if "cube_turns" in desktop or "cube_turns" in browser:
+        qt_turns, web_turns = desktop["cube_turns"], browser["cube_turns"]
+        assert qt_turns.keys() == web_turns.keys()
+        lines += ["", "## Navigation cube", "", "| Arrow | Camera back | Screen up |", "| --- | --- | --- |"]
+        for name, qt in qt_turns.items():
+            web = web_turns[name]
+            assert math.dist(qt["back"], web["back"]) < 1e-5, (name, qt, web)
+            assert math.dist(qt["up"], web["up"]) < 1e-5, (name, qt, web)
+            lines.append(f"| {name} | {list(map(round, qt['back']))} | {list(map(round, qt['up']))} |")
+    if "sloped_face_sketch" in desktop or "sloped_face_sketch" in browser:
+        qt, web = desktop["sloped_face_sketch"], browser["sloped_face_sketch"]
+        assert math.dist(qt["normal"], web["normal"]) < 1e-5, (qt, web)
+        assert math.isclose(qt["volume_mm3"], web["volume_mm3"], abs_tol=.01), (qt, web)
+        lines += ["", f"Sketch on a tapered face: matching plane normals and retained volume {qt['volume_mm3']:.3f} mm³."]
     if "dimensions_mm" in desktop:
         assert desktop["dimensions_mm"] == browser["dimensions_mm"]
         lines += ["", "| Recorded rectangle | Qt | Chromium |", "| --- | --- | --- |"]

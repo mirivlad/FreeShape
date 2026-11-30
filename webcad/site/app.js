@@ -81,7 +81,8 @@ function invalidate(){
   drawSolidArrows();
   if(current&&!sketchEditor.active)updateScaleBar(renderer.domElement.clientHeight*camera.zoom/span,current.units);
   document.body.dataset.renders=String(++renderCount);
-  document.body.dataset.camera=JSON.stringify({position:camera.position.toArray(),target:controls.target.toArray()});
+  const up=new THREE.Vector3(0,1,0).applyQuaternion(camera.quaternion);
+  document.body.dataset.camera=JSON.stringify({position:camera.position.toArray(),target:controls.target.toArray(),up:up.toArray()});
  });
 }
 try{
@@ -95,11 +96,13 @@ const light=new THREE.DirectionalLight(0xffffff,2);light.position.set(80,-100,18
 function resize(){if(!renderer)return;const w=Math.max(1,$("view").clientWidth),h=Math.max(1,$("view").clientHeight),a=w/h;camera.left=-span*a/2;camera.right=span*a/2;camera.top=span/2;camera.bottom=-span/2;camera.updateProjectionMatrix();renderer.setSize(w,h);invalidate();}
 new ResizeObserver(resize).observe($("view"));
 function fit(){if(!controls)return;const box=new THREE.Box3().setFromObject(previewGroup.children.length?previewGroup:group);if(!previewGroup.children.length||profileMode())box.expandByObject(regionGroup);if(box.isEmpty())return;const c=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3()).length(),direction=camera.position.clone().sub(controls.target).normalize();span=Math.max(size*1.45,1);camera.zoom=1;controls.target.copy(c);camera.position.copy(c).addScaledVector(direction,Math.max(size*2,10));resize();controls.update();invalidate();}
-function setViewDirection(direction){
+function setViewDirection(direction,up){
  if(!controls)return;
  const pole=Math.abs(direction.z)===1;
- camera.up.set(0,pole?direction.z:0,pole?0:1);
- camera.position.copy(controls.target).addScaledVector(direction,Math.max(camera.position.distanceTo(controls.target),10));
+ const distance=Math.max(camera.position.distanceTo(controls.target),10);
+ if(up)camera.up.copy(up);
+ else camera.up.set(0,pole?direction.z:0,pole?0:1);
+ camera.position.copy(controls.target).addScaledVector(direction,distance);
  controls.update();invalidate();
 }
 function view(name){setViewDirection(new THREE.Vector3(...viewDirections[name]).normalize());}

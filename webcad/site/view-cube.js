@@ -12,8 +12,19 @@ export const viewDirections = Object.fromEntries([["iso", [1,-1,1]], ...faces.ma
 
 const signs = [-1,1];
 const halfFace = .72;
-const center = 66;
+const size = 168;
+const centerX = size/2,centerY = centerX-4;
 const scale = 27;
+const triangle = '<path d="M3 17 12 8 21 17Z" fill="currentColor"/>';
+const rollArrow = '<path d="M27 5Q14 9 7 18" fill="none" stroke="currentColor" stroke-width="5.5"/><path d="m2 25 1-12 11 8Z" fill="currentColor"/>';
+const turns = [
+ ["up","Повернуть вид вверх на 90°",centerX,8,0],
+ ["down","Повернуть вид вниз на 90°",centerX,152,180],
+ ["left","Повернуть вид влево на 90°",12,centerY,-90],
+ ["right","Повернуть вид вправо на 90°",156,centerY,90],
+ ["roll_ccw","Повернуть экран против часовой стрелки на 90°",40,31],
+ ["roll_cw","Повернуть экран по часовой стрелке на 90°",128,31],
+];
 
 function facets(){
  const vector = values=>new Vector3(...values);
@@ -44,6 +55,28 @@ export class ViewCube {
   this.rotation=new Quaternion();
   this.inverse=new Quaternion();
   this.validOrientation=false;
+  this.turnButtons=turns.map(([key,title,x,y,angle])=>{
+   const button=document.createElement("button"),rolling=angle===undefined;
+   button.type="button";button.className="cube-turn";button.dataset.cubeTurn=key;
+   button.title=title;button.setAttribute("aria-label",title);
+   button.style.left=x+"px";button.style.top=y+"px";
+   if(rolling)button.classList.add("cube-roll");
+   const art=rolling?rollArrow:triangle,transform=rolling?(key==="roll_cw"?"scaleX(-1)":"none"):`rotate(${angle}deg)`;
+   button.innerHTML=`<svg aria-hidden="true" viewBox="0 0 ${rolling?30:24} ${rolling?30:24}" style="transform:${transform}">${art}</svg>`;
+   button.hidden=true;
+   button.onclick=()=>{
+    if(this.readOnly)return;
+    const [right,up,back]=[0,1,2].map(i=>new Vector3().setComponent(i,1).applyQuaternion(this.camera.quaternion));
+    const [direction,top]={
+     up:[up,back.clone().negate()],down:[up.clone().negate(),back],
+     left:[right.clone().negate(),up],right:[right,up],
+     roll_ccw:[back,right],roll_cw:[back,right.clone().negate()],
+    }[key];
+    select(direction,top);
+   };
+   element.append(button);
+   return button;
+  });
   this.items=facets();
   for(const item of this.items){
    const b=document.createElement("button");
@@ -56,6 +89,7 @@ export class ViewCube {
   }
  }
  draw(camera,plane){
+  this.camera=camera;
   let orientation=camera.quaternion;
   if(plane){
    const x=new Vector3(...plane.x),n=new Vector3(...plane.n),y=new Vector3().crossVectors(n,x);
@@ -65,6 +99,7 @@ export class ViewCube {
   if(this.validOrientation&&readOnly===this.readOnly&&Math.abs(this.rotation.dot(orientation))>1-1e-9)return;
   this.readOnly=readOnly;this.validOrientation=true;
   this.rotation.copy(orientation);this.inverse.copy(orientation).invert();
+  for(const button of this.turnButtons)button.hidden=readOnly;
   this.drawAxes();
   const project=v=>v.clone().applyQuaternion(this.inverse);
   for(const item of this.items){
@@ -72,7 +107,7 @@ export class ViewCube {
    b.hidden=n.z<.025;
    if(b.hidden)continue;
    b.disabled=readOnly;
-   const polygon=item.points.map(p=>project(p)).map(p=>[center+scale*p.x,center-scale*p.y]);
+   const polygon=item.points.map(p=>project(p)).map(p=>[centerX+scale*p.x,centerY-scale*p.y]);
    const xs=polygon.map(p=>p[0]),ys=polygon.map(p=>p[1]);
    const left=Math.min(...xs),top=Math.min(...ys);
    const width=Math.max(...xs)-left,height=Math.max(...ys)-top;
@@ -87,7 +122,7 @@ export class ViewCube {
   }
  }
  drawAxes(){
-  const ctx=this.axisContext,dpr=Math.min(window.devicePixelRatio||1,2),size=2*center;
+  const ctx=this.axisContext,dpr=Math.min(window.devicePixelRatio||1,2);
   const pixels=Math.round(size*dpr);
   if(this.axisCanvas.width!==pixels||this.axisCanvas.height!==pixels){this.axisCanvas.width=pixels;this.axisCanvas.height=pixels;}
   ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,size,size);
@@ -95,9 +130,9 @@ export class ViewCube {
   for(const [axis,label,color] of [[0,"X","#d93025"],[1,"Y","#2e9e44"],[2,"Z","#3457c6"]]){
    const v=new Vector3().setComponent(axis,1).applyQuaternion(this.inverse);
    if(Math.hypot(v.x,v.y)<.12)continue;
-   ctx.beginPath();ctx.moveTo(center,center);ctx.lineTo(center+v.x*55,center-v.y*55);
+   ctx.beginPath();ctx.moveTo(centerX,centerY);ctx.lineTo(centerX+v.x*55,centerY-v.y*55);
    ctx.strokeStyle=color;ctx.stroke();ctx.fillStyle=color;
-   ctx.fillText(label,center+v.x*61,center-v.y*61);
+   ctx.fillText(label,centerX+v.x*61,centerY-v.y*61);
   }
  }
 }
