@@ -436,3 +436,9 @@ members keep the relevant rows visible.
 Drag operation rows to insert them at a new position, including inside a folder
 or across the rollback bar. The model rebuilds in that order. Undo restores the
 order, folder membership and rollback position in one step.
+
+## 0.4.1-preview.20 — select faces for fillets and chamfers
+
+The same selection field accepts edges and faces. Clicking a face selects its
+boundary edges, which can be removed individually or cleared together. The
+dialog displays the selected edges and previews the result as the selection changes.

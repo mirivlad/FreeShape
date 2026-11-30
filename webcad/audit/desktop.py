@@ -19,7 +19,8 @@ from freeshape.ui.mainwindow import MainWindow, ROLE_ID
 
 
 def run(output, reload_web=False, edit_only=False, history_only=False, solids_only=False, dimensions_only=False,
-        projects_only=False, toolbar_only=False, navigation_only=False, folders_only=False, reorder_only=False):
+        projects_only=False, toolbar_only=False, navigation_only=False, folders_only=False, reorder_only=False,
+        blend_faces_only=False):
     fmt = QSurfaceFormat()
     fmt.setSamples(4)
     fmt.setDepthBufferSize(24)
@@ -1182,6 +1183,62 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         assert not window.doc.errors
         return {"repaired_mm3": volume()}
 
+    def blend_faces():
+        results = {}
+        for kind in ("fillet", "chamfer"):
+            for preselect in (False, True):
+                name = kind + ("-before" if preselect else "-after")
+                filename = output / f"slab-{name}-qt.fshape"
+                shutil.copyfile(Path(__file__).with_name("stop_slab.fshape"), filename)
+                window.open_any(str(filename))
+                QTest.qWait(550)
+                assert math.isclose(volume(), 12000)
+                view.set_standard_view("Top", animate=False)
+                assert math.dist(view.cam.back, (0, 0, 1)) < .001
+                view.cam.target[:] = (20, 15, 35)
+                view.cam.scale = 1.45 * math.hypot(40, 30, 10) / view.height()
+                view.update()
+
+                def click(point):
+                    x, y = view.cam.to_screen(point)[:2]
+                    QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(round(x), round(y)))
+                    QTest.qWait(240)
+
+                face, edge = (30, 14, 40), (40, 14, 40)
+                if preselect:
+                    click(face)
+                button = toolbar(kind)
+                window.tool_stack.currentWidget().area.ensureWidgetVisible(button)
+                QTest.mouseClick(button, Qt.LeftButton)
+                QTest.qWait(250)
+                assert window.dialog.ftype == kind
+                field = window.dialog.fields["edges"]
+                parameter = window.dialog.widgets["radius" if kind == "fillet" else "distance"]
+                type_value(parameter, 1.5)
+                QTest.qWait(240)
+                if not preselect:
+                    x, y = view.cam.to_screen(face)[:2]
+                    QTest.mouseMove(view, QPoint(round(x), round(y)))
+                    capture(f"E-blend-{kind}-face-hover")
+                    click(face)
+                assert len(field.items) == 4, (name, field.items)
+                click(edge)
+                assert len(field.items) == 3, (name, field.items)
+                click(edge)
+                assert len(field.items) == 4, (name, field.items)
+                QTest.mouseClick(field.clear_btn, Qt.LeftButton)
+                QTest.qWait(240)
+                assert not field.items, (name, field.items)
+                click(face)
+                assert len(field.items) == 4
+                capture(f"E-blend-{name}-preview")
+                assert not window.dialog.err.isVisible(), window.dialog.err.text()
+                dialog_action("ok")
+                assert not window.doc.errors and len(window.doc.features[-1]["params"]["edges"]) == 4
+                assert 11000 < volume() < 12000, volume()
+                results[name] = volume()
+        return results
+
     def manual_constraints():
         cases = json.loads(Path(__file__).with_name("manual-constraints.json").read_text(encoding="utf-8"))
         results = {}
@@ -1475,6 +1532,10 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     QTest.qWait(250)
     assert window.doc is not None and view.isVisible()
     capture("A-01-document")
+    if blend_faces_only:
+        data = {"actions": actions, "blend_faces": blend_faces(), "valid_gl": view.isValid(), "platform": app.platformName()}
+        (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+        return
     if folders_only or reorder_only:
         data = {"actions": actions, "folders": folder_cases(), "valid_gl": view.isValid(), "platform": app.platformName()}
         if reorder_only:
@@ -1668,6 +1729,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["projects"] = projects()
     data["plate"] = mounting_plate()
     data["fillet_modes"] = fillet_modes()
+    data["blend_faces"] = blend_faces()
     data["reference_repair"] = reference_repair()
     data["history"] = history()
     data["folders"] = folder_cases()
@@ -1700,7 +1762,9 @@ if __name__ == "__main__":
     parser.add_argument("--navigation-only", action="store_true")
     parser.add_argument("--folders-only", action="store_true")
     parser.add_argument("--reorder-only", action="store_true")
+    parser.add_argument("--blend-faces-only", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     run(args.output, args.reload_web, args.edit_only, args.history_only, args.solids_only, args.dimensions_only,
-        args.projects_only, args.toolbar_only, args.navigation_only, args.folders_only, args.reorder_only)
+        args.projects_only, args.toolbar_only, args.navigation_only, args.folders_only, args.reorder_only,
+        args.blend_faces_only)

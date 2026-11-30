@@ -22,6 +22,20 @@ try {
   await page.locator("#variable-dialog").waitFor({state:"hidden"});
   await page.locator("#features [data-feature]").filter({hasText:"#"+name+" ="}).waitFor();
  }
+ async function pickDemoTopEdge(){
+  await page.locator("#solid-dialog").waitFor({state:"visible"});
+  assert.equal(await page.locator("#solid-edge-picks .solid-edge-choice").count(),0);
+  await menuCommand("view-top");
+  await page.waitForFunction(()=>{
+   const {position,target}=JSON.parse(document.body.dataset.camera);
+   return Math.hypot(position[0]-target[0],position[1]-target[1])<.001&&position[2]>target[2];
+  });
+  const {target}=JSON.parse(await page.locator("body").getAttribute("data-camera"));
+  const scene=await page.locator("#view > canvas").first().boundingBox(),ruler=page.locator("#scale-bar");
+  const scale=(await ruler.locator("span").boundingBox()).width/parseFloat(await ruler.locator("b").textContent());
+  await page.mouse.click(scene.x+scene.width/2+(40-target[0])*scale,scene.y+scene.height/2-(15-target[1])*scale);
+  await page.locator("#solid-edge-picks .solid-edge-choice").waitFor();
+ }
  async function save(){const pending=page.waitForEvent("download",{timeout:90000});await menuCommand("save");return fs.readFile(await (await pending).path());}
  async function open(data){
   await page.locator("#file").setInputFiles({name:"test.fshape",mimeType:"application/json",buffer:data});
@@ -571,11 +585,11 @@ try {
  await page.locator("#solid-cancel").click();
  console.log("PASS surface and thin open-sketch profiles; full revolve preview");
  await menuCommand("demo");await volume(12000);
- await page.locator("#fillet").click();await page.locator("#solid-edges").selectOption({index:0});await page.locator("#solid-variable").check();
+ await page.locator("#fillet").click();await pickDemoTopEdge();await page.locator("#solid-variable").check();
  await page.locator("#solid-value").fill("1");await page.locator("#solid-radius2").fill(".5");
  await page.waitForFunction(()=>Number(document.body.dataset.previewVolume)>11000&&Number(document.body.dataset.previewVolume)<12000);
  await page.locator("#solid-cancel").click();
- await page.locator("#chamfer").click();await page.locator("#solid-edges").selectOption({index:0});await page.locator("#solid-chamfer-type").selectOption("two");await page.locator("#solid-distance2").fill(".5");
+ await page.locator("#chamfer").click();await pickDemoTopEdge();await page.locator("#solid-chamfer-type").selectOption("two");await page.locator("#solid-distance2").fill(".5");
  await page.waitForFunction(()=>Number(document.body.dataset.previewVolume)>11000&&Number(document.body.dataset.previewVolume)<12000);
  await page.locator("#solid-apply").click();await page.waitForFunction(()=>document.querySelector("#solid-dialog").hidden);await noError();
  const blend=JSON.parse((await save()).toString()).features.at(-1);assert.equal(blend.params.type,"two");assert.equal(blend.params.distance2,.5);
@@ -788,7 +802,7 @@ try {
  assert.equal(aresult.features[1].type,"measure_value");assert.equal(aresult.features[2].params.depth,"#depth_var * 2");
  console.log("PASS draggable solid arrow, profile roundtrip and native variable expression");
  await menuCommand("demo");await volume(12000);
- await page.locator("#fillet").click();await page.locator("#solid-edges").selectOption({index:0});await page.locator("#solid-value").fill("100");
+ await page.locator("#fillet").click();await pickDemoTopEdge();await page.locator("#solid-value").fill("100");
  await page.locator("#preview-error").waitFor({state:"visible"});await page.locator('#solid-manipulators [data-arrow-key="value"]').waitFor({state:"visible"});
  await page.locator("#solid-value").fill("1");
  await page.waitForFunction(()=>Number(document.body.dataset.previewVolume)>11000&&Number(document.body.dataset.previewVolume)<12000);

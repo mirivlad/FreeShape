@@ -223,6 +223,14 @@ def compare(output):
             assert math.isclose(qt, web, abs_tol=.01), (key, qt, web)
             lines.append(f"| {key} | {qt:.3f} | {web:.3f} |")
 
+    if "blend_faces" in desktop or "blend_faces" in browser:
+        qt_cases, web_cases = desktop["blend_faces"], browser["blend_faces"]
+        assert qt_cases.keys() == web_cases.keys()
+        lines += ["", "## Blend by clicking a face", "", "| Case | Qt, mm³ | Chromium, mm³ |", "| --- | --- | --- |"]
+        for key, qt in qt_cases.items():
+            web = web_cases[key]
+            assert math.isclose(qt, web, abs_tol=.01), (key, qt, web)
+            lines.append(f"| {key} | {qt:.3f} | {web:.3f} |")
     if desktop.get("fillet_modes") and browser.get("fillet_modes"):
         qt = desktop["fillet_modes"]["variable_mm3"]
         web = browser["fillet_modes"]["variable_mm3"]

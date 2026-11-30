@@ -915,6 +915,42 @@ try{
   assert.equal((await err.textContent()).trim(),"");
   return {repaired_mm3:Number(await page.locator("body").getAttribute("data-volume"))};
  }
+ async function blendFaces(){
+  const results={},scene=page.locator("#view > canvas").first(),dialog=page.locator("#solid-dialog");
+  const source=fileURLToPath(new URL("./stop_slab.fshape",import.meta.url));
+  const picked=expected=>page.waitForFunction(count=>document.querySelectorAll("#solid-edge-picks .solid-edge-choice").length===count,expected);
+  for(const kind of ["fillet","chamfer"])for(const preselect of [false,true]){
+   const name=kind+(preselect?"-before":"-after");
+   await openDocument(source);await volume(12000);await documentMenu("view-top");await cubeFaces("top");
+   const face=await modelPixel([30,14,40],"top"),edge=await modelPixel([40,14,40],"top");
+   if(preselect)await page.mouse.click(...face);
+   await page.locator("#"+kind).click();await dialog.waitFor({state:"visible"});
+   await page.locator("#solid-value").fill("1.5");
+   assert.deepEqual(await page.locator("#solid-pick option").evaluateAll(options=>options.map(o=>o.value)),["edge"]);
+   if(!preselect){
+    const before=await scene.screenshot();
+    await page.mouse.move(...face);await capture(`E-blend-${kind}-face-hover`);
+    assert(!before.equals(await scene.screenshot()),"Face boundary hover should be visible");
+    await page.mouse.click(...face);
+   }
+   await picked(4);
+   await page.mouse.click(...edge);await picked(3);
+   await page.mouse.click(...edge);await picked(4);
+   await page.locator("#solid-edges-clear").click();await picked(0);
+   await page.mouse.click(...face);await picked(4);
+   await page.waitForFunction(()=>{
+    const v=Number(document.body.dataset.previewVolume);
+    return v>11000&&v<12000;
+   });
+   const expected=Number(await page.locator("body").getAttribute("data-preview-volume"));
+   await capture(`E-blend-${name}-preview`);
+   await page.locator("#solid-apply").click();await volume(expected);await dialog.waitFor({state:"hidden"});
+   const saved=JSON.parse(await saveDocument()).features.at(-1);
+   assert.equal(saved.type,kind);assert.equal(saved.params.edges.length,4);
+   results[name]=expected;
+  }
+  return results;
+ }
  async function clickAway(){
   const results={};
   for(const [name,initialValue,count] of [["valid","3",2],["invalid","100",1]]){
@@ -1217,7 +1253,10 @@ try{
  await documentMenu("new");
  await page.waitForFunction(()=>document.body.dataset.status==="Готово");
  await capture("A-01-document");
- if(process.argv.includes("--folders-only")||process.argv.includes("--reorder-only")){
+ if(process.argv.includes("--blend-faces-only")){
+  const blend_faces=await blendFaces();
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,blend_faces},null,2));
+ }else if(process.argv.includes("--folders-only")||process.argv.includes("--reorder-only")){
   const folders=await folderCases();
   const reorder=process.argv.includes("--reorder-only")?await reorderCases():null;
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,folders,...(reorder?{reorder}:{})},null,2));
@@ -1486,6 +1525,7 @@ try{
  }
  const plate=process.env.CAD_EXAMPLES?await mountingPlate():null;
  const fillet_modes=plate?await filletModes():null;
+ const blend_faces=await blendFaces();
  const reference_repair=plate?await referenceRepair():null;
  const history=process.env.CAD_EXAMPLES?await historyCases():{};
  const folders=process.env.CAD_EXAMPLES?await folderCases():null;
@@ -1497,7 +1537,7 @@ try{
  const revolve_references={...await revolveReferences(),edge_axis_mm3:await revolveEdgeAxis()};
  const variables=await variableCases(),manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases();
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
-  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,variables,manual_constraints,manual_dimensions,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
+  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,variables,manual_constraints,manual_dimensions,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
  }
 }finally{
  await browser.close();

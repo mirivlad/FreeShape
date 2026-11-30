@@ -119,6 +119,15 @@
 #folder-name-dialog form,#folder-name-dialog label{display:grid;gap:8px}
 #folder-name-dialog form>div{display:flex;justify-content:flex-end;gap:6px}
 #folder-name{padding:5px 7px;border:1px solid var(--border);border-radius:3px}
+.solid-pick-heading{display:flex;align-items:center;justify-content:space-between}
+#solid-edges-label{border:1px solid #2877d4;background:#f0f7ff;color:#4b5563;padding:5px 6px}
+#solid-edge-picks{max-height:124px;overflow:auto}
+.solid-edge-empty{padding:4px 5px;color:#798495}
+.solid-edge-choice{display:flex;align-items:center;justify-content:space-between;padding-left:5px;min-height:20px;color:var(--ink)}
+#solid-edges-clear,.solid-edge-choice button{border:0;background:none;padding:0 6px;font-size:16px}
+#solid-edges-clear:hover,.solid-edge-choice button:hover{background:#e0eaf8}
+#solid-dialog:is([data-kind=fillet],[data-kind=chamfer]) #solid-value-row{display:flex;align-items:center;justify-content:space-between}
+#solid-dialog:is([data-kind=fillet],[data-kind=chamfer]) #solid-value{width:110px;text-align:right}
 #rollback-line{position:relative;height:12px;margin:0 9px;padding:0;border:0;background:none;cursor:ns-resize;touch-action:none}
 #rollback-line:disabled{opacity:1;cursor:default}
 #rollback-line::before{content:"";position:absolute;inset:4px 0;border-radius:2px;background:#236fd0}
