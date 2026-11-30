@@ -475,6 +475,48 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         dialog_action("cancel")
         return results
 
+    def extrude_scope():
+        results = {}
+        fixture = json.loads(Path(__file__).with_name("stop_slab.fshape").read_text(encoding="utf-8"))
+        fixture["features"][2]["params"]["copy"] = True
+        filename = output / "scope-slab-qt.fshape"
+        filename.write_text(json.dumps(fixture), encoding="utf-8")
+        window.open_any(str(filename))
+        for mode, wanted in (("add", 24000 + 750 * math.pi), ("remove", 24000 - 125 * math.pi),
+                             ("intersect", 12000 + 125 * math.pi)):
+            assert not window.doc.errors and abs(volume() - 24000) < 1e-5
+            QTest.mouseClick(toolbar("extrude"), Qt.LeftButton)
+            QTest.qWait(350)
+            choose_feature(window.doc.features[-1]["id"])
+            button = next(b for b in window.dialog.findChildren(QToolButton, "segment")
+                          if b.isVisible() and b.property("value") == mode)
+            QTest.mouseClick(button, Qt.LeftButton)
+            type_value(window.dialog.widgets["depth"], 35)
+            field = window.dialog.fields["scope_sel"]
+            listing = window.left.parts
+            upper = next(listing.item(i) for i in range(listing.count())
+                         if listing.item(i).data(ROLE_ID) == "F3:p1")
+            if field.items:
+                QTest.mouseClick(field.clear_btn, Qt.LeftButton)
+            QTest.mouseClick(field, Qt.LeftButton, pos=QPoint(5, 4))
+            QTest.mouseClick(listing.viewport(), Qt.LeftButton, pos=listing.visualItemRect(upper).center())
+            capture(f"E-extrude-scope-{mode}")
+            assert any(key == "scope_sel" for (key, _), _ in window.dialog.overlays())
+            QTest.mouseClick(window.dialog.fields["profiles"], Qt.LeftButton, pos=QPoint(5, 4))
+            assert all(key != "scope_sel" for (key, _), _ in window.dialog.overlays())
+            capture(f"E-extrude-scope-{mode}-preview")
+            assert window.dialog.feature["params"]["scope"] == ["F3:p1"], field.items
+            assert not window.dialog.err.isVisible(), window.dialog.err.text()
+            measured = sum(K.volume(shape) for shape in view.part_shapes.values())
+            assert abs(measured - wanted) < .01, (mode, measured, wanted)
+            dialog_action("ok")
+            assert window.doc.features[-1]["params"]["scope"] == ["F3:p1"]
+            assert abs(volume() - wanted) < .01
+            results["scope-" + mode] = measured
+            QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+            QTest.qWait(250)
+        return results
+
     def open_profile_cases(tool="extrude"):
         new_document()
         sketch_setup()
@@ -585,6 +627,43 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         dialog_action("ok")
         assert not window.doc.errors and abs(volume() - both) < .001
         return {"line_axis_mm3": full, "plane_mm3": quarter, "mirrored_mm3": both}
+
+    def revolve_edge_axis():
+        window.open_any(str(output / "scope-slab-qt.fshape"))
+        assert not window.doc.errors and abs(volume() - 24000) < 1e-5
+        sketch_setup("Front")
+        activate_tool("rect")
+        click_at((10, 12))
+        click_at((20, 22))
+        for size in (10, 10):
+            editor = window.sketcher._editor
+            type_value(editor, size)
+            QTest.keyClick(editor, Qt.Key_Return)
+        activate_tool("dimension")
+        click_at((0, 0))
+        click_at((10, 12))
+        click_at((5, -5))
+        editor = window.sketcher._editor
+        type_value(editor, 10)
+        QTest.keyClick(editor, Qt.Key_Return)
+        dialog_action("ok")
+        QTest.mouseClick(toolbar("iso"), Qt.LeftButton)
+        QTest.qWait(550)
+        QTest.mouseClick(toolbar("revolve"), Qt.LeftButton)
+        QTest.qWait(350)
+        choose_feature(window.doc.features[-1]["id"])
+        axis_field = window.dialog.fields["axis_sel"]
+        QTest.mouseClick(axis_field, Qt.LeftButton, pos=axis_field.rect().center())
+        x, y = view.cam.to_screen((0, 0, 35))[:2]
+        QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(round(x), round(y)))
+        capture("E-revolve-model-edge-axis")
+        axis = window.dialog.feature["params"]["axis"]
+        assert axis["kind"] == "edge" and axis["edge"]["part"] == "F3:p1", axis
+        assert not window.dialog.err.isVisible(), window.dialog.err.text()
+        expected = 24000 + 3000 * math.pi
+        dialog_action("ok")
+        assert not window.doc.errors and abs(volume() - expected) < .01
+        return volume()
 
     def revolve_cases():
         new_document()
@@ -979,9 +1058,9 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
     if solids_only:
-        data = {"actions": actions, "revolve": revolve_cases(), "extrude_targets": extrude_targets(),
+        data = {"actions": actions, "revolve": revolve_cases(), "extrude_targets": extrude_targets() | extrude_scope(),
                 "open_profile": open_profile_cases(), "open_revolve": open_profile_cases("revolve"),
-                "revolve_references": revolve_references(),
+                "revolve_references": revolve_references() | {"edge_axis_mm3": revolve_edge_axis()},
                 "valid_gl": view.isValid(),
                 "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -1144,10 +1223,10 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["reference_repair"] = reference_repair()
     data["history"] = history()
     data["revolve"] = revolve_cases()
-    data["extrude_targets"] = extrude_targets()
+    data["extrude_targets"] = extrude_targets() | extrude_scope()
     data["open_profile"] = open_profile_cases()
     data["open_revolve"] = open_profile_cases("revolve")
-    data["revolve_references"] = revolve_references()
+    data["revolve_references"] = revolve_references() | {"edge_axis_mm3": revolve_edge_axis()}
     data["manual_constraints"] = manual_constraints()
     data["manual_dimensions"] = dimension_cases()
     (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")

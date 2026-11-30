@@ -382,3 +382,10 @@ Sketch waits for a plane or planar face when there is no valid preselection.
 The three standard planes can be selected in the workbench or model tree.
 Escape cancels the choice. When a plane is edge-on, it leaves the visible
 model face available for picking.
+
+## 0.4.1-preview.12 — operation picking
+
+Solid dialogs start in their first geometry-picking mode. A selected merge
+scope is highlighted only while its field is active. The paired audit covers
+scoped Add, Remove and Intersect and Revolve about a model edge. Moving off a
+standard plane clears its hover highlight during sketch plane selection.

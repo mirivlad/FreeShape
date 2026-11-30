@@ -353,6 +353,7 @@ function modelFacePicking(){
  return ["target","target2"].includes(mode)&&$("solid-end"+(mode==="target2"?"2":"")).value!=="up_to_vertex";
 }
 function updateModelHover(){
+ hoverFrame=0;
  if(choosingSketchPlane()&&hoverPoint&&!down&&!busy){
   modelRay(...hoverPoint);
   const face=raycaster.intersectObjects(pickables,false)[0];
@@ -361,7 +362,6 @@ function updateModelHover(){
   showHoverFace(hovered?null:face,false);
   return;
  }
- hoverFrame=0;
  if(!hoverPoint||down||busy||sketchEditor.active||!modelFacePicking()&&!modelEdgePicking()&&!modelPointPicking()){clearModelHover();return;}
  if(viewCycle&&Math.hypot(hoverPoint[0]-viewCycle.x,hoverPoint[1]-viewCycle.y)<4)return;
  viewCycle=null;
@@ -702,7 +702,7 @@ async function openSolid(kind,id=null){
  let ctx;try{ctx=await call("solid_context",{kind,id});}catch(e){error(e);return;}finally{busy=false;buttons();}
  solidContext=ctx;solidEdit=id;solidAutoOp=!id;solidAutoDirection=false;solidVars=[];solidVarOffer=null;solidDefaults.clear();$("solid-new-variable").hidden=true;
  if(id){solidOriginal=current;renderModel({...current,meshes:ctx.meshes,sketch_regions:ctx.sketch_regions,sketch_curves:ctx.sketch_curves,parts:ctx.catalog.parts});}
- solidKind=kind;$("edit").hidden=true;solidProfiles=new Map();$("solid-regions").dataset.sketch="";
+ solidKind=kind;$("solid-pick").replaceChildren();$("edit").hidden=true;solidProfiles=new Map();$("solid-regions").dataset.sketch="";
  updateFeatureHighlight();
  const title={extrude:"Выдавливание",revolve:"Вращение",fillet:"Скругление",chamfer:"Фаска"}[kind];
  $("solid-icon").src="icons/"+kind+".png";$("solid-title").textContent=(id?"Изменить: ":"")+title;
@@ -835,10 +835,11 @@ function nearOutline(vertices,x,y){
 }
 function drawSolidSelection(){
  const visible=id=>!$(id).closest("[hidden]");
+ const mode=$("solid-pick").value;
  const faces=profileMode()?(visible("solid-faces")?vals("solid-faces"):[]):vals("solid-edge-faces");
  const curves=profileMode()&&visible("solid-curves")?vals("solid-curves"):[];
  const edges=profileMode()?curves.filter(r=>r.kind==="edge"):vals("solid-edges");
- const parts=new Set(visible("solid-scope")?vals("solid-scope"):[]);
+ const parts=new Set(mode==="scope"&&visible("solid-scope")?vals("solid-scope"):[]);
  const half=span*.24;
  for(const ref of curves){
   if(ref.kind==="region_edge")outline(current.sketch_regions[ref.sketch]?.[ref.index]?.edges[ref.edge]||[]);
@@ -856,7 +857,7 @@ function drawSolidSelection(){
   const target=val(id);
   if(!target)continue;
   if(target.kind==="face")faces.push(target);
-  if(target.kind==="part")parts.add(target.id);
+  if(target.kind==="part"&&mode===(id==="solid-target"?"target":"target2"))parts.add(target.id);
   if(target.kind==="plane")outline(planeOutline(target));
   if(target.kind==="vertex"||target.kind==="sketch_point"){
    const point=target.kind==="vertex"?current.meshes.find(m=>m.id===target.part)?.points[target.index]:
@@ -1000,7 +1001,11 @@ $("solid-creation").onchange=()=>{moveSolidProfiles($("solid-creation").value);}
 $("solid-axis").onchange=()=>{$("solid-axis-std").value="";};
 $("solid-axis-std").onchange=()=>{$("solid-axis").value="";};
 
-for(const [id,mode] of Object.entries({"solid-faces":"profile","solid-curves":"curve","solid-axis":"axis","solid-target":"target","solid-target2":"target2","solid-scope":"scope","solid-edges":"edge","solid-edge-faces":"edge_face"}))$(id).addEventListener("focus",()=>{if([...$("solid-pick").options].some(o=>o.value===mode))$("solid-pick").value=mode;});
+for(const [id,mode] of Object.entries({"solid-faces":"profile","solid-curves":"curve","solid-axis":"axis","solid-target":"target","solid-target2":"target2","solid-scope":"scope","solid-edges":"edge","solid-edge-faces":"edge_face"}))$(id).addEventListener("focus",()=>{
+ if($("solid-pick").value!==mode&&[...$("solid-pick").options].some(o=>o.value===mode)){
+  $("solid-pick").value=mode;syncSolidHighlights();
+ }
+});
 $("solid-dialog").addEventListener("input",schedulePreview);
 $("solid-dialog").addEventListener("change",()=>{saveRegionChecks();solidVisibility();syncSolidHighlights();schedulePreview();});
 $("solid-cancel").onclick=closeSolid;

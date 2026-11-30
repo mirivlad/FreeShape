@@ -205,6 +205,45 @@ try{
   await page.locator("#solid-cancel").click();
   return results;
  }
+ async function openScopeSlab(){
+  const fixture=JSON.parse(await fs.readFile(new URL("./stop_slab.fshape",import.meta.url),"utf8"));
+  fixture.features[2].params.copy=true;
+  await openDocument({name:"scope-slab.fshape",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(fixture))});
+  await volume(24000);
+ }
+ async function extrudeScope(){
+  const results={};
+  await openScopeSlab();
+  for(const [mode,wanted] of [["add",24000+750*Math.PI],["remove",24000-125*Math.PI],["intersect",12000+125*Math.PI]]){
+   await volume(24000);
+   await page.locator("#extrude").click();await page.locator("#solid-dialog").waitFor({state:"visible"});
+   await page.locator("#features [data-feature]").last().click();
+   await page.locator(`[data-solid-segment="solid-op:${mode}"]`).click();
+   await page.locator("#solid-value").fill("35");
+   const scope=page.locator("#solid-scope");
+   await scope.selectOption([]);
+   await scope.focus();
+   await page.locator('[data-part="F3:p1"]').click();
+   assert.deepEqual(await scope.locator("option:checked").evaluateAll(nodes=>nodes.map(node=>JSON.parse(node.value))),["F3:p1"]);
+   await page.waitForFunction(v=>Math.abs(Number(document.body.dataset.previewVolume)-v)<.01,wanted);
+   await capture(`E-extrude-scope-${mode}`);
+   const viewport=page.locator("#view > canvas").first();
+   const highlighted=await viewport.screenshot();
+   const frame=await page.locator("body").getAttribute("data-renders");
+   await page.locator("#solid-faces").focus();
+   await page.waitForFunction(previous=>document.body.dataset.renders!==previous,frame);
+   assert.equal(await page.locator("#solid-pick").inputValue(),"profile");
+   assert(!highlighted.equals(await viewport.screenshot()),"Scope highlight stayed over the preview");
+   await capture(`E-extrude-scope-${mode}-preview`);
+   await page.locator("#solid-apply").click();await volume(wanted);
+   const saved=JSON.parse(await saveDocument()).features.at(-1);
+   assert.deepEqual(saved.params.scope,["F3:p1"]);
+   results["scope-"+mode]=Number(await page.locator("body").getAttribute("data-volume"));
+   await page.locator("#undo").click();
+   await volume(24000);
+  }
+  return results;
+ }
  async function openProfileCases(tool="extrude"){
   await documentMenu("new");await volume(0);await startSketch();await activateTool("line");
   const initial=await page.locator("#sk-info").getAttribute("data-revision");
@@ -280,6 +319,34 @@ try{
   const both=await preview(full/2,"E-revolve-axis-plane-symmetric");
   await page.locator("#solid-apply").click();await volume(both);
   return {line_axis_mm3:full,plane_mm3:quarter,mirrored_mm3:both};
+ }
+ async function revolveEdgeAxis(){
+  await openScopeSlab();await startSketch("Front");await activateTool("rect");
+  await page.mouse.click(...await pixel(10,12));await page.mouse.click(...await pixel(20,22));
+  for(const value of ["10","10"]){
+   const before=await page.locator("#sk-info").getAttribute("data-revision");
+   await offer.fill(value);await offer.press("Enter");await waitSketchRevision(before);
+  }
+  await activateTool("dimension");
+  for(const point of [[0,0],[10,12],[5,-5]])await page.mouse.click(...await pixel(...point));
+  const before=await page.locator("#sk-info").getAttribute("data-revision");
+  const editor=page.locator("#dimension-overlay input");
+  await editor.fill("10");await editor.press("Enter");await waitSketchRevision(before);
+  await page.locator("#sk-finish").click();await cv.waitFor({state:"hidden"});
+  await documentMenu("view-iso");
+  await page.locator("#revolve").click();await page.locator("#solid-dialog").waitFor({state:"visible"});
+  await page.locator("#features [data-feature]").last().click();
+  const axis=page.locator("#solid-axis");await axis.focus();
+  await page.mouse.click(...await modelPixel([0,0,35],"iso"));
+  const selected=JSON.parse(await axis.inputValue());
+  assert.equal(selected.kind,"edge");assert.equal(selected.part,"F3:p1");
+  const expected=24000+3000*Math.PI;
+  await page.waitForFunction(v=>Math.abs(Number(document.body.dataset.previewVolume)-v)<.01,expected);
+  await capture("E-revolve-model-edge-axis");
+  await page.locator("#solid-apply").click();await volume(expected);
+  const saved=JSON.parse(await saveDocument()).features.at(-1);
+  assert.equal(saved.params.axis.edge.part,"F3:p1");
+  return Number(await page.locator("body").getAttribute("data-volume"));
  }
  async function revolveCases(){
   await documentMenu("new");await volume(0);await startSketch();
@@ -792,8 +859,8 @@ try{
   const manual_dimensions=await dimensionCases();
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,manual_constraints,manual_dimensions},null,2));
  }else if(process.argv.includes("--solids-only")){
-  const revolve=await revolveCases(),extrude_targets=await extrudeTargets(),open_profile=await openProfileCases();
-  const open_revolve=await openProfileCases("revolve"),revolve_references=await revolveReferences();
+  const revolve=await revolveCases(),extrude_targets={...await extrudeTargets(),...await extrudeScope()},open_profile=await openProfileCases();
+  const open_revolve=await openProfileCases("revolve"),revolve_references={...await revolveReferences(),edge_axis_mm3:await revolveEdgeAxis()};
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,revolve,extrude_targets,open_profile,open_revolve,revolve_references},null,2));
  }else if(process.argv.includes("--history-only")){
   const history=await historyCases();
@@ -836,7 +903,17 @@ try{
  await documentMenu("view-top");await cubeFaces("top");
  await sketchButton.click();
  await planeDialog.waitFor({state:"visible"});
- await page.mouse.click(scene.x+scene.width/2+60,scene.y+scene.height/2+55);
+ const planePoint=[scene.x+scene.width/2+60,scene.y+scene.height/2+55];
+ const canvas=page.locator("#view > canvas").first(),unhovered=await canvas.screenshot();
+ async function movePlanePointer(x,y){
+  const frame=await page.locator("body").getAttribute("data-renders");
+  await page.mouse.move(x,y);
+  await page.waitForFunction(previous=>document.body.dataset.renders!==previous,frame);
+  return canvas.screenshot();
+ }
+ assert(!unhovered.equals(await movePlanePointer(...planePoint)));
+ assert(unhovered.equals(await movePlanePointer(scene.x+scene.width-40,scene.y+scene.height-40)));
+ await page.mouse.click(...planePoint);
  await cv.waitFor({state:"visible"});
  assert.equal(await page.locator("#sk-plane").textContent(),"Top");
  await capture("A-sketch-plane-from-viewport");
@@ -1032,10 +1109,10 @@ try{
  const reference_repair=plate?await referenceRepair():null;
  const history=process.env.CAD_EXAMPLES?await historyCases():{};
  const revolve=await revolveCases();
- const extrude_targets=await extrudeTargets();
+ const extrude_targets={...await extrudeTargets(),...await extrudeScope()};
  const open_profile=await openProfileCases();
  const open_revolve=await openProfileCases("revolve");
- const revolve_references=await revolveReferences();
+ const revolve_references={...await revolveReferences(),edge_axis_mm3:await revolveEdgeAxis()};
  const manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases();
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
   volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,drawing,click_away,projects,history,revolve,extrude_targets,open_profile,open_revolve,revolve_references,manual_constraints,manual_dimensions,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
