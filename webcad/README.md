@@ -410,3 +410,10 @@ Click feature rows to add or remove them, or Shift-click to select a range.
 The viewport highlights their combined faces. Copy, paste and group deletion
 use the same native feature IDs and transactions as the desktop application.
 Pasted dependencies point to the corresponding copies.
+
+## 0.4.1-preview.16 — fixed variables
+
+The Variable toolbar button opens a compact editor with the four fixed
+desktop types. Lengths and angles accept their own input unit. The CAD
+worker displays the evaluated value and reports invalid expressions.
+Double-click a variable to edit it and rebuild operations that use it.

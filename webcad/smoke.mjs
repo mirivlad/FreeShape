@@ -12,6 +12,16 @@ try {
  async function volume(v,tol=1){await page.waitForFunction(([v,tol])=>Math.abs(Number(document.body.dataset.volume)-v)<tol&&document.body.dataset.status==="Готово"||document.querySelector("#errors").textContent.trim().length>0,[v,tol],{timeout:30000}).catch(async e=>{throw Error("Expected volume "+v+"; got "+await page.locator("body").getAttribute("data-volume")+"; status "+await page.locator("#status").textContent()+"; "+await page.locator("#errors").textContent(),{cause:e});});await noError();assert(Math.abs(Number(await page.locator("body").getAttribute("data-volume"))-v)<tol);}
  async function ready(){await page.waitForFunction(()=>document.body.dataset.ready!==undefined,{},{timeout:240000});assert.equal(await page.locator("body").getAttribute("data-ready"),"true",await page.locator("#errors").textContent());}
  async function menuCommand(id){const button=page.locator("#"+id);if(!(await button.isVisible()))await button.locator("xpath=ancestor::details[1]/summary").click();await button.click();}
+ async function createVariable(name,kind,expression){
+  await menuCommand("variable");
+  await page.locator("#variable-dialog").waitFor({state:"visible"});
+  await page.locator("#variable-name").fill(name);
+  await page.locator("#variable-type").selectOption(kind);
+  await page.locator("#variable-expression").fill(expression);
+  await page.locator("#variable-apply").click();
+  await page.locator("#variable-dialog").waitFor({state:"hidden"});
+  await page.locator("#features [data-feature]").filter({hasText:"#"+name+" ="}).waitFor();
+ }
  async function save(){const pending=page.waitForEvent("download",{timeout:90000});await menuCommand("save");return fs.readFile(await (await pending).path());}
  async function open(data){
   await page.locator("#file").setInputFiles({name:"test.fshape",mimeType:"application/json",buffer:data});
@@ -475,8 +485,7 @@ try {
  assert(Math.abs(moved.points[ml.p1][0]+25)<.15);assert(Math.abs(moved.points[ml.p1][1]+20)<.15);
  console.log("PASS window and crossing selection, live native entity drag and undo/redo");
  await menuCommand("new");await volume(0);
- let prompts=["width","20"];const answerDialog=async dialog=>dialog.accept(prompts.shift());
- page.on("dialog",answerDialog);await menuCommand("variable");await page.waitForFunction(()=>document.querySelector("#features").textContent.includes("#width"));page.off("dialog",answerDialog);
+ await createVariable("width","fixed_length","20");
  await beginSketch();
  await sketchTool("line");await conAt(-30,-10,true);await conAt(-10,-10,true);await objects(1);
  await page.locator("#sk-offer-value").fill("#width + 5 mm");await page.locator("#sk-offer-value").press("Enter");
@@ -905,10 +914,7 @@ try {
  console.log("PASS elliptical arc preserves its native minor radius");
 
  await menuCommand("new");await volume(0);
- let markInput=["mark",'"Ф8"'];const setMark=async d=>d.accept(markInput.shift());
- page.on("dialog",setMark);await menuCommand("variable");
- await page.waitForFunction(()=>document.querySelector("#features").textContent.includes("#mark"));
- page.off("dialog",setMark);
+ await createVariable("mark","expression",'"Ф8"');
  await beginSketch();
  await sketchTool("text");
  await conAt(-18,-6,true);

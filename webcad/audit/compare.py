@@ -132,6 +132,19 @@ def compare(output):
             for name, faces in qt_faces.items():
                 lines.append(f"| {name} | {sum(map(len, faces.values()))} |")
 
+    if "variables" in desktop or "variables" in browser:
+        qt_values, web_values = desktop["variables"], browser["variables"]
+        assert qt_values.keys() == web_values.keys()
+        lines += ["", "## Variables", "", "| Case | Type | Qt | Chromium |", "| --- | --- | --- | --- |"]
+        for name, qt in qt_values.items():
+            web = web_values[name]
+            assert qt["kind"] == web["kind"], (name, qt, web)
+            if isinstance(qt["value"], str):
+                assert qt["value"] == web["value"], (name, qt, web)
+            else:
+                assert math.isclose(qt["value"], web["value"], abs_tol=1e-7), (name, qt, web)
+            lines.append(f"| {name} | {qt['kind']} | {qt['value']} | {web['value']} |")
+
     if "manual_constraints" in desktop or "manual_constraints" in browser:
         qt_cases, web_cases = desktop["manual_constraints"], browser["manual_constraints"]
         assert qt_cases.keys() == web_cases.keys()

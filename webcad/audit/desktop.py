@@ -85,7 +85,9 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
 
     def sketch_setup(plane="Top"):
         choose_feature(plane)
-        QTest.mouseClick(toolbar("sketch"), Qt.LeftButton)
+        button = toolbar("sketch")
+        window.tool_stack.currentWidget().area.ensureWidgetVisible(button)
+        QTest.mouseClick(button, Qt.LeftButton)
         QTest.qWait(550)
         assert window.sketcher is not None
         view.cam.scale = 1 / 7.5
@@ -1064,6 +1066,59 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             dialog_action("cancel")
         return results
 
+    def variable_cases():
+        new_document()
+
+        def open_dialog():
+            button = toolbar("variable")
+            window.tool_stack.currentWidget().area.ensureWidgetVisible(button)
+            QTest.mouseClick(button, Qt.LeftButton)
+            QTest.qWait(250)
+            assert window.dialog.ftype == "measure_value"
+            return window.dialog.widgets
+
+        def choose(combo, value):
+            QTest.keyClick(combo, Qt.Key_Home)
+            for _ in range(next(i for i in range(combo.count()) if combo.itemData(i) == value)):
+                QTest.keyClick(combo, Qt.Key_Down)
+
+        results = {}
+        for name, kind, expression, unit, expected in (
+            ("span", "fixed_length", "2.5", "cm", 25), ("turn", "fixed_angle", str(math.pi / 2), "rad", 90),
+            ("pieces", "fixed_number", "2*3", None, 6), ("half", "expression", "#span/2", None, 12.5),
+            ("mark", "expression", '"Label A"', None, "Label A"),
+        ):
+            fields = open_dialog()
+            type_value(fields["name"], name)
+            choose(fields["mtype"], kind)
+            if unit:
+                choose(fields["unit" if kind == "fixed_length" else "aunit"], unit)
+            type_value(fields["expr"], expression)
+            capture(f"C-variable-{name}")
+            assert window.dialog.err.isVisible() and window.dialog.err.text().startswith(f"#{name} = "), window.dialog.err.text()
+            dialog_action("ok")
+            value = window.doc.state.vars[name]
+            assert value == expected if isinstance(expected, str) else math.isclose(value, expected, abs_tol=1e-7)
+            results[name] = {"value": value, "kind": window.doc.state.var_kinds[name]}
+        fields = open_dialog()
+        type_value(fields["expr"], "#missing")
+        capture("C-variable-invalid")
+        assert window.dialog.err.isVisible() and "missing" in window.dialog.err.text(), window.dialog.err.text()
+        dialog_action("cancel")
+        choose_feature(window.doc.features[0]["id"], edit=True)
+        type_value(window.dialog.widgets["expr"], 3)
+        dialog_action("ok")
+        assert window.doc.state.vars["span"] == 30 and window.doc.state.vars["half"] == 15
+        results["recomputed"] = {"value": window.doc.state.vars["half"], "kind": window.doc.state.var_kinds["half"]}
+        choose_feature(window.doc.features[3]["id"], edit=True)
+        capture("C-variable-edit-result")
+        dialog_action("cancel")
+        assert open_dialog()["name"].text() == "v"
+        dialog_action("ok")
+        assert open_dialog()["name"].text() == "v2"
+        dialog_action("cancel")
+        return results
+
     def dimension_cases():
         new_document()
         sketch_setup()
@@ -1199,7 +1254,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
     if dimensions_only:
-        data = {"actions": actions, "manual_constraints": manual_constraints(),
+        data = {"actions": actions, "variables": variable_cases(), "manual_constraints": manual_constraints(),
                 "manual_dimensions": dimension_cases(), "valid_gl": view.isValid(), "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
@@ -1379,6 +1434,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["open_revolve"] = open_profile_cases("revolve")
     data["revolve_references"] = revolve_references() | {"edge_axis_mm3": revolve_edge_axis()}
     data["toolbars"] = panel_toolbar
+    data["variables"] = variable_cases()
     data["manual_constraints"] = manual_constraints()
     data["manual_dimensions"] = dimension_cases()
     (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")

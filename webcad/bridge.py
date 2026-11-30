@@ -82,7 +82,10 @@ def summary(d):
             "type": f["type"], "depth": f.get("params", {}).get("depth"),
             "params": {k: v for k, v in f.get("params", {}).items() if k in ("depth", "radius", "distance", "op", "end", "flip", "angle", "name", "expr", "mtype", "unit", "aunit", "creation")},
             "regions": len(d.state.sketches[f["id"]].regions) if f["id"] in d.state.sketches else 0,
-            "suppressed": f.get("suppressed", False)} for f in d.features],
+            "suppressed": f.get("suppressed", False),
+            "label": MV.label(f, d.state) if f["type"] == "measure_value" and not f["name"].startswith("#") else None}
+            for f in d.features],
+            "variable_names": sorted(d.state.vars), "next_variable_title": d.next_name("measure_value"),
             "errors": d.errors, "meshes": meshes, "hidden_sketches":sorted(d.hidden_features & d.state.sketches.keys()),
             "sketch_regions": {fid: sketch_regions_view(sr) for fid, sr in d.state.sketches.items()},"sketch_curves":model_sketch_curves(d.state),
             "volume": sum(abs(float(K.volume(sol))) for p in d.state.parts.values() for sol in K.solids(p.shape))}
@@ -1664,6 +1667,49 @@ def add_solid(req):
     transaction(commit, (f["id"],))
 
 
+def fixed_variable_feature(request):
+    name = str(request["name"]).strip().lstrip("#")
+    expr = str(request["expr"]).strip()
+    if len(name) > 64 or len(expr) > 256:
+        raise ValueError("Variable is too long")
+    fid = request.get("id")
+    index = doc.feature_index(fid) if fid else doc.insert_index()
+    if index is None:
+        raise ValueError("Missing variable")
+    state = doc.state_before(index)
+    if fid:
+        f = copy.deepcopy(doc.feature(fid))
+        if f["type"] != "variable" and not (f["type"] == "measure_value" and f["params"].get("mtype") in MV.FIXED):
+            raise ValueError("Select a fixed variable")
+    else:
+        kind = "measure_value" if request.get("mtype") or is_text_expr(expr, state.vars) else "variable"
+        f = {"id": "", "type": kind, "suppressed": False, "params": F.default_params(kind, state)}
+        if kind == "measure_value":
+            f["params"]["mtype"] = "expression"
+    mtype = request.get("mtype")
+    if mtype is not None:
+        if mtype not in MV.FIXED:
+            raise ValueError("Unknown variable type")
+        unit = request.get("unit", doc.units)
+        aunit = request.get("aunit", "deg")
+        if unit not in dict(MV.LENGTH_UNITS) or aunit not in dict(MV.ANGLE_UNITS):
+            raise ValueError("Unknown variable unit")
+        if f["type"] == "variable":
+            f["params"] = F.default_params("measure_value", state)
+        f["type"] = "measure_value"
+        f["params"].update(mtype=mtype, unit=unit, aunit=aunit)
+    f["params"].update(name=name, expr=expr)
+    title = str(request.get("title", "")).strip()
+    if len(title) > 128:
+        raise ValueError("Variable title is too long")
+    f["name"] = title or f.get("name") or "#" + name
+    if f["type"] == "measure_value":
+        MV.run(state, f)
+    else:
+        F.run_variable(state, f)
+    return f, state
+
+
 def call(request):
     global doc, draft
     start = time.perf_counter()
@@ -1699,23 +1745,20 @@ def call(request):
         if index is not None and (type(index) is not int or not 0 <= index <= len(doc.features)):
             raise ValueError("Invalid paste position")
         FC.paste(doc, payload, index)
-    elif op == "variable":
-        name=str(request["name"]).strip().lstrip("#")
-        expr=str(request["expr"]).strip()
-        if len(name)>64 or len(expr)>256:
-            raise ValueError("Variable is too long")
-        if request.get("id"):
-            f=copy.deepcopy(doc.feature(request["id"]))
-        elif is_text_expr(expr,doc.state.vars):
-            f=doc.make_feature("measure_value")
-            f["params"]["mtype"]="expression"
+    elif op in ("variable", "variable_preview"):
+        f, state = fixed_variable_feature(request)
+        name = f["params"]["name"]
+        if op == "variable_preview":
+            value = state.vars[name]
+            kind = state.var_kinds.get(name)
+            label = MV.value_text(f["params"] if f["type"] == "measure_value" else {"mtype": "expression"},
+                                  value, kind)
+            return {"label": f"#{name} = {label}", "value": value, "kind": kind}
+        if f["id"]:
+            transaction(lambda: doc.replace_feature(f), (f["id"],))
         else:
-            f=doc.make_feature("variable")
-        if f["type"]!="variable" and not (f["type"]=="measure_value" and f["params"].get("mtype") in MV.FIXED):
-            raise ValueError("Select a fixed variable")
-        f["params"].update(name=name,expr=expr)
-        f["name"]="#"+name
-        transaction(lambda: doc.replace_feature(f) if request.get("id") else doc.add_feature(f))
+            f["id"] = doc.new_id()
+            transaction(lambda: doc.add_feature(f), (f["id"],))
     elif op == "depth":
         value = float(request["value"])
         if not math.isfinite(value) or not 0 < value <= 100000:

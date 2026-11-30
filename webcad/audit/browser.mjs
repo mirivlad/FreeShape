@@ -816,6 +816,56 @@ try{
   }
   return results;
  }
+ async function variableCases(){
+  await documentMenu("new");await volume(0);
+  const dialog=page.locator("#variable-dialog"),apply=page.locator("#variable-apply"),result=page.locator("#variable-result");
+  const values={};
+  async function displayed(){
+   await page.waitForFunction(()=>!document.querySelector("#variable-apply").disabled);
+   return JSON.parse(await result.getAttribute("data-value"));
+  }
+  for(const [name,kind,expression,unit,expected] of [
+   ["span","fixed_length","2.5","cm",25],["turn","fixed_angle",String(Math.PI/2),"rad",90],
+   ["pieces","fixed_number","2*3",null,6],["half","expression","#span/2",null,12.5],
+   ["mark","expression",'"Label A"',null,"Label A"],
+  ]){
+   await page.locator("#variable").click();await dialog.waitFor({state:"visible"});
+   assert.equal((await dialog.boundingBox()).width,300);
+   await page.locator("#variable-name").fill(name);
+   await page.locator("#variable-type").selectOption(kind);
+   if(unit)await page.locator(kind==="fixed_length"?"#variable-unit":"#variable-angle-unit").selectOption(unit);
+   await page.locator("#variable-expression").fill(expression);
+   const entry=await displayed();
+   assert(typeof expected==="number"?Math.abs(entry.value-expected)<1e-7:entry.value===expected,name);
+   assert.equal(await page.locator("#variable-unit-label").isVisible(),kind==="fixed_length");
+   assert.equal(await page.locator("#variable-angle-unit-label").isVisible(),kind==="fixed_angle");
+   await capture(`C-variable-${name}`);
+   await apply.click();await dialog.waitFor({state:"hidden"});
+   values[name]=entry;
+  }
+  await page.locator("#variable").click();
+  await page.locator("#variable-expression").fill("#missing");
+  await page.locator("#variable-result.invalid").waitFor({state:"visible"});
+  assert(await apply.isDisabled());
+  await capture("C-variable-invalid");
+  await page.locator("#variable-cancel").click();
+  await page.locator("#features [data-feature]").filter({hasText:"#span ="}).dblclick();
+  await page.locator("#variable-expression").fill("3");
+  assert.equal((await displayed()).value,30);
+  await apply.click();await dialog.waitFor({state:"hidden"});
+  await page.locator("#features [data-feature]").filter({hasText:"#half ="}).dblclick();
+  values.recomputed=await displayed();
+  assert.equal(values.recomputed.value,15);
+  await capture("C-variable-edit-result");
+  await page.locator("#variable-cancel").click();
+  await page.locator("#variable").click();
+  assert.equal(await page.locator("#variable-name").inputValue(),"v");
+  await displayed();await apply.click();await dialog.waitFor({state:"hidden"});
+  await page.locator("#variable").click();
+  assert.equal(await page.locator("#variable-name").inputValue(),"v2");
+  await page.locator("#variable-cancel").click();
+  return values;
+ }
  async function dimensionCases(){
   await documentMenu("new");await volume(0);await startSketch();
   for(const [tool,points] of [
@@ -1000,9 +1050,9 @@ try{
   const plate=await mountingPlate();
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,plate},null,2));
  }else if(process.argv.includes("--dimensions-only")){
-  const manual_constraints=await manualConstraints();
+  const variables=await variableCases(),manual_constraints=await manualConstraints();
   const manual_dimensions=await dimensionCases();
-  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,manual_constraints,manual_dimensions},null,2));
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,variables,manual_constraints,manual_dimensions},null,2));
  }else if(process.argv.includes("--solids-only")){
   const revolve=await revolveCases(),extrude_targets={...await extrudeTargets(),...await extrudeScope()},open_profile=await openProfileCases();
   const open_revolve=await openProfileCases("revolve"),revolve_references={...await revolveReferences(),edge_axis_mm3:await revolveEdgeAxis()};
@@ -1260,9 +1310,9 @@ try{
  const open_profile=await openProfileCases();
  const open_revolve=await openProfileCases("revolve");
  const revolve_references={...await revolveReferences(),edge_axis_mm3:await revolveEdgeAxis()};
- const manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases();
+ const variables=await variableCases(),manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases();
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
-  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,drawing,click_away,projects,history,revolve,extrude_targets,open_profile,open_revolve,revolve_references,manual_constraints,manual_dimensions,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
+  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,drawing,click_away,projects,history,revolve,extrude_targets,open_profile,open_revolve,revolve_references,variables,manual_constraints,manual_dimensions,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
  }
 }finally{
  await browser.close();

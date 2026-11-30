@@ -100,3 +100,15 @@
 #rollback-line:disabled{opacity:1;cursor:default}
 #rollback-line::before{content:"";position:absolute;inset:4px 0;border-radius:2px;background:#236fd0}
 #rollback-line:is(.dragging,:focus-visible)::before{background:#164d9c}
+#variable-dialog{width:300px}
+#variable-dialog .dialog-head{padding-bottom:7px;border-bottom:1px solid #e3e7eb}
+#variable-dialog label{display:flex;align-items:center;gap:6px;color:#4b5563}
+#variable-dialog input,#variable-dialog select{min-width:0;height:28px;margin:0 0 0 auto;padding:4px 7px;border:1px solid var(--border);border-radius:4px;background:#fff}
+#variable-dialog input{width:150px}
+#variable-dialog #variable-title-input{width:auto;flex:1;margin:0;border-color:transparent;font-weight:600}
+#variable-dialog #variable-title-input:focus{border-color:var(--border)}
+#variable-type{width:215px}
+#variable-unit,#variable-angle-unit{width:auto}
+#variable-help{margin-top:8px;color:#24833b}
+#variable-result{min-height:20px;margin-top:8px;color:#24833b;overflow-wrap:anywhere}
+#variable-result.invalid{color:#b42318}
