@@ -540,6 +540,7 @@ function buttons(){const active=sketchEditor?.active;
  }
  $("main-tools").hidden=!!active;
  $("units").disabled=!ready||busy||!!active||!!solidKind||!current;
+ $("variable-menu").disabled=$("variable").disabled;
  $("sketch-plane-cancel").disabled=busy;
 }
 async function request(op,args={}){if(busy)throw Error("Вычисление уже выполняется");if(solidKind&&op!=="solid")closeSolid();if(sketchEditor.active&&!op.startsWith("sketch_"))throw Error("Сначала завершите эскиз");busy=true;buttons();$("errors").textContent="";$("errors").hidden=true;status("Вычисление…");try{const r=await call(op,args);status("Готово");return r;}catch(e){error(e);throw e;}finally{busy=false;buttons();}}
@@ -548,6 +549,20 @@ const diagnosticsPanel=$("errors").parentElement;
 const sketchEditor=new SketchEditor(request,(result,sketchView)=>{
  diagnosticsPanel.append($("errors"));renderModel(result);restoreSketchCamera(sketchView);buttons();
 },error,call,updateScaleBar);
+$("sk-normal").onclick=()=>{
+ if(sketchEditor.active)restoreSketchCamera({frame:sketchEditor.state.frame,center:sketchEditor.center,scale:sketchEditor.scale});
+};
+function featureFromSketch(kind){
+ const editing=sketchEditor.state.id,existing=new Set(current.features.map(f=>f.id));
+ sketchEditor.end("sketch_finish",result=>{
+  const id=editing||result.features.find(f=>f.type==="sketch"&&!existing.has(f.id))?.id;
+  if(!id)return;
+  const row=[...$("features").children].find(b=>b.dataset.feature===id);
+  selectTreeFeature(row,id);
+  openSolid(kind);
+ });
+}
+for(const b of document.querySelectorAll("[data-sketch-feature]"))b.onclick=()=>featureFromSketch(b.dataset.sketchFeature);
 function selectStandardPlane(button){
  $("plane").value=button?.dataset.plane||"";
  for(const row of document.querySelectorAll("[data-plane]"))row.classList.toggle("selected",row===button);
@@ -1022,6 +1037,7 @@ $("variable").onclick=()=>{
  const expr=prompt("Значение или выражение",existing?.params?.expr||"10");if(!expr?.trim())return;
  run("variable",{id:existing?.id,name:name.trim(),expr:expr.trim()});
 };
+$("variable-menu").onclick=()=>$("variable").click();
 $("units").onchange=()=>run("units",{unit:$("units").value});
 $("new").onclick=()=>run("new",{},true);$("demo").onclick=()=>run("demo",{},true);$("open").onclick=()=>$("file").click();
 $("file").onchange=async()=>{const f=$("file").files[0];if(f){if(f.size>100*1024*1024)error("Файл больше 100 МиБ");else await run("open",{content:await f.text()},true);}$("file").value="";};
@@ -1044,6 +1060,22 @@ $("undo").onclick=()=>run("undo");$("redo").onclick=()=>run("redo");
 $("delete").onclick=()=>{if(selected&&confirm("Удалить выбранную операцию? Зависимые операции могут перестать работать."))run("delete",{id:selected});};
 $("rename").onclick=()=>{const f=selectedFeature();if(f){const name=prompt("Название",f.name);if(name?.trim())run("rename",{id:f.id,name:name.trim()});}};
 $("suppress").onclick=()=>{const f=selectedFeature();if(f)run("suppress",{id:f.id,value:!f.suppressed});};
-window.addEventListener("keydown",e=>{if(e.key==="Escape"&&choosingSketchPlane()&&!busy){closeSketchPlanePrompt();return;}if(sketchEditor.active||e.target.matches("input,textarea,select"))return;if(e.ctrlKey&&e.code==="KeyZ"){e.preventDefault();run(e.shiftKey?"redo":"undo");}else if(e.ctrlKey&&e.code==="KeyY"){e.preventDefault();run("redo");}else if(e.ctrlKey&&e.code==="KeyS"){e.preventDefault();run("save");}});
+window.addEventListener("keydown",e=>{
+ if(e.key==="Escape"&&choosingSketchPlane()&&!busy){closeSketchPlanePrompt();return;}
+ if(e.defaultPrevented||e.isComposing||e.target.matches("input,textarea,select,[contenteditable]"))return;
+ if(e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey){
+  const action={KeyS:"sketch",KeyE:"extrude",KeyW:"revolve",KeyF:"fillet"}[e.code];
+  if(action){
+   if(sketchEditor.active){
+    if(action==="extrude"||action==="revolve")featureFromSketch(action);
+   }else $(action).click();
+   return;
+  }
+ }
+ if(sketchEditor.active)return;
+ if(e.ctrlKey&&e.code==="KeyZ"){e.preventDefault();run(e.shiftKey?"redo":"undo");}
+ else if(e.ctrlKey&&e.code==="KeyY"){e.preventDefault();run("redo");}
+ else if(e.ctrlKey&&e.code==="KeyS"){e.preventDefault();run("save");}
+});
 $("offline").onclick=async()=>{if(!("serviceWorker" in navigator)){error("Офлайн-кэш требует HTTPS или localhost");return;}try{status("Подготовка офлайн-кэша…");const registration=await navigator.serviceWorker.register("./sw.js");await navigator.serviceWorker.ready;if(!navigator.serviceWorker.controller){await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error("Офлайн-кэш не активировался")),240000);navigator.serviceWorker.addEventListener("controllerchange",()=>{clearTimeout(timer);resolve();},{once:true});});}status("Офлайн-кэш готов");document.body.dataset.offline="ready";}catch(e){error(e);}};
 try{const info=await call("init");$("runtime").textContent="Python "+info.python+" · OCP "+info.ocp+" · "+info.platform;document.body.dataset.runtime="ready";if(!renderer)throw Error("WebGL недоступен");ready=true;buttons();const result=await run("new",{},true);if(!result)throw Error($("errors").textContent);document.body.dataset.ready="true";}catch(e){error(e);$("hint").textContent="Ядро не запустилось. См. диагностику.";document.body.dataset.ready="false";}

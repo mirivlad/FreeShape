@@ -9,7 +9,7 @@ spec = importlib.util.spec_from_file_location("freeshape_icons", "/src/freeshape
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 out = pathlib.Path("/site/icons")
-names = "part origin plane sketch extrude revolve fillet chamfer undo redo line line_mid rect rect3 hexagon circle arc3 arc_tan conic ellipse_arc spline_cp sk_text point construction dimension horizontal vertical parallel perpendicular tangent normal symmetric equal fix coincident midpoint concentric delete fit iso finish_sketch error history folder variable hole thread shell sweep loft mirror boolean split move linear_pattern circular_pattern derived configs offset_surface thicken rib draft delete_face move_face bounding_box compound explode_part helix measure_value mate_connector sm_base sm_flange ellipse spline polygon polygon_out center_rect arc_center sk_fillet sk_chamfer trim sk_split sk_extend use offset slot sk_mirror sk_lpattern sk_cpattern sk_transform sk_copy".split()
+names = "part origin plane sketch extrude revolve fillet chamfer undo redo line line_mid rect rect3 hexagon circle arc3 arc_tan conic ellipse_arc spline_cp sk_text point construction dimension horizontal vertical parallel perpendicular tangent normal symmetric equal fix coincident midpoint concentric delete normal_to fit iso finish_sketch error history folder variable hole thread shell sweep loft mirror boolean split move linear_pattern circular_pattern derived configs offset_surface thicken rib draft delete_face move_face bounding_box compound explode_part helix measure_value mate_connector sm_base sm_flange ellipse spline polygon polygon_out center_rect arc_center sk_fillet sk_chamfer trim sk_split sk_extend use offset slot sk_mirror sk_lpattern sk_cpattern sk_transform sk_copy".split()
 module.export_builtin(names, str(out), size=64)
 pm = QPixmap(64, 64)
 pm.fill(Qt.transparent)
@@ -18,7 +18,8 @@ p.setRenderHint(QPainter.Antialiasing)
 p.scale(2, 2)
 p.setPen(Qt.NoPen)
 p.setBrush(QColor("#3b4250"))
-p.drawPolygon(QPolygonF([QPointF(7,3), QPointF(7,26), QPointF(13,20), QPointF(18,30), QPointF(22,28), QPointF(17,18), QPointF(26,18)]))
+p.drawPolygon(QPolygonF([QPointF(10, 5), QPointF(10, 25), QPointF(15, 20), QPointF(19, 28),
+                         QPointF(22, 26.5), QPointF(18, 19), QPointF(24, 19)]))
 p.end()
 assert pm.save(str(out / "select.png"))
 for name in names + ["select"]:

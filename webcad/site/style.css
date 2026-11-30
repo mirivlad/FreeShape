@@ -83,3 +83,13 @@
 
 #sketch-plane-labels{position:absolute;inset:0;z-index:2;pointer-events:none}
 #sketch-plane-labels span{position:absolute;top:0;left:0;color:#3f6194;font-size:11px}
+
+.toolbar .tool img{width:26px;height:26px;flex:none}
+#sketch-tools{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+#sketch-tools .tool-group{flex:none}
+.sk-split{display:inline-flex;align-items:center}
+.sk-split .tool-menu>summary{height:30px;padding:0 3px}
+.sk-split .menu-items{position:fixed;inset:auto;min-width:max-content;max-height:75vh;overflow:auto}
+.sk-split .menu-items img{width:20px;height:20px}
+#sk-advanced-constraints{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
+#sk-advanced-constraints button{padding:2px 5px;font-size:11px}

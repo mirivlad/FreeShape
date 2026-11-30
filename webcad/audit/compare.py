@@ -49,6 +49,15 @@ def compare(output):
     browser = json.loads((output / "browser.json").read_text(encoding="utf-8"))
     assert desktop["valid_gl"] and desktop["platform"] == "xcb"
     lines = ["# FreeShape GUI comparison"]
+    if "toolbars" in desktop or "toolbars" in browser:
+        assert desktop["toolbars"] == browser["toolbars"], (desktop["toolbars"], browser["toolbars"])
+        toolbars = desktop["toolbars"]
+        lines += ["", "## Toolbar buttons and menus", "",
+                  "Modeling: " + ", ".join(toolbars["model"]) + ".",
+                  "Sketch: " + ", ".join(toolbars["sketch"]) + ".",
+                  "", "| Button | Menu actions in order |", "| --- | --- |"]
+        for primary, variants in toolbars["groups"].items():
+            lines.append(f"| {primary} | {', '.join(variants)} |")
     if "dimensions_mm" in desktop:
         assert desktop["dimensions_mm"] == browser["dimensions_mm"]
         lines += ["", "| Recorded rectangle | Qt | Chromium |", "| --- | --- | --- |"]

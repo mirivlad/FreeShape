@@ -17,7 +17,8 @@ from freeshape.i18n import initialize
 from freeshape.ui.mainwindow import MainWindow, ROLE_ID
 
 
-def run(output, reload_web=False, edit_only=False, history_only=False, solids_only=False, dimensions_only=False, projects_only=False):
+def run(output, reload_web=False, edit_only=False, history_only=False, solids_only=False, dimensions_only=False,
+        projects_only=False, toolbar_only=False):
     fmt = QSurfaceFormat()
     fmt.setSamples(4)
     fmt.setDepthBufferSize(24)
@@ -108,6 +109,69 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         else:
             QTest.mouseClick(button, Qt.LeftButton)
         assert window.sketcher.tool == name, (name, window.sketcher.tool)
+
+    def toolbar_cases():
+        def visible_buttons():
+            layout = window.tool_stack.currentWidget().inner.layout()
+            return [layout.itemAt(i).widget() for i in range(layout.count())
+                    if isinstance(layout.itemAt(i).widget(), QToolButton)]
+
+        supported = {"undo", "redo", "sketch", "extrude", "revolve", "fillet", "chamfer", "variable"}
+        model = [b.property("icon_name") for b in visible_buttons() if b.property("icon_name") in supported]
+        capture("A-model-toolbar")
+        sketch_setup()
+        names = dict(window._menu_actions)
+        tools, groups = [], {}
+        for button in visible_buttons():
+            icon = button.property("icon_name")
+            if not icon and button.text().strip().startswith("✓"):
+                tools.append("finish")
+            if not icon or icon in ("use", "insert_dxf"):
+                continue
+            icon = "select" if icon == "__arrow" else icon
+            tools.append(icon)
+            if button.menu():
+                groups[icon] = [names[action] for action in button.menu().actions() if names[action] != "sweep"]
+        capture("A-sketch-toolbar")
+        for alternate in ("line_mid", "center_rect", "polygon_out", "ellipse", "arc_tan", "spline_cp",
+                          "sk_chamfer", "slot", "sk_copy", "sk_cpattern", "sk_extend"):
+            activate_tool(alternate)
+            remembered = window._sketch_buttons[alternate]
+            assert remembered.property("icon_name") == alternate
+            activate_tool("select")
+            QTest.mouseClick(remembered, Qt.LeftButton)
+            assert window.sketcher.tool == alternate
+        capture("A-sketch-toolbar-variant")
+        for kind in ("extrude", "revolve"):
+            activate_tool("rect")
+            click_at((10, 3))
+            click_at((20, 13))
+            for size in (10, 10):
+                editor = window.sketcher._editor
+                type_value(editor, size)
+                QTest.keyClick(editor, Qt.Key_Return)
+            transition = next(b for b in visible_buttons() if b.property("icon_name") == "extrude")
+            window.tool_stack.currentWidget().area.ensureWidgetVisible(transition)
+            if kind == "extrude":
+                QTest.mouseClick(transition, Qt.LeftButton)
+            else:
+                menu = transition.menu()
+                action = next(a for a in menu.actions() if names[a] == kind)
+                QTimer.singleShot(100, lambda: QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(action).center()))
+                transition.showMenu()
+            assert window.mode == "dialog" and window.dialog.ftype == kind
+            assert len(window.dialog.feature["params"]["regions"]) == 1
+            capture(f"E-toolbar-{kind}")
+            dialog_action("cancel")
+            new_document()
+            if kind == "extrude":
+                sketch_setup()
+        sketch_setup()
+        finish_button = next(b for b in visible_buttons() if b.text().strip().startswith("✓"))
+        window.tool_stack.currentWidget().area.ensureWidgetVisible(finish_button)
+        QTest.mouseClick(finish_button, Qt.LeftButton)
+        assert window.mode == "idle" and not window.doc.features
+        return {"model": model, "sketch": tools, "groups": groups}
 
     def accept_cad_text(case, prefix):
         dialog = app.activeModalWidget()
@@ -1076,6 +1140,11 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
+    panel_toolbar = toolbar_cases()
+    if toolbar_only:
+        data = {"actions": actions, "toolbars": panel_toolbar, "valid_gl": view.isValid(), "platform": app.platformName()}
+        (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+        return
     QTest.mouseClick(toolbar("sketch"), Qt.LeftButton)
     QTest.qWait(150)
     assert window.sketch_waiting_for_plane and window.sketcher is None
@@ -1227,6 +1296,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["open_profile"] = open_profile_cases()
     data["open_revolve"] = open_profile_cases("revolve")
     data["revolve_references"] = revolve_references() | {"edge_axis_mm3": revolve_edge_axis()}
+    data["toolbars"] = panel_toolbar
     data["manual_constraints"] = manual_constraints()
     data["manual_dimensions"] = dimension_cases()
     (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -1242,6 +1312,8 @@ if __name__ == "__main__":
     parser.add_argument("--solids-only", action="store_true")
     parser.add_argument("--dimensions-only", action="store_true")
     parser.add_argument("--projects-only", action="store_true")
+    parser.add_argument("--toolbar-only", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    run(args.output, args.reload_web, args.edit_only, args.history_only, args.solids_only, args.dimensions_only, args.projects_only)
+    run(args.output, args.reload_web, args.edit_only, args.history_only, args.solids_only, args.dimensions_only,
+        args.projects_only, args.toolbar_only)

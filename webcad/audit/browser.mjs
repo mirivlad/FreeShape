@@ -105,9 +105,78 @@ try{
   return history;
  }
  async function activateTool(name){
+  const primary=page.locator(`[data-tool-current="${name}"]`);
+  if(await primary.isVisible()){await primary.click();return;}
   const control=page.locator(`[data-tool="${name}"]`);
+  if(name==="hexagon"&&!(await control.isVisible()))await activateTool("polygon");
   if(!(await control.isVisible()))await control.locator("xpath=ancestor::details[1]/summary").click();
   await control.click();
+ }
+ async function toolbarCases(){
+  async function layout(id){
+   return page.locator("#"+id).evaluate(bar=>{
+    const icon=button=>button.querySelector("img")?.getAttribute("src").split("/").at(-1).replace(".png","")||"finish";
+    const tools=[],groups={};
+    for(const pack of bar.querySelectorAll(":scope > .tool-group"))for(const item of pack.children){
+     if(item.classList.contains("sk-split")){
+      const key=icon(item.querySelector(":scope > button"));
+      tools.push(key);groups[key]=[...item.querySelectorAll(".menu-items button")].map(icon);
+     }else tools.push(icon(item));
+    }
+    return {tools,groups};
+   });
+  }
+  const model=(await layout("main-tools")).tools;
+  await capture("A-model-toolbar");
+  await startSketch();
+  const {tools:sketch,groups}=await layout("sketch-tools");
+  const sketchBar=page.locator("#sketch-tools");
+  assert(await sketchBar.locator(":scope .tool img:visible").evaluateAll(images=>images.every(img=>
+   img.complete&&img.naturalWidth>0&&img.getBoundingClientRect().width===26)));
+  await capture("A-sketch-toolbar");
+  const rectangleMenu=sketchBar.locator('[data-tool-group="rect"] summary');
+  await rectangleMenu.focus();await page.keyboard.press("ArrowDown");await page.keyboard.press("ArrowDown");
+  assert(await sketchBar.locator('[data-tool="center_rect"]').evaluate(b=>b===document.activeElement));
+  await page.keyboard.press("Escape");
+  assert(await rectangleMenu.evaluate(b=>b===document.activeElement&&!b.parentElement.open));
+  for(const alternate of ["line_mid","center_rect","polygon_out","ellipse","arc_tan","spline_cp",
+   "sk_chamfer","slot","sk_copy","sk_cpattern","extend"]){
+   await activateTool(alternate);
+   const remembered=sketchBar.locator(`[data-tool-current="${alternate}"]`);
+   const icon=alternate==="extend"?"sk_extend":alternate;
+   assert((await remembered.locator("img").getAttribute("src")).endsWith("/"+icon+".png"));
+   await activateTool("select");
+   await remembered.click();
+   assert.equal(await remembered.getAttribute("aria-pressed"),"true");
+  }
+  await capture("A-sketch-toolbar-variant");
+  const transition=sketchBar.locator('[data-tool-group="solid"]');
+  for(const kind of ["extrude","revolve"]){
+   await activateTool("rect");
+   await page.mouse.click(...await pixel(10,3));await page.mouse.click(...await pixel(20,13));
+   for(const value of ["10","10"]){
+    const before=await page.locator("#sk-info").getAttribute("data-revision");
+    await offer.fill(value);await offer.press("Enter");await waitSketchRevision(before);
+   }
+   if(kind==="extrude")await transition.locator(":scope > button").click();
+   else{
+    await transition.locator("summary").click();
+    await transition.locator('[data-sketch-feature="revolve"]').click();
+   }
+   await cv.waitFor({state:"hidden"});
+   await page.locator("#solid-dialog").waitFor({state:"visible"});
+   assert.equal(await page.locator("#solid-icon").getAttribute("src"),"icons/"+kind+".png");
+   assert.equal(await page.locator("#solid-regions input:checked").count(),1);
+   await capture(`E-toolbar-${kind}`);
+   await page.locator("#solid-cancel").click();
+   await documentMenu("new");await volume(0);
+   if(kind==="extrude")await startSketch();
+  }
+  await startSketch();
+  await page.locator("#sk-finish-toolbar").click();
+  await cv.waitFor({state:"hidden"});
+  assert.equal(await page.locator("#features button").count(),0);
+  return {model,sketch,groups};
  }
  async function volume(expected){
   await page.waitForFunction(value=>Math.abs(Number(document.body.dataset.volume)-value)<.01
@@ -851,7 +920,10 @@ try{
  await documentMenu("new");
  await page.waitForFunction(()=>document.body.dataset.status==="Готово");
  await capture("A-01-document");
- if(process.argv.includes("--projects-only")){
+ if(process.argv.includes("--toolbar-only")){
+  const toolbars=await toolbarCases();
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,toolbars},null,2));
+ }else if(process.argv.includes("--projects-only")){
   const plate=await mountingPlate();
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,plate},null,2));
  }else if(process.argv.includes("--dimensions-only")){
@@ -871,6 +943,8 @@ try{
  }else await auditAll();
 
  async function auditAll(){
+ const toolbars=await toolbarCases();
+ await documentMenu("view-iso");
  await cubeFaces("front","right","top");
  assert.equal(await page.locator("#view-cube .cube-face").count(),6);
  assert.equal(await page.locator("#view-cube .cube-edge").count(),12);
@@ -933,7 +1007,7 @@ try{
  for(const plane of ["Front","Right"]){
   await startSketch(plane);
   await cubeFaces(plane.toLowerCase());
-  assert(await page.locator('[data-tool="line"].active').isVisible());
+  assert(await page.locator('[data-tool-current="line"].active').isVisible());
   assert(!(await page.locator("#construction").isChecked()),plane);
   await capture(`A-${plane.toLowerCase()}-sketch`);
   if(plane==="Front"){
@@ -946,12 +1020,12 @@ try{
  }
  await startSketch();
  const viewport=JSON.parse(await cv.getAttribute("data-transform"));
- const background=await viewportPixel(25,28);
+ const background=await viewportPixel(25.5,28.5);
  assert(background.every(channel=>channel>=230),`Sketch background RGB ${background}`);
  const scaleBar=page.locator("#scale-bar");
  assert.equal(await scaleBar.locator("b").textContent(),"10 мм");
  assert(Math.abs((await scaleBar.locator("span").boundingBox()).width-10*viewport.scale)<1);
- await page.locator('[data-tool="rect"]').click();
+ await activateTool("rect");
  await capture("B-01-rectangle-ready");
  await page.mouse.click(...await pixel(-16,-10));
  await page.mouse.move(...await pixel(14,10));
@@ -1115,7 +1189,7 @@ try{
  const revolve_references={...await revolveReferences(),edge_axis_mm3:await revolveEdgeAxis()};
  const manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases();
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
-  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,drawing,click_away,projects,history,revolve,extrude_targets,open_profile,open_revolve,revolve_references,manual_constraints,manual_dimensions,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
+  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,drawing,click_away,projects,history,revolve,extrude_targets,open_profile,open_revolve,revolve_references,manual_constraints,manual_dimensions,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
  }
 }finally{
  await browser.close();

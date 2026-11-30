@@ -389,3 +389,11 @@ Solid dialogs start in their first geometry-picking mode. A selected merge
 scope is highlighted only while its field is active. The paired audit covers
 scoped Add, Remove and Intersect and Revolve about a model edge. Moving off a
 standard plane clears its hover highlight during sketch plane selection.
+
+## 0.4.1-preview.13 — desktop toolbar controls
+
+The supported modeling and sketch commands follow the desktop icon order
+and menu groups. Split buttons retain the last used tool. Dimension, sketch
+finish, and starting Extrude or Revolve from the current sketch have toolbar
+buttons. The paired audit compares the live buttons and menu entries in
+order and opens both modeling commands with the profile already selected.

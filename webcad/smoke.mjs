@@ -23,6 +23,13 @@ try {
   if(await page.locator("#sketch-plane-dialog").isVisible())await page.locator('[data-plane="Top"]').click();
   await page.locator("#sketch-canvas").waitFor({state:"visible"});
  }
+ async function sketchTool(name){
+  const primary=page.locator(`[data-tool-current="${name}"]`);
+  if(await primary.isVisible()){await primary.click();return;}
+  const command=page.locator(`[data-tool="${name}"]`);
+  if(!(await command.isVisible()))await command.locator("xpath=ancestor::details[1]/summary").click();
+  await command.click();
+ }
  async function extrudeSketch(){
   await page.locator('#features button:has(img[src="icons/sketch.png"])').last().click();
   await page.locator("#extrude").click();
@@ -76,7 +83,7 @@ try {
  await beginSketch();
  assert(await page.locator("#sketch-tools").isVisible());assert(!(await page.locator("#main-tools").isVisible()));assert(await page.locator(".tree-panel").isVisible());
  await page.screenshot({path:"webcad-sketch.png"});
- await page.locator('[data-tool="rect"]').click();
+ await sketchTool("rect");
  await page.waitForTimeout(150);
  const sk=await page.locator("#sketch-canvas").boundingBox(),unit=Math.min(sk.width,sk.height)/100;
  await page.mouse.click(sk.x+sk.width/2,sk.y+sk.height/2);
@@ -86,11 +93,11 @@ try {
  assert(await page.locator("#sk-show-regions").isChecked());
  await page.locator("#sk-show-regions").uncheck();await page.locator("#sk-show-regions").check();
  // Select top edge midpoint, add a length, edit it, undo and redo.
- await page.locator('[data-tool="select"]').click();
+ await sketchTool("select");
  await page.mouse.click(sk.x+sk.width/2+15*unit,sk.y+sk.height/2-20*unit);
  await page.locator("#sk-constraint-list summary").click();
  await page.locator("#sk-value").fill("30");
- await page.locator('[aria-label="Размеры"]').click();await page.locator('[data-constraint="distance"]').click();
+ await page.locator('[data-constraint="distance"]').click();
  await page.locator("#sk-constraints input").waitFor({state:"visible"});
  await noError();
  await page.locator("#dimension-overlay .dimension-label").waitFor({state:"visible"});
@@ -150,12 +157,12 @@ try {
  // Centre rectangle and its real midpoint constraint, plus two separate regions.
  await menuCommand("new");await volume(0);
  await beginSketch();
- await page.locator('[data-tool="center_rect"]').click();await page.waitForTimeout(100);
+ await sketchTool("center_rect");await page.waitForTimeout(100);
  const sr=await page.locator("#sketch-canvas").boundingBox(),su=Math.min(sr.width,sr.height)/100;
  const origin=[sr.x+sr.width/2,sr.y+sr.height/2];
  await page.mouse.click(...origin);await page.mouse.click(origin[0]+10*su,origin[1]-10*su);
  await page.waitForFunction(()=>document.querySelector("#sk-info").textContent.includes("5 объектов")||document.querySelector("#errors").textContent.trim());await noError();
- await page.locator('[data-tool="rect"]').click();
+ await sketchTool("rect");
  await page.mouse.click(origin[0]+22*su,origin[1]-10*su);
  await page.mouse.click(origin[0]+32*su,origin[1]-20*su);
  await page.waitForFunction(()=>document.querySelector("#sk-info").textContent.includes("9 объектов")||document.querySelector("#errors").textContent.trim());await noError();
@@ -186,7 +193,7 @@ try {
  for(const tool of ["ellipse","polygon","polygon_out","spline"]){
   await menuCommand("new");await volume(0);
   await beginSketch();
-  await page.locator('[data-tool="'+tool+'"]').click();
+  await sketchTool(tool);
   const canvas=await page.locator("#sketch-canvas").boundingBox(),u=Math.min(canvas.width,canvas.height)/100;
   const o=[canvas.x+canvas.width/2,canvas.y+canvas.height/2];
   async function at(x,y){await page.mouse.click(o[0]+x*u,o[1]-y*u);}
@@ -228,17 +235,17 @@ try {
  const mo=[mc.x+mc.width/2,mc.y+mc.height/2];
  async function modAt(x,y){await page.mouse.click(mo[0]+x*mu,mo[1]-y*mu);}
  async function objects(n){await page.waitForFunction(n=>document.querySelector("#sk-info").textContent.startsWith(n+" объектов")&&document.body.dataset.status==="Готово",n);}
- await page.locator('[data-tool="line"]').click();
+ await sketchTool("line");
  await modAt(-30,-5);await modAt(-10,-5);await objects(1);
- await page.locator('[data-tool="line"]').click();
+ await sketchTool("line");
  await modAt(-5,-15);await modAt(-5,5);await objects(2);
- await page.locator('[data-tool="extend"]').click();await modAt(-11,-5);
+ await sketchTool("extend");await modAt(-11,-5);
  await page.waitForFunction(()=>document.querySelector("#sk-constraints").textContent.includes("point_on"));
- await page.locator('[data-tool="split"]').click();await modAt(-20,-5);await objects(3);
+ await sketchTool("split");await modAt(-20,-5);await objects(3);
  await page.locator("#sk-undo").click();await objects(2);
- await page.locator('[data-tool="line"]').click();
+ await sketchTool("line");
  await modAt(-20,-15);await modAt(-20,5);await objects(3);
- await page.locator('[data-tool="trim"]').click();const rev=await page.locator("#sk-info").getAttribute("data-revision");await modAt(-12,-5);await page.waitForFunction(rev=>document.querySelector("#sk-info").dataset.revision!==rev,rev);await objects(3);
+ await sketchTool("trim");const rev=await page.locator("#sk-info").getAttribute("data-revision");await modAt(-12,-5);await page.waitForFunction(rev=>document.querySelector("#sk-info").dataset.revision!==rev,rev);await objects(3);
  await page.waitForFunction(()=>document.querySelector("#sk-constraints").textContent.includes("point_on"));
  await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
  await noError();
@@ -257,7 +264,7 @@ try {
   return [b.x+t.width/2+(x-t.center[0])*t.scale,b.y+t.height/2-(y-t.center[1])*t.scale];
  }
  async function parityAt(x,y){await page.mouse.click(...await screenPoint(x,y));}
- await page.locator('[data-tool="line"]').click();
+ await sketchTool("line");
  await parityAt(0,0);await parityAt(-20,0);await objects(1);
  await page.locator("#sk-offer-value").fill("20");await page.locator("#sk-offer-value").press("Enter");
  await page.waitForFunction(()=>document.querySelector("#sk-draw-dims").hidden&&document.querySelector("#sk-constraints input")?.value==="20");
@@ -272,7 +279,7 @@ try {
  console.log("PASS chained lines, close onto existing point and inline length");
  await menuCommand("new");await volume(0);
  await beginSketch();
- await page.locator('[data-tool="rect"]').click();await parityAt(0,0);await parityAt(-20,-20);await objects(4);
+ await sketchTool("rect");await parityAt(0,0);await parityAt(-20,-20);await objects(4);
  await page.locator("#sk-offer-value").fill("25");await page.locator("#sk-offer-value").press("Enter");
  await page.waitForFunction(()=>document.querySelector("#sk-offer-label").textContent.includes("Высота"));
  await page.locator("#sk-offer-value").fill("15");await page.locator("#sk-offer-value").press("Enter");
@@ -283,8 +290,8 @@ try {
  console.log("PASS rectangle drawing dimensions set exact profile area");
  await menuCommand("new");await volume(0);
  await beginSketch();
- await page.locator('[data-tool="arc"]').click();await parityAt(0,0);await parityAt(-20,0);await parityAt(-10,10);await objects(2);
- await page.locator('[data-tool="select"]').click();
+ await sketchTool("arc");await parityAt(0,0);await parityAt(-20,0);await parityAt(-10,10);await objects(2);
+ await sketchTool("select");
  const dragRev=await page.locator("#sk-info").getAttribute("data-revision");
  await page.mouse.move(...await screenPoint(-9.5,10.5));await page.mouse.down();await page.mouse.move(...await screenPoint(-9.5,6.5),{steps:5});await page.mouse.up();
  await page.waitForFunction(rev=>document.querySelector("#sk-info").dataset.revision!==rev&&document.body.dataset.status==="Готово",dragRev);await noError();
@@ -297,7 +304,7 @@ try {
  console.log("PASS editable third point of three-point arc");
  await menuCommand("new");await volume(0);
  await beginSketch();
- await page.locator('[data-tool="spline"]').click();await parityAt(0,0);await parityAt(-20,0);
+ await sketchTool("spline");await parityAt(0,0);await parityAt(-20,0);
  await page.mouse.dblclick(...await screenPoint(-20,-20));await objects(1);
  await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
  const openSpline=Object.values(JSON.parse((await save()).toString()).features[0].params.sketch.entities)[0];
@@ -308,23 +315,25 @@ try {
  await beginSketch();
  async function conAt(x,y,shift=false){if(shift)await page.keyboard.down("Shift");try{await parityAt(x,y);}finally{if(shift)await page.keyboard.up("Shift");}}
  async function conCount(kind,n){await page.waitForFunction(([kind,n])=>document.querySelectorAll("#sk-constraints [data-constraint-type="+kind+"]").length===n&&document.body.dataset.status==="Готово",[kind,n]);await noError();}
- await page.locator('[data-tool="circle"]').click();
+ await sketchTool("circle");
  await conAt(-25,0);await conAt(-19,0);await objects(1);
  await conAt(-7,0,true);await conAt(-3,0,true);await objects(2);
- await page.locator('[data-tool="select"]').click();await conAt(-25,6);
+ await sketchTool("select");await conAt(-25,6);
  await page.locator('[data-constraint="fix"]').click();await conCount("fix",1);await conCount("radius",1);
- async function sketchPixel(x,y){
+ async function sketchCenterColors(x,y){
   const p=await screenPoint(x,y);
   return page.locator("#sketch-canvas").evaluate((cv,[px,py])=>{
    const r=cv.getBoundingClientRect();
    const X=Math.round((px-r.x)*cv.width/r.width),Y=Math.round((py-r.y)*cv.height/r.height);
-   return [...cv.getContext("2d").getImageData(X,Y,1,1).data].slice(0,3);
+   // The marker can land at a fractional pixel when the toolbar height changes.
+   const pixels=cv.getContext("2d").getImageData(X-2,Y-2,5,5).data;
+   return Array.from({length:25},(_,i)=>[...pixels.slice(i*4,i*4+3)]);
   },p);
  }
- const fixedColor=await sketchPixel(-25,0),freeColor=await sketchPixel(-7,0);
+ const fixedColors=await sketchCenterColors(-25,0),freeColors=await sketchCenterColors(-7,0);
  const closeColor=(actual,expected)=>actual.every((channel,i)=>Math.abs(channel-expected[i])<=8);
- assert(closeColor(fixedColor,[20,20,26]),"fixed geometry must use the constrained color");
- assert(closeColor(freeColor,[31,107,217]),"free geometry must stay blue");
+ assert(fixedColors.some(color=>closeColor(color,[20,20,26])),"fixed geometry must use the constrained color");
+ assert(freeColors.some(color=>closeColor(color,[31,107,217])),"free geometry must stay blue");
  await page.screenshot({path:"webcad-sketch-dof.png"});
  await page.locator("#sketch-canvas").focus();await page.keyboard.press("e");
  assert(await page.locator('[data-constraint="equal"]').evaluate(b=>b.classList.contains("active")));
@@ -342,9 +351,9 @@ try {
  console.log("PASS circle fixation, equal radii, tangent, undo/redo and native save");
  await menuCommand("new");await volume(0);
  await beginSketch();
- await page.locator('[data-tool="line"]').click();await conAt(-25,-10);await conAt(-25,10);await objects(1);
- await page.locator('[data-tool="line"]').click();await conAt(-10,-10);await conAt(-10,10);await objects(2);
- await page.locator('[data-tool="select"]').click();await conAt(-25,0);await conAt(-10,0,true);
+ await sketchTool("line");await conAt(-25,-10);await conAt(-25,10);await objects(1);
+ await sketchTool("line");await conAt(-10,-10);await conAt(-10,10);await objects(2);
+ await sketchTool("select");await conAt(-25,0);await conAt(-10,0,true);
  await page.locator('[data-constraint="horizontal"]').click();await conCount("horizontal",2);await conCount("vertical",0);
  await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
  const hv=JSON.parse((await save()).toString()).features[0].params.sketch;
@@ -352,11 +361,11 @@ try {
  console.log("PASS group horizontal replaces vertical without collapse");
  await menuCommand("new");await volume(0);
  await beginSketch();
- await page.locator('[data-tool="line"]').click();
+ await sketchTool("line");
  await conAt(-20,-15);await conAt(-20,15);await objects(1);
- await page.locator('[data-tool="point"]').click();
+ await sketchTool("point");
  await conAt(-28,5);await objects(2);await conAt(-10,5);await objects(3);
- await page.locator('[data-tool="select"]').click();
+ await sketchTool("select");
  await conAt(-20,0);await page.locator('[data-constraint="fix"]').click();await conCount("fix",2);
  await page.locator('[data-constraint="symmetric"]').click();await conAt(-28,5);await conAt(-10,5);await conAt(-20,0);
  await conCount("symmetric",1);
@@ -368,10 +377,10 @@ try {
  console.log("PASS symmetry of two points about a selected fixed axis");
  await menuCommand("new");await volume(0);
  await beginSketch();
- await page.locator('[data-tool="circle"]').click();await conAt(-25,0);await conAt(-20,0);await objects(1);
- await page.locator('[data-tool="line"]').click();await conAt(-15,8);await conAt(-5,8);await objects(2);
- await page.locator('[data-tool="select"]').click();await conAt(-25,5);await page.locator('[data-constraint="fix"]').click();await conCount("fix",1);
- await page.locator('[data-constraint="normal"]').click();await conAt(-10,8);await conAt(-25,5);await conCount("normal",1);
+ await sketchTool("circle");await conAt(-25,0);await conAt(-20,0);await objects(1);
+ await sketchTool("line");await conAt(-15,8);await conAt(-5,8);await objects(2);
+ await sketchTool("select");await conAt(-25,5);await page.locator('[data-constraint="fix"]').click();await conCount("fix",1);
+ await page.locator('[data-constraint="perpendicular"]').click();await conAt(-10,8);await conAt(-25,5);await conCount("normal",1);
  await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
  const ns=JSON.parse((await save()).toString()).features[0].params.sketch;
  const nc=ns.constraints.find(c=>c.type==="normal"),nl=ns.entities[nc.refs[0]],ne=ns.entities[nc.refs[1]];
@@ -382,8 +391,8 @@ try {
  await menuCommand("new");await volume(0);
  await beginSketch();
  async function hoverSnap(x,y,label){await page.mouse.move(...await screenPoint(x,y));await page.waitForFunction(label=>document.querySelector("#sketch-canvas").dataset.snap.includes(label),label,{timeout:10000}).catch(async e=>{throw Error("Expected snap "+label+" at "+x+","+y+"; got "+await page.locator("#sketch-canvas").getAttribute("data-snap"),{cause:e});});}
- await page.locator('[data-tool="rect"]').click();await parityAt(-30,-15);await parityAt(-10,5);await objects(4);
- await page.locator('[data-tool="point"]').click();
+ await sketchTool("rect");await parityAt(-30,-15);await parityAt(-10,5);await objects(4);
+ await sketchTool("point");
  await hoverSnap(-20,-5,"Центр прямоугольника");await parityAt(-20,-5);await objects(6);
  await conCount("midpoint",1);
  await hoverSnap(-30, -15,"Точка");
@@ -395,8 +404,8 @@ try {
  console.log("PASS rectangle center and persistent awakened point guide");
  await menuCommand("new");await volume(0);
  await beginSketch();
- await page.locator('[data-tool="line"]').click();await parityAt(-30,-20);await parityAt(-10,-10);await objects(1);
- await page.locator('[data-tool="line"]').click();
+ await sketchTool("line");await parityAt(-30,-20);await parityAt(-10,-10);await objects(1);
+ await sketchTool("line");
  await hoverSnap(-20,-15,"Середина");
  await parityAt(-25,5);
  await hoverSnap(-2,17,"Параллельно");await parityAt(-2,17);await objects(2);await conCount("parallel",1);
@@ -404,7 +413,7 @@ try {
  console.log("PASS awakened parallel inference persists as native constraint");
  await menuCommand("demo");await volume(12000);
  await beginSketch();
- await page.locator('[data-tool="point"]').click();
+ await sketchTool("point");
  await hoverSnap(20,0,"Середина ребра модели");await parityAt(20,0);await objects(1);await conCount("fix",1);
  await hoverSnap(10,30,"Ребро модели");await parityAt(10,30);await objects(3);await conCount("point_on",1);
  await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
@@ -413,7 +422,7 @@ try {
  console.log("PASS coplanar model midpoint and edge constraints");
  // Dimension directly from a model edge. Preview and Undo leave no helper in the sketch.
  await beginSketch();
- await page.locator('[data-tool="point"]').click();await conAt(32,15,true);await objects(1);
+ await sketchTool("point");await conAt(32,15,true);await objects(1);
  await page.locator("#sketch-canvas").focus();await page.keyboard.press("d");
  await conAt(32,15);await conAt(40,18);
  await page.mouse.move(...await screenPoint(35,23));
@@ -437,8 +446,8 @@ try {
  console.log("PASS auto dimension directly to a model edge with native undo and redo");
 
  await beginSketch();
- await page.locator('[data-tool="circle"]').click();await conAt(14,5,true);await conAt(21,5,true);await objects(1);
- await page.locator('[data-tool="trim"]').click();await conAt(21,5);await objects(0);
+ await sketchTool("circle");await conAt(14,5,true);await conAt(21,5,true);await objects(1);
+ await sketchTool("trim");await conAt(21,5);await objects(0);
  await page.locator("#sk-undo").click();await objects(1);
  await page.locator("#sk-cancel").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
  console.log("PASS trim removes a whole circular curve and Undo restores it");
@@ -446,9 +455,9 @@ try {
  // Interaction parity: box selection, live native drag and dimensions with expressions.
  await menuCommand("new");await volume(0);
  await beginSketch();
- await page.locator('[data-tool="line"]').click();await conAt(-30,-10,true);await conAt(-10,-10,true);await objects(1);
- await page.locator('[data-tool="line"]').click();await conAt(-30,10,true);await conAt(-10,10,true);await objects(2);
- await page.locator('[data-tool="select"]').click();
+ await sketchTool("line");await conAt(-30,-10,true);await conAt(-10,-10,true);await objects(1);
+ await sketchTool("line");await conAt(-30,10,true);await conAt(-10,10,true);await objects(2);
+ await sketchTool("select");
  async function dragAt(x1,y1,x2,y2){await page.mouse.move(...await screenPoint(x1,y1));await page.mouse.down();await page.mouse.move(...await screenPoint(x2,y2),{steps:8});await page.mouse.up();}
  await dragAt(-35,-5,-5,-15);
  await page.waitForFunction(()=>document.querySelector("#sk-info").textContent.includes("выбрано: 1"));
@@ -469,10 +478,10 @@ try {
  let prompts=["width","20"];const answerDialog=async dialog=>dialog.accept(prompts.shift());
  page.on("dialog",answerDialog);await menuCommand("variable");await page.waitForFunction(()=>document.querySelector("#features").textContent.includes("#width"));page.off("dialog",answerDialog);
  await beginSketch();
- await page.locator('[data-tool="line"]').click();await conAt(-30,-10,true);await conAt(-10,-10,true);await objects(1);
+ await sketchTool("line");await conAt(-30,-10,true);await conAt(-10,-10,true);await objects(1);
  await page.locator("#sk-offer-value").fill("#width + 5 mm");await page.locator("#sk-offer-value").press("Enter");
  await page.waitForFunction(()=>document.querySelector("#sk-constraints input")?.value==="#width + 5 mm");
- await page.locator('[data-tool="select"]').click();
+ await sketchTool("select");
  const label=page.locator("#dimension-overlay .dimension-label").first(),lb=await label.boundingBox();
  const posRev=await page.locator("#sk-info").getAttribute("data-revision");
  await page.mouse.move(lb.x+lb.width/2,lb.y+lb.height/2);await page.mouse.down();await page.mouse.move(...await screenPoint(-20,-25),{steps:6});await page.mouse.up();
@@ -484,7 +493,7 @@ try {
  // Inline creation and completion must work without leaving the sketch.
  await menuCommand("new");await volume(0);
  await beginSketch();
- await page.locator('[data-tool="line"]').click();await conAt(-30,-10,true);await conAt(-10,-10,true);await objects(1);
+ await sketchTool("line");await conAt(-30,-10,true);await conAt(-10,-10,true);await objects(1);
  const offer=page.locator("#sk-offer-value");
  await offer.fill("#span + 5 mm");
  page.once("dialog",async d=>{assert(d.message().includes("#span"));await d.accept("20");});
@@ -494,7 +503,7 @@ try {
  await page.waitForFunction(()=>document.querySelector("#sk-pending-variables").hidden&&document.querySelectorAll("#sk-constraints input").length===0);
  await page.locator("#sk-redo").click();
  await page.waitForFunction(()=>!document.querySelector("#sk-pending-variables").hidden&&document.querySelector("#sk-constraints input")?.value==="#span + 5 mm");
- await page.locator('[data-tool="select"]').click();
+ await sketchTool("select");
  await page.locator("#dimension-overlay .dimension-label").first().dblclick();
  const dimInput=page.locator("#dimension-overlay .dimension-input");
  await dimInput.fill("2 * #sp");
@@ -511,7 +520,7 @@ try {
  console.log("PASS inline variable creation, keyboard completion, sketch undo/redo and native feature order");
  await menuCommand("new");await volume(0);
  await beginSketch();
- await page.locator('[data-tool="line"]').click();await conAt(-30,-10,true);await conAt(-10,-10,true);await objects(1);
+ await sketchTool("line");await conAt(-30,-10,true);await conAt(-10,-10,true);await objects(1);
  await offer.fill("#discarded");page.once("dialog",async d=>d.dismiss());await offer.press("Enter");
  assert(await page.locator("#sk-pending-variables").isHidden());
  await offer.fill("#discarded");page.once("dialog",async d=>d.accept("20"));await offer.press("Enter");
@@ -523,7 +532,7 @@ try {
  // arbitrary axis and edge operations with real native previews.
  await menuCommand("new");await volume(0);
  await beginSketch();
- await page.locator('[data-tool="rect"]').click();await conAt(-30,-10,true);await conAt(-10,0,true);await objects(4);
+ await sketchTool("rect");await conAt(-30,-10,true);await conAt(-10,0,true);await objects(4);
  await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
  await extrudeSketch();await page.locator("#solid-value").fill("5");
  await page.locator("#solid-second").check();await page.locator("#solid-depth2").fill("7");
@@ -539,7 +548,7 @@ try {
  console.log("PASS two-sided extrusion, edit with original history position and symmetric end");
  await menuCommand("new");await volume(0);
  await beginSketch();
- await page.locator('[data-tool="line"]').click();await conAt(-20,-10,true);await conAt(-20,10,true);await objects(1);
+ await sketchTool("line");await conAt(-20,-10,true);await conAt(-20,10,true);await objects(1);
  await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
  await page.locator("#extrude").click();await page.locator('[data-solid-segment="solid-creation:surface"]').click();
  await page.locator("#solid-curves").selectOption({index:0});await page.locator("#solid-value").fill("5");
@@ -625,7 +634,7 @@ try {
  await menuCommand("new");await volume(0);
  for(const [x1,x2] of [[-26,-12],[12,26]]){
   await beginSketch();
-  await page.locator('[data-tool="rect"]').click();await conAt(x1,-6,true);await conAt(x2,6,true);await objects(4);
+  await sketchTool("rect");await conAt(x1,-6,true);await conAt(x2,6,true);await objects(4);
   await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
  }
  await extrudeSketch();
@@ -707,8 +716,8 @@ try {
  await page.waitForFunction(()=>document.querySelector("#units").value==="in"&&document.body.dataset.status==="Готово");
  assert.equal(JSON.parse((await save()).toString()).units,"in");
  await beginSketch();
- await page.locator('[data-tool="line"]').click();await conAt(-25,-10,true);await conAt(-5,-10,true);await objects(1);
- await page.locator('[aria-label="Размеры"]').click();await page.locator('[data-tool="dimension"]').click();
+ await sketchTool("line");await conAt(-25,-10,true);await conAt(-5,-10,true);await objects(1);
+ await sketchTool("dimension");
  const beforeDimension=await page.locator("#sk-info").getAttribute("data-revision");
  await conAt(-15,-10,true);
  await page.mouse.move(...await screenPoint(-15,-20));
@@ -735,7 +744,7 @@ try {
  // Parity follow-up: native arrows, expression variables and switching profile types.
  await menuCommand("new");await volume(0);
  await beginSketch();
- await page.locator('[data-tool="rect"]').click();await conAt(-30,-10,true);await conAt(-10,0,true);await objects(4);
+ await sketchTool("rect");await conAt(-30,-10,true);await conAt(-10,0,true);await objects(4);
  await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
  await extrudeSketch();await page.locator("#solid-value").fill("10");
  const aarea=Number(await page.locator("#solid-regions input").getAttribute("data-area"));
@@ -784,8 +793,8 @@ try {
  async function nextOpField(key,value){await opField(key,value);await page.locator("#sk-op-"+key).press("Enter");}
  async function finishNative(){await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});await noError();return JSON.parse((await save()).toString()).features[0].params.sketch;}
  await freshSketch();
- await page.locator('[data-tool="rect"]').click();await conAt(-30,-15,true);await conAt(-10,5,true);await objects(4);
- await page.locator('[data-tool="sk_fillet"]').click();await conAt(-30,-15);
+ await sketchTool("rect");await conAt(-30,-15,true);await conAt(-10,5,true);await objects(4);
+ await sketchTool("sk_fillet");await conAt(-30,-15);
  await page.locator("#sk-op-value").waitFor();await opField("value",2);await opPreview(6);
  await opField("value",100);await page.waitForFunction(()=>document.querySelector("#sk-op-error").textContent.length>0);
  await page.locator("#sk-op-value").press("Escape");await objects(4);
@@ -794,20 +803,20 @@ try {
  await page.locator("#sk-undo").click();await objects(4);
  await conAt(-30,-15);await opField("value",2);await acceptOp(6);
  await page.locator("#sk-undo").click();await objects(4);await page.locator("#sk-redo").click();await objects(6);
- await page.locator('[data-tool="sk_chamfer"]').click();await conAt(-10,5);await opField("value",2);await acceptOp(10);
+ await sketchTool("sk_chamfer");await conAt(-10,5);await opField("value",2);await acceptOp(10);
  const corners=await finishNative();assert(corners.constraints.some(c=>c.type==="radius"&&Math.abs(c.value-2)<1e-6));assert.equal(Object.values(corners.entities).filter(e=>e.virtual).length,2);
  console.log("PASS corner fillet/chamfer live native preview, invalid radius, cancel and undo");
  await freshSketch();
- await page.locator('[data-tool="circle"]').click();await conAt(-20,0,true);await conAt(-15,0,true);await objects(1);
- await page.locator('[data-tool="offset"]').click();await conAt(-15,0);await opField("value",-2);await acceptOp(2);
- await page.locator('[data-tool="slot"]').click();await conAt(5,-15,true);await conAt(25,-15,true);await opField("value",4);await acceptOp(7);
+ await sketchTool("circle");await conAt(-20,0,true);await conAt(-15,0,true);await objects(1);
+ await sketchTool("offset");await conAt(-15,0);await opField("value",-2);await acceptOp(2);
+ await sketchTool("slot");await conAt(5,-15,true);await conAt(25,-15,true);await opField("value",4);await acceptOp(7);
  const slots=await finishNative();assert.equal(Object.values(slots.entities).filter(e=>e.type==="arc").length,2);assert(slots.constraints.some(c=>c.type==="radius"&&Math.abs(c.value-2)<1e-6));
  console.log("PASS inward offset and straight slot");
  for(const tool of ["sk_mirror","sk_lpattern","sk_cpattern","sk_transform","sk_copy"]){
   await freshSketch();
-  await page.locator('[data-tool="circle"]').click();await conAt(-20,0,true);await conAt(-15,0,true);await objects(1);
-  await page.locator('[data-tool="line"]').click();await page.locator("#construction").check();await conAt(0,-20,true);await conAt(0,20,true);await objects(2);await page.locator("#construction").uncheck();
-  await page.locator('[data-tool="select"]').click();await conAt(-15,0);await page.locator('[data-tool="'+tool+'"]').click();
+  await sketchTool("circle");await conAt(-20,0,true);await conAt(-15,0,true);await objects(1);
+  await sketchTool("line");await page.locator("#construction").check();await conAt(0,-20,true);await conAt(0,20,true);await objects(2);await page.locator("#construction").uncheck();
+  await sketchTool("select");await conAt(-15,0);await sketchTool(tool);
   if(tool==="sk_mirror"){await conAt(0,10);await objects(3);}
   else if(tool==="sk_lpattern"){await conAt(0,10);await nextOpField("count",3);await opField("spacing",12);await acceptOp(4,"spacing");}
   else if(tool==="sk_cpattern"){await conAt(0,0);await nextOpField("count",4);await opField("angle",360);await acceptOp(5,"angle");}
@@ -821,8 +830,8 @@ try {
  async function startDrawing(tool){
   await menuCommand("new");await volume(0);
   await beginSketch();
-  await page.locator("#sk-more-draw summary").click();
-  await page.locator('[data-tool="'+tool+'"]').click();
+  if(tool==="hexagon")await sketchTool("polygon");
+  await sketchTool(tool);
  }
  async function finishDrawing(){
   await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
@@ -861,9 +870,9 @@ try {
  assert(Math.abs(swept.points[ac.p1][1]-10)<.2&&Math.abs(swept.points[ac.p2][0])<.2);
  console.log("PASS centre arc follows the clockwise sweep over 180 degrees");
 
- await startDrawing("arc_tan");await page.locator('[data-tool="line"]').click();
+ await startDrawing("arc_tan");await sketchTool("line");
  await conAt(-15,10,true);await conAt(-5,10,true);await objects(1);
- await page.locator("#sk-more-draw summary").click();await page.locator('[data-tool="arc_tan"]').click();
+ await sketchTool("arc_tan");
  await conAt(-5,10);await conAt(5,20,true);await objects(2);await conCount("tangent",1);
  const tangentArc=await finishDrawing(),tangentRule=tangentArc.constraints.find(c=>c.type==="tangent");
  assert.equal(tangentArc.entities[tangentRule.refs[0]].type,"arc");
@@ -874,7 +883,7 @@ try {
  await page.waitForFunction(()=>document.querySelector("#sk-op-error").textContent.includes("Rho"));
  await page.locator("#sk-op-value").fill("0.6");
  await page.locator("#sk-op-value").press("Enter");await objects(1);
- await page.locator('[data-tool="select"]').click();
+ await sketchTool("select");
  await page.mouse.dblclick(...await screenPoint(-5,2.8));
  assert.equal(await page.locator("#sk-op-value").inputValue(),"0.6");
  await page.locator("#sk-op-value").fill("0.5");
@@ -901,7 +910,7 @@ try {
  await page.waitForFunction(()=>document.querySelector("#features").textContent.includes("#mark"));
  page.off("dialog",setMark);
  await beginSketch();
- await page.locator("#sk-more-draw summary").click();await page.locator('[data-tool="text"]').click();
+ await sketchTool("text");
  await conAt(-18,-6,true);
  await page.locator("#sk-op-text").fill("#ma");
  await page.locator("#variable-completion [data-variable-name=mark]").click();
@@ -914,7 +923,7 @@ try {
  await page.screenshot({path:"webcad-native-text.png"});
  await page.locator("#sk-undo").click();await objects(0);
  await page.locator("#sk-redo").click();await objects(1);
- await page.locator('[data-tool="select"]').click();await page.mouse.dblclick(...await screenPoint(-14,0));
+ await sketchTool("select");await page.mouse.dblclick(...await screenPoint(-14,0));
  assert.equal(await page.locator("#sk-op-text").inputValue(),"#mark");
  await page.locator("#sk-op-angle").fill("0");await page.locator("#sk-op-apply").click();
  await page.locator("#sk-op-prompt").waitFor({state:"hidden"});
@@ -934,7 +943,7 @@ try {
  await menuCommand("new");await volume(0);
  await page.locator('[data-plane="Top"]').click();
  await page.locator("#sketch").click();
- await page.locator('[data-tool="center_rect"]').click();
+ await sketchTool("center_rect");
  await conAt(0,0);await conAt(7.5,7.5,true);await objects(5);
  await finishDrawing();
  await page.locator("#fit").click();
@@ -944,9 +953,9 @@ try {
  });
  await menuCommand("new");await volume(0);
  await page.locator('[data-plane="Top"]').click();await page.locator("#sketch").click();
- await page.locator('[data-tool="center_rect"]').click();
+ await sketchTool("center_rect");
  await conAt(0,0);await conAt(40,34,true);await objects(5);
- await page.locator('[data-tool="circle"]').click();
+ await sketchTool("circle");
  await conAt(0,0);await conAt(14,0,true);await objects(6);
  const plateScale=JSON.parse(await page.locator("#sketch-canvas").getAttribute("data-transform")).scale;
  await finishDrawing();await extrudeSketch();
