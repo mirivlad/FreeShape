@@ -114,15 +114,17 @@ def compare(output):
             lines.append(f"| {key} | {qt:.3f} | {web:.3f} |")
 
     if desktop.get("history") and browser.get("history"):
-        lines += ["", "## Feature history", "", "| Stage | Features | Volume, mm³ | Reference errors |",
-                  "| --- | --- | --- | --- |"]
+        lines += ["", "## Feature history", "", "| Stage | Active features | Total | Volume, mm³ | Reference errors |",
+                  "| --- | --- | --- | --- | --- |"]
         for stage, qt in desktop["history"].items():
             if stage == "highlighted_faces":
                 continue
             web = browser["history"][stage]
             assert qt["features"] == web["features"] and qt["errors"] == web["errors"], (stage, qt, web)
             assert math.isclose(qt["volume_mm3"], web["volume_mm3"], abs_tol=.01), (stage, qt, web)
-            lines.append(f"| {stage} | {qt['features']} | {qt['volume_mm3']:.3f} | {', '.join(qt['errors']) or '—'} |")
+            assert qt.get("active_features") == web.get("active_features"), stage
+            active = qt.get("active_features", "—")
+            lines.append(f"| {stage} | {active} | {qt['features']} | {qt['volume_mm3']:.3f} | {', '.join(qt['errors']) or '—'} |")
         qt_faces = desktop["history"].get("highlighted_faces")
         if qt_faces is not None:
             assert qt_faces == browser["history"]["highlighted_faces"]

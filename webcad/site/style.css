@@ -93,3 +93,10 @@
 .sk-split .menu-items img{width:20px;height:20px}
 #sk-advanced-constraints{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
 #sk-advanced-constraints button{padding:2px 5px;font-size:11px}
+#feature-history{display:flex;flex-direction:column}
+#features{display:contents}
+#features .feature-inactive{opacity:.45}
+#rollback-line{position:relative;height:12px;margin:0 9px;padding:0;border:0;background:none;cursor:ns-resize;touch-action:none}
+#rollback-line:disabled{opacity:1;cursor:default}
+#rollback-line::before{content:"";position:absolute;inset:4px 0;border-radius:2px;background:#236fd0}
+#rollback-line:is(.dragging,:focus-visible)::before{background:#164d9c}

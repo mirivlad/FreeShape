@@ -77,7 +77,7 @@ def model_sketch_curves(state):
 
 def summary(d):
     meshes = state_meshes(d.state, d.hidden_parts)
-    return {"name": d.name, "units": d.units, "parts": [{"id": p.id, "name": p.name} for p in d.state.parts.values()], "undo": d.can_undo(), "redo": d.can_redo(), "features": [{"id": f["id"], "name": f.get("name", f["type"]),
+    return {"name": d.name, "units": d.units, "parts": [{"id": p.id, "name": p.name} for p in d.state.parts.values()], "undo": d.can_undo(), "redo": d.can_redo(), "active_features": d.active_count(), "features": [{"id": f["id"], "name": f.get("name", f["type"]),
             "type": f["type"], "depth": f.get("params", {}).get("depth"),
             "params": {k: v for k, v in f.get("params", {}).items() if k in ("depth", "radius", "distance", "op", "end", "flip", "angle", "name", "expr", "mtype", "unit", "aunit", "creation")},
             "regions": len(d.state.sketches[f["id"]].regions) if f["id"] in d.state.sketches else 0,
@@ -1764,6 +1764,13 @@ def call(request):
         doc.set_suppressed(request["id"],bool(request["value"]))
     elif op == "delete":
         doc.delete_features([request["id"]])
+    elif op == "rollback":
+        position = request.get("position")
+        if type(position) is not int or not 0 <= position <= len(doc.features):
+            raise ValueError("Invalid position in feature history")
+        if position != doc.active_count():
+            doc.checkpoint()
+            doc.set_rollback(position)
     elif op == "rename":
         doc.rename_feature(request["id"],str(request["name"])[:200])
     elif op == "save":

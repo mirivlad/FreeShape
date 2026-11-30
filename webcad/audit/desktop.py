@@ -319,7 +319,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         def record(stage):
             capture(f"F-{stage}")
             results[stage] = {"volume_mm3": volume(), "errors": sorted(window.doc.errors),
-                              "features": len(window.doc.features)}
+                              "features": len(window.doc.features), "active_features": window.doc.active_count()}
 
         def command(fid, action, stage, accept=None):
             tree = window.left.features
@@ -382,6 +382,16 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(view.width() - 40, view.height() - 40))
             assert view.feature_sel is None
         results["highlighted_faces"] = face_map
+        command("F2", {"Roll to here", "Откатить до этой операции"}, "17-rollback-here")
+        assert window.doc.active_count() == 2 and abs(volume() - 23760) < .001
+        QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+        assert window.doc.rollback is None
+        record("18-rollback-undo")
+        QTest.mouseClick(toolbar("redo"), Qt.LeftButton)
+        assert window.doc.active_count() == 2
+        record("19-rollback-redo")
+        command("F2", {"Roll to end", "Перейти в конец истории"}, "20-rollback-end")
+        assert window.doc.rollback is None and len(window.doc.features) == 8
         command("F2", {"Rename…", "Переименовать…"}, "11-renamed", rename)
         assert window.doc.feature("F2")["name"] == "Bracket base"
         command("F2", {"Suppress", "Подавить"}, "12-suppressed")

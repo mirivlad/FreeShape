@@ -44,11 +44,13 @@ try{
   await openDocument(path.join(process.env.CAD_EXAMPLES,"bracket.fshape"));
   await volume(22426.812073);
   const row=page.locator('[data-feature="F2"]'),menu=page.locator("#feature-menu"),history={};
+  const rollback=page.locator("#rollback-line");
   async function record(stage){
    await capture("F-"+stage);
    const errors=[...(await page.locator("#errors").textContent()).matchAll(/^(F\d+):/gm)].map(m=>m[1]).sort();
    history[stage]={volume_mm3:Number(await page.locator("body").getAttribute("data-volume")),errors,
-    features:await page.locator("#features [data-feature]").count()};
+    features:await page.locator("#features [data-feature]").count(),
+    active_features:Number(await rollback.getAttribute("aria-valuenow"))};
   }
   async function command(id,stage,answer){
    await row.click({button:"right"});
@@ -73,6 +75,29 @@ try{
    await page.waitForFunction(()=>!document.querySelector("#view > canvas").dataset.featureFaces);
   }
   history.highlighted_faces=faceMap;
+  await command("rollback-here","17-rollback-here");await volume(23760);
+  assert.equal(await rollback.getAttribute("aria-valuenow"),"2");
+  assert.equal(await page.locator("#features .feature-inactive").count(),6);
+  await record("17-rollback-here");
+  await page.locator("#undo").click();await volume(22426.812073);
+  await record("18-rollback-undo");
+  await page.locator("#redo").click();await volume(23760);
+  await record("19-rollback-redo");
+  await command("rollback-end","20-rollback-end");await volume(22426.812073);
+  await record("20-rollback-end");
+  const bar=await rollback.boundingBox(),target=await page.locator('[data-feature="F3"]').boundingBox();
+  await page.mouse.move(bar.x+bar.width/2,bar.y+bar.height/2);await page.mouse.down();
+  await page.mouse.move(target.x+target.width/2,target.y+2,{steps:6});await page.mouse.up();
+  await volume(23760);
+  assert.equal(await rollback.getAttribute("aria-valuenow"),"2");
+  await capture("F-rollback-drag");
+  const rolledBack=await saveDocument();
+  assert.equal(JSON.parse(rolledBack).rollback,2);
+  await openDocument({name:"bracket-rolled-back.fshape",mimeType:"application/json",buffer:rolledBack});
+  await volume(23760);
+  assert.equal(await rollback.getAttribute("aria-valuenow"),"2");
+  await rollback.focus();await page.keyboard.press("End");await volume(22426.812073);
+  assert.equal(await rollback.getAttribute("aria-valuenow"),"8");
   await row.click({button:"right"});
   await menu.waitFor({state:"visible"});
   await page.keyboard.press("ArrowDown");

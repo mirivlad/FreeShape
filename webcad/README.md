@@ -397,3 +397,9 @@ and menu groups. Split buttons retain the last used tool. Dimension, sketch
 finish, and starting Extrude or Revolve from the current sketch have toolbar
 buttons. The paired audit compares the live buttons and menu entries in
 order and opens both modeling commands with the profile already selected.
+
+## 0.4.1-preview.14 — feature history rollback
+
+Drag the history bar or use a feature's context menu to view an earlier
+model state. The feature list shows which operations are past the bar.
+Rollback is saved with the document and can be undone or redone.

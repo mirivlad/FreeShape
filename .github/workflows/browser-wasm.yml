@@ -65,6 +65,6 @@ jobs:
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker tag freeshape-web:test ghcr.io/mirivlad/freeshape-web:wasm-experiment
-          docker tag freeshape-web:test ghcr.io/mirivlad/freeshape-web:wasm-0.4.1-preview.13
-          docker push ghcr.io/mirivlad/freeshape-web:wasm-0.4.1-preview.13
+          docker tag freeshape-web:test ghcr.io/mirivlad/freeshape-web:wasm-0.4.1-preview.14
+          docker push ghcr.io/mirivlad/freeshape-web:wasm-0.4.1-preview.14
           docker push ghcr.io/mirivlad/freeshape-web:wasm-experiment
