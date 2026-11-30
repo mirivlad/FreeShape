@@ -420,7 +420,10 @@ featureMenu.id="feature-menu";
 featureMenu.popover="manual";
 document.body.append(featureMenu);
 const rollbackBar=$("rollback-line");
+const featureHistory=$("feature-history");
 let rollbackDrag=null;
+let historyDrag=null;
+let historyDropRow=null;
 let featureClipboard="";
 let menuInvoker=null;
 function positionRollbackBar(position){
@@ -428,16 +431,60 @@ function positionRollbackBar(position){
  rollbackBar.setAttribute("aria-valuenow",position);
 }
 function canMoveRollback(){
- return current?.features.length&&!busy&&!solidKind&&!sketchEditor.active&&!choosingSketchPlane()&&!editingVariable();
+ return current?.features.length&&canEditHistory();
 }
-function canUseFeatureClipboard(){
+function canEditHistory(){
  return current&&!busy&&!solidKind&&!sketchEditor.active&&!choosingSketchPlane()&&!editingVariable();
 }
 function selectedFeatureIds(){
  return current.features.filter(f=>selectedRows.has(f.id)).map(f=>f.id);
 }
+function clearHistoryDrop(){
+ historyDropRow?.classList.remove("history-drop-before","history-drop-after");
+ historyDropRow=null;
+}
+featureHistory.ondragstart=event=>{
+ const row=event.target.closest("[data-feature]");
+ if(!row||rollbackDrag||!canEditHistory()){event.preventDefault();return;}
+ if(selectedFolder||!selectedRows.has(row.dataset.feature))selectTreeFeature(row.dataset.feature);
+ historyDrag={model:current,ids:selectedFeatureIds()};
+ event.dataTransfer.effectAllowed="move";
+ event.dataTransfer.setData("application/x-freeshape-history","reorder");
+};
+function historyDropTarget(event){
+ if(!historyDrag||historyDrag.model!==current||!canEditHistory())return null;
+ const row=event.target.closest("[data-history-index],#rollback-line");
+ if(!row||historyDrag.ids.includes(row.dataset.feature))return null;
+ const bounds=row.getBoundingClientRect();
+ const after=event.clientY>=bounds.top+bounds.height*(row.dataset.folderId?1/3:1/2);
+ const kind=row===rollbackBar?"rollback":row.dataset.folderId?"folder":"feature";
+ return {row,target:{kind,index:kind==="rollback"?current.active_features:Number(row.dataset.historyIndex),after}};
+}
+function highlightHistoryDrop(event){
+ const drop=historyDropTarget(event);
+ clearHistoryDrop();
+ if(!drop)return;
+ event.preventDefault();
+ event.dataTransfer.dropEffect="move";
+ historyDropRow=drop.row;
+ drop.row.classList.add(drop.target.after?"history-drop-after":"history-drop-before");
+}
+featureHistory.ondragenter=highlightHistoryDrop;
+featureHistory.ondragover=highlightHistoryDrop;
+featureHistory.ondragleave=event=>{
+ if(!event.relatedTarget||!featureHistory.contains(event.relatedTarget))clearHistoryDrop();
+};
+featureHistory.ondrop=event=>{
+ const drop=historyDropTarget(event);
+ const ids=historyDrag?.ids;
+ clearHistoryDrop();historyDrag=null;
+ if(!drop)return;
+ event.preventDefault();
+ run("reorder_history",{ids,target:drop.target});
+};
+featureHistory.ondragend=()=>{clearHistoryDrop();historyDrag=null;};
 async function copyFeatures(){
- if(!canUseFeatureClipboard()||!selectedRows.size)return;
+ if(!canEditHistory()||!selectedRows.size)return;
  try{
   const {text}=await call("copy_features",{ids:selectedFeatureIds()});
   featureClipboard=text;
@@ -446,7 +493,7 @@ async function copyFeatures(){
  }catch(e){error(e);}
 }
 async function pasteFeatures(text,index){
- if(!canUseFeatureClipboard())return;
+ if(!canEditHistory())return;
  if(!text.includes('"freeshape-features"'))text=featureClipboard;
  if(text)await run("paste_features",{text,index});
 }
@@ -456,7 +503,7 @@ async function pasteAfterFeature(index){
  if(model===current)await pasteFeatures(text,index);
 }
 window.addEventListener("paste",event=>{
- if(event.target.closest?.("input,textarea,select,[contenteditable]")||!canUseFeatureClipboard())return;
+ if(event.target.closest?.("input,textarea,select,[contenteditable]")||!canEditHistory())return;
  const text=event.clipboardData?.getData("text/plain")||"";
  if(!featureClipboard&&!text.includes('"freeshape-features"'))return;
  event.preventDefault();pasteFeatures(text);
@@ -629,7 +676,7 @@ function folderName(title,name){
   dialog.returnValue==="accept"?field.value.trim():null),{once:true}));
 }
 async function createFolder(){
- if(!canUseFeatureClipboard())return;
+ if(!canEditHistory())return;
  if(!selectedRows.size){
   $("selection-info").textContent="Выберите операции для папки";
   return;
@@ -659,11 +706,11 @@ function makeFolderRow(id,index){
  row.className="tree-folder";row.dataset.folderId=id;row.dataset.historyIndex=index;row.style.order=3*index+1;
  select.className="folder-select";toggle.className="folder-toggle";toggle.type="button";
  const value=folder.open===false;
- toggle.onclick=()=>{if(canUseFeatureClipboard())run("folder",{id,action:"open",value});};
- select.onclick=()=>{if(canUseFeatureClipboard())selectFolder(id);};
+ toggle.onclick=()=>{if(canEditHistory())run("folder",{id,action:"open",value});};
+ select.onclick=()=>{if(canEditHistory())selectFolder(id);};
  select.ondblclick=toggle.onclick;
  row.oncontextmenu=event=>{
-  if(!canUseFeatureClipboard())return;
+  if(!canEditHistory())return;
   selectFolder(id);
   const commands=[
    ["folder-open",value?"Развернуть":"Свернуть",toggle.onclick],
@@ -710,7 +757,7 @@ function renderModel(result,refit=false){
   if(f.folder&&f.folder!==previousFolder&&Object.hasOwn(result.folders,f.folder))$("features").append(makeFolderRow(f.folder,index));
   previousFolder=f.folder;
   const b=treeButton(f.type,(f.label||f.name)+(f.suppressed?" (подавлено)":"")),message=result.errors?.[f.id];
-  b.dataset.feature=f.id;b.dataset.historyIndex=index;
+  b.dataset.feature=f.id;b.dataset.historyIndex=index;b.draggable=true;
   if(f.folder&&Object.hasOwn(result.folders,f.folder))b.dataset.folder=f.folder;
   b.style.order=3*index+2;
   b.classList.toggle("feature-inactive",index>=result.active_features);
@@ -745,7 +792,7 @@ function renderModel(result,refit=false){
  updateTreeSelection();updateSelection();if(refit)fit();invalidate();
  document.body.dataset.volume=String(result.volume);document.body.dataset.meshes=String(result.meshes.length);
 }
-function treeButton(kind,label){const b=document.createElement("button"),img=document.createElement("img"),span=document.createElement("span");img.src="icons/"+(ICON_NAMES.has(kind)?kind:"part")+".png";img.alt="";span.textContent=label;b.append(img,span);return b;}
+function treeButton(kind,label){const b=document.createElement("button"),img=document.createElement("img"),span=document.createElement("span");img.src="icons/"+(ICON_NAMES.has(kind)?kind:"part")+".png";img.alt="";img.draggable=false;span.textContent=label;b.append(img,span);return b;}
 const ICON_NAMES=new Set(["part","origin","plane","sketch","extrude","revolve","fillet","chamfer","undo","redo","line","rect","circle","arc3","point","construction","dimension","horizontal","vertical","parallel","perpendicular","equal","fix","coincident","midpoint","concentric","delete","fit","iso","finish_sketch","error","select","history","folder","variable","hole","thread","shell","sweep","loft","mirror","boolean","split","move","linear_pattern","circular_pattern","derived","configs","offset_surface","thicken","rib","draft","delete_face","move_face","bounding_box","compound","explode_part","helix","measure_value","mate_connector","sm_base","sm_flange","ellipse","spline","polygon","polygon_out","center_rect","arc_center","sk_fillet","sk_chamfer","trim","use","offset","slot","sk_mirror","sk_lpattern","sk_cpattern"]);
 function filterTree(){
  const query=$("feature-filter").value.toLowerCase(),rows=$("features").children;
@@ -776,7 +823,7 @@ function buttons(){const active=sketchEditor?.active;
  }
  $("main-tools").hidden=!!active;
  $("units").disabled=!ready||busy||!!active||!!solidKind||!current;
- $("new-folder").disabled=!canUseFeatureClipboard();
+ $("new-folder").disabled=!canEditHistory();
  $("variable-menu").disabled=$("variable").disabled;
  rollbackBar.disabled=!canMoveRollback();
  $("sketch-plane-cancel").disabled=busy;
@@ -1383,7 +1430,7 @@ window.addEventListener("keydown",e=>{
  }
  if(sketchEditor.active)return;
  if(e.key==="Delete"&&!busy&&!solidKind&&!choosingSketchPlane()&&selectedRows.size){e.preventDefault();$("delete").click();return;}
- if(e.ctrlKey&&e.code==="KeyC"&&canUseFeatureClipboard()&&selectedRows.size){e.preventDefault();copyFeatures();return;}
+ if(e.ctrlKey&&e.code==="KeyC"&&canEditHistory()&&selectedRows.size){e.preventDefault();copyFeatures();return;}
  if(e.ctrlKey&&e.code==="KeyZ"){e.preventDefault();run(e.shiftKey?"redo":"undo");}
  else if(e.ctrlKey&&e.code==="KeyY"){e.preventDefault();run("redo");}
  else if(e.ctrlKey&&e.code==="KeyS"){e.preventDefault();run("save");}

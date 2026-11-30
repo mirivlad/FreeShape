@@ -4,6 +4,7 @@ import json
 import math
 from pathlib import Path
 import shutil
+import subprocess
 
 from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtGui import QContextMenuEvent, QFont, QSurfaceFormat
@@ -18,7 +19,7 @@ from freeshape.ui.mainwindow import MainWindow, ROLE_ID
 
 
 def run(output, reload_web=False, edit_only=False, history_only=False, solids_only=False, dimensions_only=False,
-        projects_only=False, toolbar_only=False, navigation_only=False, folders_only=False):
+        projects_only=False, toolbar_only=False, navigation_only=False, folders_only=False, reorder_only=False):
     fmt = QSurfaceFormat()
     fmt.setSamples(4)
     fmt.setDepthBufferSize(24)
@@ -535,6 +536,71 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         QTimer.singleShot(170, lambda: app.activeModalWidget().accept())
         QTest.mouseClick(window.left.new_folder_btn, Qt.LeftButton)
         assert len(window.doc.folders) == 1 and window.doc.folder_members(folder_id) == ["F1", "F2"]
+        return results
+
+    def reorder_cases():
+        source = output / "bracket-reorder-input.fshape"
+        shutil.copyfile(Path.cwd() / "examples" / "bracket.fshape", source)
+        window.open_any(str(source))
+        tree = window.left.features
+        results = {}
+
+        def find(fid):
+            return next(tree.item(i) for i in range(tree.count()) if tree.item(i).data(ROLE_ID) == fid)
+
+        def move(fid, before):
+            start = tree.visualItemRect(find(fid)).center()
+            end = QPoint(start.x(), tree.visualItemRect(find(before)).top() + 1)
+            a, b = [tree.viewport().mapToGlobal(point) for point in (start, end)]
+            process = subprocess.Popen(["xdotool", "mousemove", "--sync", str(a.x()), str(a.y()), "mousedown", "1",
+                                        "sleep", ".19", "mousemove", "--sync", str(a.x() + 10), str((a.y() + b.y()) // 2),
+                                        "sleep", ".19", "mousemove", "--sync", str(b.x()), str(b.y()),
+                                        "sleep", ".35", "mouseup", "1"])
+            for _ in range(160):
+                if process.poll() is not None:
+                    break
+                QTest.qWait(30)
+            assert process.poll() == 0
+            QTest.qWait(350)
+
+        def record(stage):
+            capture(f"F-reorder-{stage}")
+            results[stage] = {"ids": [f["id"] for f in window.doc.features], "active": window.doc.active_count(),
+                              "volume_mm3": volume(), "errors": sorted(window.doc.errors),
+                              "folders": {fo: window.doc.folder_members(fo) for fo in window.doc.folders}}
+
+        original = [f"F{i}" for i in range(1, 9)]
+        independent = ["F1", "F4", "F2", "F3", "F5", "F6", "F7", "F8"]
+        move("F4", "F2")
+        record("independent")
+        assert results["independent"]["ids"] == independent and not window.doc.errors
+        move("F3", "F2")
+        record("dependent")
+        assert results["dependent"]["ids"] == ["F1", "F4", "F3", "F2", "F5", "F6", "F7", "F8"]
+        assert sorted(window.doc.errors) == ["F3"]
+        QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+        record("undo")
+        assert results["undo"] == results["independent"]
+        QTest.mouseClick(toolbar("redo"), Qt.LeftButton)
+        assert sorted(window.doc.errors) == ["F3"]
+        QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+        QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+        assert [f["id"] for f in window.doc.features] == original
+        tree_command("F2", {"Roll to here", "Откатить до этой операции"}, "reorder-enter-rollback")
+        assert window.doc.active_count() == 2
+        move("F4", "F2")
+        record("rollback")
+        assert results["rollback"]["ids"] == independent and window.doc.active_count() == 3
+        QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+        assert window.doc.active_count() == 2
+        folder_source = output / "bracket-reorder-folder-input.fshape"
+        shutil.copyfile(output / "bracket-folders-qt.fshape", folder_source)
+        window.open_any(str(folder_source))
+        fo = next(iter(window.doc.folders))
+        tree_command(fo, {"Expand"}, "reorder-enter-folder")
+        move("F4", "F2")
+        record("folder")
+        assert results["folder"]["ids"] == independent and window.doc.folder_members(fo) == ["F1", "F4", "F2"]
         return results
 
     def click_away():
@@ -1409,8 +1475,10 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     QTest.qWait(250)
     assert window.doc is not None and view.isVisible()
     capture("A-01-document")
-    if folders_only:
+    if folders_only or reorder_only:
         data = {"actions": actions, "folders": folder_cases(), "valid_gl": view.isValid(), "platform": app.platformName()}
+        if reorder_only:
+            data["reorder"] = reorder_cases()
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
     if navigation_only:
@@ -1603,6 +1671,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["reference_repair"] = reference_repair()
     data["history"] = history()
     data["folders"] = folder_cases()
+    data["reorder"] = reorder_cases()
     data["revolve"] = revolve_cases()
     data["extrude_targets"] = extrude_targets() | extrude_scope()
     data["open_profile"] = open_profile_cases()
@@ -1630,7 +1699,8 @@ if __name__ == "__main__":
     parser.add_argument("--toolbar-only", action="store_true")
     parser.add_argument("--navigation-only", action="store_true")
     parser.add_argument("--folders-only", action="store_true")
+    parser.add_argument("--reorder-only", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     run(args.output, args.reload_web, args.edit_only, args.history_only, args.solids_only, args.dimensions_only,
-        args.projects_only, args.toolbar_only, args.navigation_only, args.folders_only)
+        args.projects_only, args.toolbar_only, args.navigation_only, args.folders_only, args.reorder_only)

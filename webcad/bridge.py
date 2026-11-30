@@ -1667,6 +1667,70 @@ def add_solid(req):
     transaction(commit, (f["id"],))
 
 
+def reorder_history(request):
+    features = doc.features
+    active = doc.active_count()
+    ids = request["ids"]
+    if not isinstance(ids, list) or not ids or any(not isinstance(fid, str) or doc.feature(fid) is None for fid in ids):
+        raise ValueError("Select existing features")
+    moved = set(ids)
+    target = request["target"]
+    destination = (target["kind"], target["index"])
+    # Keep headers and the rollback bar in the row order while moving the selected operations.
+    rows = []
+    previous_folder = None
+    for index, feature in enumerate(features):
+        if index == active:
+            rows.append(("rollback", index))
+        folder = feature.get("folder")
+        if folder in doc.folders and folder != previous_folder:
+            rows.append(("folder", index))
+        rows.append(("feature", index))
+        previous_folder = folder
+    if active == len(features):
+        rows.append(("rollback", active))
+    moving = [row for row in rows if row[0] == "feature" and features[row[1]]["id"] in moved]
+    moving_rows = set(moving)
+    resting = [row for row in rows if row not in moving_rows]
+    if destination in moving_rows:
+        return
+    if destination not in resting:
+        raise ValueError("Invalid history drop position")
+    position = resting.index(destination) + int(bool(target["after"]))
+    reordered = resting[:position] + moving + resting[position:]
+    rollback_index = reordered.index(("rollback", active))
+    count = sum(kind == "feature" for kind, _ in reordered[:rollback_index])
+    layout = [row for row in reordered if row[0] != "rollback"]
+    order = [features[index] for kind, index in layout if kind == "feature"]
+    next_folder = {}
+    following = None
+    for kind, index in reversed(layout):
+        if kind == "feature":
+            next_folder[index], following = following, features[index].get("folder")
+    membership = {}
+    previous, previous_kind = None, None
+    for kind, index in layout:
+        folder = features[index].get("folder")
+        if kind == "feature":
+            # The desktop puts rows below a header or between that folder's members into the folder.
+            stays_in_folder = folder == previous or next_folder[index] == previous or previous_kind == "folder"
+            folder = previous if previous and stays_in_folder else None
+            membership[features[index]["id"]] = folder
+        previous, previous_kind = folder, kind
+    if order == features and count == active and all(f.get("folder") == membership[f["id"]] for f in order):
+        return
+    doc.checkpoint()
+    for feature in order:
+        folder = membership[feature["id"]]
+        if folder:
+            feature["folder"] = folder
+        else:
+            feature.pop("folder", None)
+    doc.features = order
+    doc.rollback = None if count == len(order) else count
+    doc.rebuild()
+
+
 def fixed_variable_feature(request):
     name = str(request["name"]).strip().lstrip("#")
     expr = str(request["expr"]).strip()
@@ -1867,6 +1931,8 @@ def call(request):
         if position != doc.active_count():
             doc.checkpoint()
             doc.set_rollback(position)
+    elif op == "reorder_history":
+        reorder_history(request)
     elif op == "rename":
         doc.rename_feature(request["id"],str(request["name"])[:200])
     elif op == "save":

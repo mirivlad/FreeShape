@@ -157,6 +157,17 @@ def compare(output):
             for key in ("errors", "features", "active_features"):
                 assert qt[key] == web[key], (stage, key, qt, web)
             lines.append(f"| {stage} | {qt['active_features']} | {qt['features']} | {qt['volume_mm3']:.3f} | {', '.join(qt['errors']) or '—'} |")
+    if "reorder" in desktop or browser.get("reorder"):
+        qt_cases, web_cases = desktop["reorder"], browser["reorder"]
+        assert qt_cases.keys() == web_cases.keys()
+        lines += ["", "## History reorder", "", "| Stage | Order | Active | Volume, mm³ | Errors |",
+                  "| --- | --- | --- | --- | --- |"]
+        for stage, qt in qt_cases.items():
+            web = web_cases[stage]
+            assert math.isclose(qt["volume_mm3"], web["volume_mm3"], abs_tol=.01), (stage, qt, web)
+            for key in ("errors", "ids", "active", "folders"):
+                assert qt[key] == web[key], (stage, key, qt, web)
+            lines.append(f"| {stage} | {', '.join(qt['ids'])} | {qt['active']} | {qt['volume_mm3']:.3f} | {', '.join(qt['errors']) or '—'} |")
     if "variables" in desktop or "variables" in browser:
         qt_values, web_values = desktop["variables"], browser["variables"]
         assert qt_values.keys() == web_values.keys()

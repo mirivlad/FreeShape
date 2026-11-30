@@ -248,6 +248,51 @@ try{
   assert.equal(await second.getAttribute("data-folder"),id);
   return results;
  }
+ async function reorderCases(){
+  const normalVolume=22426.812,brokenVolume=22212.210237;
+  const source=path.join(process.env.CAD_EXAMPLES||".","bracket.fshape");
+  await openDocument(source);await volume(normalVolume);
+  const feature=id=>page.locator(`[data-feature="${id}"]`),results={};
+  async function move(id,before){
+   const from=await feature(id).boundingBox(),to=await feature(before).boundingBox();
+   const start=[from.x+from.width/2,from.y+from.height/2],finish=[to.x+to.width/2,to.y+2];
+   await page.mouse.move(...start);await page.mouse.down();
+   await page.mouse.move(start[0]+10,(start[1]+finish[1])/2,{steps:5});
+   await page.mouse.move(...finish,{steps:5});
+   await feature(before).and(page.locator(".history-drop-before")).waitFor();
+   await page.mouse.up();
+   await page.waitForFunction(([id,before])=>{
+    const rows=[...document.querySelectorAll("#features [data-feature]")].map(row=>row.dataset.feature);
+    return rows.indexOf(id)+1===rows.indexOf(before)&&document.body.dataset.status==="Готово";
+   },[id,before]);
+  }
+  async function record(stage){
+   await capture("F-reorder-"+stage);
+   const errors=[...(await page.locator("#errors").textContent()).matchAll(/^(F\d+):/gm)].map(m=>m[1]).sort();
+   const saved=JSON.parse(await saveDocument());
+   results[stage]={ids:saved.features.map(f=>f.id),active:Number(await page.locator("#rollback-line").getAttribute("aria-valuenow")),
+    volume_mm3:Number(await page.locator("body").getAttribute("data-volume")),errors,
+    folders:Object.fromEntries(Object.keys(saved.folders||{}).map(id=>[id,saved.features.filter(f=>f.folder===id).map(f=>f.id)]))};
+  }
+  const undo=page.locator("#undo"),redo=page.locator("#redo");
+  await move("F4","F2");await volume(normalVolume);await record("independent");
+  await move("F3","F2");await volume(brokenVolume);await record("dependent");
+  assert.deepEqual(results.dependent.errors,["F3"]);
+  await undo.click();await volume(normalVolume);await record("undo");
+  assert.deepEqual(results.undo,results.independent);
+  await redo.click();await volume(brokenVolume);
+  await undo.click();await volume(normalVolume);
+  await undo.click();await page.waitForFunction(()=>document.querySelector("#features [data-feature]:nth-child(2)").dataset.feature==="F2");
+  await feature("F2").click({button:"right"});
+  await page.locator('[data-feature-command="rollback-here"]').click();await volume(23760);
+  await move("F4","F2");await volume(23760);await record("rollback");assert.equal(results.rollback.active,3);
+  await undo.click();await page.waitForFunction(()=>document.querySelector("#rollback-line").getAttribute("aria-valuenow")==="2");
+  await openDocument(path.join(output,"bracket-folders-web.fshape"));await volume(normalVolume);
+  await page.locator(".folder-toggle").click();await feature("F2").waitFor();
+  await move("F4","F2");await volume(normalVolume);await record("folder");
+  assert.deepEqual(Object.values(results.folder.folders),[["F1","F4","F2"]]);
+  return results;
+ }
  async function activateTool(name){
   const primary=page.locator(`[data-tool-current="${name}"]`);
   if(await primary.isVisible()){await primary.click();return;}
@@ -1172,9 +1217,10 @@ try{
  await documentMenu("new");
  await page.waitForFunction(()=>document.body.dataset.status==="Готово");
  await capture("A-01-document");
- if(process.argv.includes("--folders-only")){
+ if(process.argv.includes("--folders-only")||process.argv.includes("--reorder-only")){
   const folders=await folderCases();
-  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,folders},null,2));
+  const reorder=process.argv.includes("--reorder-only")?await reorderCases():null;
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,folders,...(reorder?{reorder}:{})},null,2));
  }else if(process.argv.includes("--navigation-only")){
   const cube_turns=await cubeTurns(),sloped_face_sketch=await slopedFaceSketch();
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,cube_turns,sloped_face_sketch},null,2));
@@ -1443,6 +1489,7 @@ try{
  const reference_repair=plate?await referenceRepair():null;
  const history=process.env.CAD_EXAMPLES?await historyCases():{};
  const folders=process.env.CAD_EXAMPLES?await folderCases():null;
+ const reorder=folders?await reorderCases():null;
  const revolve=await revolveCases();
  const extrude_targets={...await extrudeTargets(),...await extrudeScope()};
  const open_profile=await openProfileCases();
@@ -1450,7 +1497,7 @@ try{
  const revolve_references={...await revolveReferences(),edge_axis_mm3:await revolveEdgeAxis()};
  const variables=await variableCases(),manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases();
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
-  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,drawing,click_away,projects,history,folders,revolve,extrude_targets,open_profile,open_revolve,revolve_references,variables,manual_constraints,manual_dimensions,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
+  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,variables,manual_constraints,manual_dimensions,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
  }
 }finally{
  await browser.close();

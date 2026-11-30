@@ -430,3 +430,9 @@ The feature header uses the desktop New Folder icon. Group adjacent operations
 and manage the folder from its context menu. The native document stores folder
 membership and whether each folder is open. Filtering and rolling back between
 members keep the relevant rows visible.
+
+## 0.4.1-preview.19 — reorder feature history
+
+Drag operation rows to insert them at a new position, including inside a folder
+or across the rollback bar. The model rebuilds in that order. Undo restores the
+order, folder membership and rollback position in one step.

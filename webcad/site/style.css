@@ -101,6 +101,8 @@
 #feature-history{display:flex;flex-direction:column}
 #features{display:contents}
 #features .feature-inactive{opacity:.45}
+#feature-history .history-drop-before{box-shadow:inset 0 2px #236fd0}
+#feature-history .history-drop-after{box-shadow:inset 0 -2px #236fd0}
 .tree-title,.tree-folder{display:flex;align-items:center}
 .tree-title{min-height:21px;justify-content:space-between}
 #new-folder{width:24px;height:21px;padding:1px}
