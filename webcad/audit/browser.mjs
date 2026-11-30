@@ -52,8 +52,8 @@ try{
     features:await page.locator("#features [data-feature]").count(),
     active_features:Number(await rollback.getAttribute("aria-valuenow"))};
   }
-  async function command(id,stage,answer){
-   await row.click({button:"right"});
+  async function command(id,stage,answer,target=row){
+   await target.click({button:"right"});
    await menu.waitFor({state:"visible"});
    await capture("F-"+stage+"-menu");
    if(answer!==undefined)page.once("dialog",dialog=>dialog.accept(answer));
@@ -75,6 +75,45 @@ try{
    await page.waitForFunction(()=>!document.querySelector("#view > canvas").dataset.featureFaces);
   }
   history.highlighted_faces=faceMap;
+  const selectedRows=()=>page.locator("#features [aria-pressed=true]").evaluateAll(rows=>rows.map(b=>b.dataset.feature));
+  const feature=id=>page.locator(`[data-feature="${id}"]`);
+  await row.click();await feature("F3").click();
+  assert.deepEqual(await selectedRows(),["F2","F3"]);
+  await page.waitForFunction(()=>document.querySelector("#view > canvas").dataset.featureFaces);
+  const merged=JSON.parse(await canvas.getAttribute("data-feature-faces"));
+  assert.equal(Object.values(merged).flat().length,9);
+  faceMap["F2+F3"]=merged;
+  await capture("F-feature-multi-selected");
+  await row.click();
+  assert.deepEqual(await selectedRows(),["F3"]);
+  await page.mouse.click(bounds.x+bounds.width-40,bounds.y+bounds.height-40);
+  await row.click();await feature("F4").click({modifiers:["Shift"]});
+  assert.deepEqual(await selectedRows(),["F2","F3","F4"]);
+  await capture("F-feature-range-selected");
+  await page.mouse.click(bounds.x+bounds.width-40,bounds.y+bounds.height-40);
+  await feature("F7").click();await feature("F8").click();
+  await command("delete","22-multi-delete","",feature("F8"));
+  await feature("F7").waitFor({state:"detached"});await feature("F8").waitFor({state:"detached"});
+  assert.equal(await page.locator("#features [data-feature]").count(),6);
+  await record("22-multi-delete");
+  await page.locator("#undo").click();await volume(22426.812073);
+  await record("23-multi-delete-undo");
+  await page.context().grantPermissions(["clipboard-read","clipboard-write"]);
+  await page.mouse.click(bounds.x+bounds.width-40,bounds.y+bounds.height-40);
+  await feature("F1").click();await row.click();
+  await command("copy-features","24-copy-features");
+  await page.waitForFunction(async()=>JSON.parse(await navigator.clipboard.readText()||"null")?.format==="freeshape-features");
+  const clipboard=await page.evaluate(()=>navigator.clipboard.readText());
+  assert.deepEqual(JSON.parse(clipboard).features.map(f=>f.id),["F1","F2"]);
+  await fs.writeFile(path.join(output,"bracket-features-web.txt"),clipboard);
+  await record("24-copy-features");
+  await command("paste-features","25-paste-features");await volume(44719.022309);
+  const installed=JSON.parse(await saveDocument()).features;
+  assert.equal(installed[3].params.regions[0].sketch,installed[2].id);
+  assert.notEqual(installed[2].id,"F1");assert.notEqual(installed[3].id,"F2");
+  await record("25-paste-features");
+  await page.locator("#undo").click();await volume(22426.812073);
+  await record("26-paste-undo");
   await command("rollback-here","17-rollback-here");await volume(23760);
   assert.equal(await rollback.getAttribute("aria-valuenow"),"2");
   assert.equal(await page.locator("#features .feature-inactive").count(),6);
@@ -127,6 +166,15 @@ try{
   await row.waitFor({state:"detached"});
   await errors.waitFor({state:"visible"});
   await record("16-history-redo");
+  const qtClipboard=await fs.readFile(path.join(output,"bracket-features-qt.txt"),"utf8").catch(()=>null);
+  await documentMenu("new");await volume(0);
+  await page.evaluate(text=>navigator.clipboard.writeText(text),qtClipboard||clipboard);
+  await canvas.focus();await page.keyboard.press("Control+v");
+  await volume(23760);
+  const pasted=JSON.parse(await saveDocument()).features;
+  assert.deepEqual(pasted.map(f=>f.type),["sketch","extrude"]);
+  assert.equal(pasted[1].params.regions[0].sketch,pasted[0].id);
+  await capture(qtClipboard?"F-clipboard-from-qt":"F-clipboard-new-document");
   return history;
  }
  async function activateTool(name){

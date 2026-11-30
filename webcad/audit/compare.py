@@ -205,7 +205,7 @@ def compare(output):
                 lines.append(f"| {mode} | {qt['preview_mm3']:.3f} | {web['preview_mm3']:.3f} |")
 
     lines += ["", "## Captures", "", "| Stage | Qt | Chromium |", "| --- | --- | --- |"]
-    reloads = {p.name.removesuffix("-qt.png") for p in output.glob("G-*-from-web-qt.png")}
+    reloads = {p.name.removesuffix("-qt.png") for p in output.glob("*-from-web-qt.png")}
     for stage in sorted(set(desktop["actions"]) | set(browser["actions"]) | reloads):
         cells = []
         for app in ("qt", "web"):

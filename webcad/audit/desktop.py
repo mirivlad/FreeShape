@@ -326,7 +326,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             item = next(tree.item(i) for i in range(tree.count()) if tree.item(i).data(ROLE_ID) == fid)
             tree.scrollToItem(item)
             point = tree.visualItemRect(item).center()
-            QTest.mouseClick(tree.viewport(), Qt.LeftButton, pos=point)
+            if not item.isSelected():
+                QTest.mouseClick(tree.viewport(), Qt.LeftButton, pos=point)
             position = tree.viewport().mapToGlobal(point)
             errors = []
 
@@ -382,6 +383,47 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(view.width() - 40, view.height() - 40))
             assert view.feature_sel is None
         results["highlighted_faces"] = face_map
+        choose_feature("F2")
+        choose_feature("F3")
+        tree = window.left.features
+        assert tree.selected_feature_ids() == ["F2", "F3"]
+        merged = {pid: sorted(indices) for pid, indices in view.feature_sel["faces"].items()}
+        assert sum(map(len, merged.values())) == 9
+        face_map["F2+F3"] = merged
+        capture("F-feature-multi-selected")
+        choose_feature("F2")
+        assert tree.selected_feature_ids() == ["F3"]
+        empty_point = QPoint(view.width() - 40, view.height() - 40)
+        QTest.mouseClick(view, Qt.LeftButton, pos=empty_point)
+        choose_feature("F2")
+        last = next(tree.item(i) for i in range(tree.count()) if tree.item(i).data(ROLE_ID) == "F4")
+        QTest.mouseClick(tree.viewport(), Qt.LeftButton, Qt.ShiftModifier, tree.visualItemRect(last).center())
+        assert tree.selected_feature_ids() == ["F2", "F3", "F4"]
+        capture("F-feature-range-selected")
+        QTest.mouseClick(view, Qt.LeftButton, pos=empty_point)
+        choose_feature("F7")
+        choose_feature("F8")
+        command("F8", {"Delete", "Удалить"}, "22-multi-delete",
+                lambda dialog: QTest.mouseClick(dialog.button(QMessageBox.Yes), Qt.LeftButton))
+        assert [f["id"] for f in window.doc.features] == ["F1", "F2", "F3", "F4", "F5", "F6"]
+        QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+        assert len(window.doc.features) == 8
+        record("23-multi-delete-undo")
+        QTest.mouseClick(view, Qt.LeftButton, pos=empty_point)
+        choose_feature("F1")
+        choose_feature("F2")
+        command("F2", {"Copy 2 features\tCtrl+C"}, "24-copy-features")
+        clipboard = app.clipboard().text()
+        (output / "bracket-features-qt.txt").write_text(clipboard, encoding="utf-8")
+        assert [f["id"] for f in json.loads(clipboard)["features"]] == ["F1", "F2"]
+        command("F2", {"Paste after this\tCtrl+V", "Вставить после этого\tCtrl+V"}, "25-paste-features")
+        copied_sketch, copied_solid = window.doc.features[2:4]
+        assert copied_sketch["id"] != "F1" and copied_solid["id"] != "F2"
+        assert copied_solid["params"]["regions"][0]["sketch"] == copied_sketch["id"]
+        assert not window.doc.errors and abs(volume() - 44719.022309) < .01, (window.doc.errors, volume())
+        QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+        assert len(window.doc.features) == 8
+        record("26-paste-undo")
         command("F2", {"Roll to here", "Откатить до этой операции"}, "17-rollback-here")
         assert window.doc.active_count() == 2 and abs(volume() - 23760) < .001
         QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
@@ -1113,6 +1155,36 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 assert [f["type"] for f in window.doc.features] == ["sketch", "revolve", "chamfer"]
             capture(f"G-{name}-from-web")
         print(f"Qt rebuilt {len(recorded)} browser files")
+        clip = output / "bracket-features-web.txt"
+        if clip.is_file():
+            new_document()
+            sketch_setup()
+            activate_tool("point")
+            click_at((-30, -20))
+            dialog_action("ok")
+            app.clipboard().setText(clip.read_text(encoding="utf-8"))
+            tree = window.left.features
+            item = next(tree.item(i) for i in range(tree.count()) if tree.item(i).data(ROLE_ID) == "F1")
+            at = tree.visualItemRect(item).center()
+
+            def paste_after():
+                menu = app.activePopupWidget()
+                if isinstance(menu, QMenu):
+                    action = next((a for a in menu.actions() if a.text() in
+                                   ("Paste after this\tCtrl+V", "Вставить после этого\tCtrl+V")), None)
+                    if action:
+                        QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(action).center())
+                    else:
+                        menu.close()
+
+            QTimer.singleShot(150, paste_after)
+            event = QContextMenuEvent(QContextMenuEvent.Mouse, at, tree.viewport().mapToGlobal(at))
+            QApplication.sendEvent(tree.viewport(), event)
+            assert [f["type"] for f in window.doc.features] == ["sketch", "sketch", "extrude"]
+            assert window.doc.features[2]["params"]["regions"][0]["sketch"] == window.doc.features[1]["id"]
+            assert abs(volume() - 23760) < .01
+            capture("F-clipboard-from-web")
+            print("Qt pasted and rebuilt the browser clipboard")
         return
 
     capture("A-00-launch")

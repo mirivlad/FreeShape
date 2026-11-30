@@ -17,6 +17,7 @@ from freeshape import sketch_ops as OPS
 from freeshape.ui import smart_snap as SS
 from freeshape.expr import parse_number, has_vars, var_names, check_units, text_problem, with_unit, eval_text, is_text_expr
 from freeshape import measure_value as MV, units as U
+from freeshape import feature_clipboard as FC
 
 doc = None
 draft = None
@@ -105,10 +106,14 @@ def open_document(content):
     d = json.loads(content)
     if d.get("format") != "freeshape" or not isinstance(d.get("features"), list):
         raise ValueError("Expected a FreeShape Part Studio (.fshape)")
-    if any(str(f.get("type", "")).startswith("plugin:") or f.get("type") in ("derived", "script")
-           for f in d["features"]):
+    if any(unsupported_feature(f) for f in d["features"]):
         raise ValueError("External derived documents, scripts and plugins are not supported")
     return Document.from_dict(d)
+
+
+def unsupported_feature(feature):
+    kind = str(feature.get("type", ""))
+    return kind.startswith("plugin:") or kind in ("derived", "script")
 
 
 def number(value, minimum=None):
@@ -1676,6 +1681,24 @@ def call(request):
         raise ValueError("Open or create a document first")
     elif op == "feature_faces":
         return visible_feature_faces(doc, request["id"])
+    elif op == "copy_features":
+        return {"text": FC.to_text(FC.copy_features(doc, request["ids"]))}
+    elif op == "paste_features":
+        content = request.get("text")
+        payload = FC.from_text(content) if isinstance(content, str) else None
+        if not payload or not payload["features"]:
+            raise ValueError("No FreeShape features to paste")
+        ids = set()
+        for f in payload["features"]:
+            if (not isinstance(f, dict) or not isinstance(f.get("id"), str)
+                    or not isinstance(f.get("type"), str) or not isinstance(f.get("params", {}), dict)
+                    or f["id"] in ids or unsupported_feature(f)):
+                raise ValueError("Unsupported feature in clipboard")
+            ids.add(f["id"])
+        index = request.get("index")
+        if index is not None and (type(index) is not int or not 0 <= index <= len(doc.features)):
+            raise ValueError("Invalid paste position")
+        FC.paste(doc, payload, index)
     elif op == "variable":
         name=str(request["name"]).strip().lstrip("#")
         expr=str(request["expr"]).strip()
@@ -1763,7 +1786,10 @@ def call(request):
     elif op == "suppress":
         doc.set_suppressed(request["id"],bool(request["value"]))
     elif op == "delete":
-        doc.delete_features([request["id"]])
+        ids = request.get("ids", [request.get("id")])
+        if not isinstance(ids, list) or not ids or any(not isinstance(fid, str) or doc.feature(fid) is None for fid in ids):
+            raise ValueError("Select existing features to delete")
+        doc.delete_features(ids)
     elif op == "rollback":
         position = request.get("position")
         if type(position) is not int or not 0 <= position <= len(doc.features):

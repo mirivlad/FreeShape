@@ -403,3 +403,10 @@ order and opens both modeling commands with the profile already selected.
 Drag the history bar or use a feature's context menu to view an earlier
 model state. The feature list shows which operations are past the bar.
 Rollback is saved with the document and can be undone or redone.
+
+## 0.4.1-preview.15 — feature selection and clipboard
+
+Click feature rows to add or remove them, or Shift-click to select a range.
+The viewport highlights their combined faces. Copy, paste and group deletion
+use the same native feature IDs and transactions as the desktop application.
+Pasted dependencies point to the corresponding copies.
