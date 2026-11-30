@@ -80,3 +80,6 @@
 .view-cube button:disabled{opacity:1;pointer-events:none}
 .view-cube button span{position:absolute;left:50%;top:50%;white-space:nowrap;pointer-events:none}
 #view-controls.sketch-view .tool{display:none}
+
+#sketch-plane-labels{position:absolute;inset:0;z-index:2;pointer-events:none}
+#sketch-plane-labels span{position:absolute;top:0;left:0;color:#3f6194;font-size:11px}

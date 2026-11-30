@@ -375,3 +375,10 @@ constraint keeps any geometry already selected when further picks are needed.
 Selecting a solid feature in the tree highlights the faces it contributed to
 the current model. The paired audit covers all three base planes, 28 constraint
 sequences, and tapered and mirrored Extrude ends.
+
+## 0.4.1-preview.11 — choose the sketch plane
+
+Sketch waits for a plane or planar face when there is no valid preselection.
+The three standard planes can be selected in the workbench or model tree.
+Escape cancels the choice. When a plane is edge-on, it leaves the visible
+model face available for picking.

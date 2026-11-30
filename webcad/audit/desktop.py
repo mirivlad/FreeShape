@@ -766,6 +766,15 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         dialog_action("ok")
         assert len(window.doc.features) == 4 and abs(volume() - shaped) < 1e-5
         capture("A-face-sketch-finished")
+        QTest.mouseClick(toolbar("sketch"), Qt.LeftButton)
+        assert window.sketch_waiting_for_plane
+        x, y = view.cam.to_screen((0, 0, 8))[:2]
+        QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(round(x), round(y)))
+        QTest.qWait(550)
+        assert window.sketcher is not None and abs(window.sketcher.plane.origin[2] - 8) < 1e-5
+        capture("A-face-after-sketch-command")
+        dialog_action("cancel")
+        assert len(window.doc.features) == 4 and abs(volume() - shaped) < 1e-5
         return {"extruded_mm3": extruded, "finished_mm3": shaped}
 
     def fillet_modes():
@@ -988,6 +997,32 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
+    QTest.mouseClick(toolbar("sketch"), Qt.LeftButton)
+    QTest.qWait(150)
+    assert window.sketch_waiting_for_plane and window.sketcher is None
+    capture("A-sketch-choose-plane")
+    dialog_action("cancel")
+    assert window.mode == "idle" and not window.doc.features
+    QTest.mouseClick(toolbar("sketch"), Qt.LeftButton)
+    choose_feature("Front")
+    QTest.qWait(550)
+    assert window.sketcher is not None and math.dist(view.cam.back, K.std_plane("Front").normal) < .001
+    capture("A-sketch-plane-from-tree")
+    dialog_action("cancel")
+    view_button = next(b for b in window.findChildren(QToolButton, "menuButton")
+                       if b.isVisible() and b.text() in ("View", "Вид"))
+    menu = view_button.menu()
+    action = next(a for a in menu.actions() if a.shortcut().toString() == "Shift+5")
+    QTimer.singleShot(100, lambda: QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(action).center()))
+    view_button.showMenu()
+    QTest.qWait(550)
+    assert math.dist(view.cam.back, K.std_plane("Top").normal) < .001
+    QTest.mouseClick(toolbar("sketch"), Qt.LeftButton)
+    QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(view.width() // 2 + 60, view.height() // 2 + 55))
+    QTest.qWait(550)
+    assert window.sketcher is not None and window.sk_ctx["feature"]["params"]["plane"]["name"] == "Top"
+    capture("A-sketch-plane-from-viewport")
+    dialog_action("cancel")
     sketch_setup()
     capture("A-02-sketch")
     dialog_action("ok")

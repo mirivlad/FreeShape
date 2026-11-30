@@ -23,6 +23,7 @@ const viewCube=new ViewCube($("view-cube"),setViewDirection);
 let renderer,controls,frame=0,span=130,renderCount=0;
 const group=new THREE.Group(),highlight=new THREE.Group(),hoverGroup=new THREE.Group(),previewGroup=new THREE.Group(),regionGroup=new THREE.Group();scene.add(group,highlight,hoverGroup,previewGroup,regionGroup);
 const treeHighlight=new THREE.Group();scene.add(treeHighlight);
+const sketchPlanes=new THREE.Group();scene.add(sketchPlanes);
 const featureFaces=new Map();
 let treeHover=null,treeHighlightVersion=0;
 const clipBounds=new THREE.Box3();
@@ -31,6 +32,7 @@ const raycaster=new THREE.Raycaster(),mouse=new THREE.Vector2();let pickables=[]
 let solidContext=null,solidEdit=null,solidOriginal=null,solidProfiles=new Map(),solidAutoOp=true,solidAutoDirection=false,solidCreation="solid",solidVars=[],solidVarOffer=null,solidArrows=[],solidDrag=null;
 const solidDefaults=new Map();
 let previewTimer=0,previewVersion=0,previewInFlight=false,previewQueued=false;
+const choosingSketchPlane=()=>!$("sketch-plane-dialog").hidden;
 function updateScaleBar(scale,unit){
  const bar=$("scale-bar"),factor=unitFactor(unit),raw=120/(scale*factor);
  const magnitude=10**Math.floor(Math.log10(raw));
@@ -42,7 +44,7 @@ function updateScaleBar(scale,unit){
 }
 function updateCameraClipping(){
  if(clipBoundsDirty){
-  clipBounds.setFromObject(group).expandByObject(previewGroup).expandByObject(regionGroup);
+  clipBounds.setFromObject(group).expandByObject(previewGroup).expandByObject(regionGroup).expandByObject(sketchPlanes);
   clipBoundsDirty=false;
  }
  let near=.1,far=1e7;
@@ -68,6 +70,10 @@ function invalidate(){
   updateCameraClipping();
   renderer.render(scene,camera);
   viewCube.draw(camera,sketchEditor.state?.frame);
+  for(const label of $("sketch-plane-labels").children){
+   const [x,y]=arrowProject(label.planePosition);
+   label.style.transform=`translate(${x}px,${y}px)`;
+  }
   drawSolidArrows();
   if(current&&!sketchEditor.active)updateScaleBar(renderer.domElement.clientHeight*camera.zoom/span,current.units);
   document.body.dataset.renders=String(++renderCount);
@@ -104,7 +110,7 @@ function restoreSketchCamera(sketch){
 }
 function dispose(g){
  for(const item of [...g.children]){item.geometry.dispose();item.material.dispose();g.remove(item);}
- if(g===group||g===previewGroup||g===regionGroup)clipBoundsDirty=true;
+ if(g===group||g===previewGroup||g===regionGroup||g===sketchPlanes)clipBoundsDirty=true;
 }
 function lineGeometry(v){const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.Float32BufferAttribute(v,3));return g;}
 function segments(v,out){for(let i=3;i<v.length;i+=3)out.push(...v.slice(i-3,i),...v.slice(i,i+3));}
@@ -245,6 +251,12 @@ function pick(e){
  const cycle=viewCycle,override=cycle?.items[cycle.index],nearCycle=override&&Math.hypot(e.clientX-cycle.x,e.clientY-cycle.y)<4;
  clearModelHover();
  const firstFace=()=>nearCycle&&cycle.kind==="face"?override:raycaster.intersectObjects(pickables,false)[0];
+ if(choosingSketchPlane()){
+  const face=firstFace(),plane=sketchPlaneHit(face);
+  if(plane)startSketch(null,{plane:plane.userData.plane});
+  else if(face)startSketch(null,{face:modelFace(face)});
+  return;
+ }
  partPick=null;if(!nearCycle&&pickRegion())return;
  const mode=solidKind?$("solid-pick").value:"";
  if(!nearCycle&&!solidKind&&$("edge-mode").checked){
@@ -341,6 +353,14 @@ function modelFacePicking(){
  return ["target","target2"].includes(mode)&&$("solid-end"+(mode==="target2"?"2":"")).value!=="up_to_vertex";
 }
 function updateModelHover(){
+ if(choosingSketchPlane()&&hoverPoint&&!down&&!busy){
+  modelRay(...hoverPoint);
+  const face=raycaster.intersectObjects(pickables,false)[0];
+  const hovered=sketchPlaneHit(face);
+  tintSketchPlane(hovered);
+  showHoverFace(hovered?null:face,false);
+  return;
+ }
  hoverFrame=0;
  if(!hoverPoint||down||busy||sketchEditor.active||!modelFacePicking()&&!modelEdgePicking()&&!modelPointPicking()){clearModelHover();return;}
  if(viewCycle&&Math.hypot(hoverPoint[0]-viewCycle.x,hoverPoint[1]-viewCycle.y)<4)return;
@@ -360,7 +380,7 @@ function updateModelHover(){
 if(renderer){
  const canvas=renderer.domElement;canvas.tabIndex=0;canvas.setAttribute("aria-label","Трёхмерная сцена. Tab — переключить геометрию под курсором");
  canvas.addEventListener("pointermove",e=>{hoverPoint=[e.clientX,e.clientY];if(!hoverFrame&&!down)hoverFrame=requestAnimationFrame(updateModelHover);});
- canvas.addEventListener("pointerleave",()=>{hoverPoint=null;clearModelHover();});
+ canvas.addEventListener("pointerleave",()=>{hoverPoint=null;clearModelHover();tintSketchPlane(null);});
  canvas.addEventListener("pointerdown",e=>{down=[e.clientX,e.clientY,e.button];canvas.focus({preventScroll:true});});
  canvas.addEventListener("pointerup",e=>{if(down&&down[2]===0&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<4)pick(e);down=null;});
  canvas.addEventListener("pointercancel",()=>{down=null;clearModelHover();});
@@ -393,7 +413,7 @@ featureMenu.id="feature-menu";
 featureMenu.popover="manual";
 document.body.append(featureMenu);
 function selectTreeFeature(row,id){
- selected=id;selectFeature();
+ selected=id;if(id)selectStandardPlane(null);selectFeature();
  for(const node of $("features").children)node.classList.toggle("selected",node===row);
 }
 function canHighlightFeature(id){
@@ -516,18 +536,83 @@ function selectFeature(){const f=selectedFeature();$("feature-actions").hidden=!
 function buttons(){const active=sketchEditor?.active;
  for(const id of ["new","demo","open","save","step","stl","rebuild","variable","fit","apply","sketch","extrude","revolve","fillet","chamfer","undo","redo"]){
   const needsDoc=!["new","demo","open"].includes(id);
-  $(id).disabled=!ready||busy||!!active||(needsDoc&&!current)||(id==="undo"&&!current?.undo)||(id==="redo"&&!current?.redo)||(["fillet","chamfer","step","stl"].includes(id)&&!current?.meshes.length)||(["extrude","revolve"].includes(id)&&!current?.features.some(f=>f.type==="sketch")&&!current?.meshes.length);
+  $(id).disabled=!ready||busy||!!active||(choosingSketchPlane()&&["sketch","extrude","revolve","fillet","chamfer"].includes(id))||(needsDoc&&!current)||(id==="undo"&&!current?.undo)||(id==="redo"&&!current?.redo)||(["fillet","chamfer","step","stl"].includes(id)&&!current?.meshes.length)||(["extrude","revolve"].includes(id)&&!current?.features.some(f=>f.type==="sketch")&&!current?.meshes.length);
  }
  $("main-tools").hidden=!!active;
  $("units").disabled=!ready||busy||!!active||!!solidKind||!current;
+ $("sketch-plane-cancel").disabled=busy;
 }
 async function request(op,args={}){if(busy)throw Error("Вычисление уже выполняется");if(solidKind&&op!=="solid")closeSolid();if(sketchEditor.active&&!op.startsWith("sketch_"))throw Error("Сначала завершите эскиз");busy=true;buttons();$("errors").textContent="";$("errors").hidden=true;status("Вычисление…");try{const r=await call(op,args);status("Готово");return r;}catch(e){error(e);throw e;}finally{busy=false;buttons();}}
-async function run(op,args={},refit=false){try{const r=await request(op,args);if(r.file!==undefined){const bytes=op==="export"?Uint8Array.from(atob(r.file),c=>c.charCodeAt(0)):r.file;const url=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}));const a=document.createElement("a");a.href=url;a.download=r.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}else{if(["open","demo","new"].includes(op))selected=null;if(op==="solid"){solidOriginal=null;solidEdit=null;solidKind=null;solidContext=null;$("solid-dialog").hidden=true;}renderModel(r,refit);}return r;}catch(e){return null;}}
+async function run(op,args={},refit=false){try{const r=await request(op,args);if(r.file!==undefined){const bytes=op==="export"?Uint8Array.from(atob(r.file),c=>c.charCodeAt(0)):r.file;const url=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}));const a=document.createElement("a");a.href=url;a.download=r.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}else{if(["open","demo","new"].includes(op)){selected=null;selectStandardPlane(null);closeSketchPlanePrompt();}if(op==="solid"){solidOriginal=null;solidEdit=null;solidKind=null;solidContext=null;$("solid-dialog").hidden=true;}renderModel(r,refit);}return r;}catch(e){return null;}}
 const diagnosticsPanel=$("errors").parentElement;
 const sketchEditor=new SketchEditor(request,(result,sketchView)=>{
  diagnosticsPanel.append($("errors"));renderModel(result);restoreSketchCamera(sketchView);buttons();
 },error,call,updateScaleBar);
-async function startSketch(id=null){if(busy||sketchEditor.active)return;try{const args=id?{id}:facePick?{face:facePick}:{plane:$("plane").value};const result=await request("begin_sketch",args);$("edit").hidden=true;$("solid-dialog").hidden=true;solidKind=null;$("view").append($("errors"));sketchEditor.show(result);$("hint").textContent="";updateFeatureHighlight();buttons();invalidate();}catch(e){}}
+function selectStandardPlane(button){
+ $("plane").value=button?.dataset.plane||"";
+ for(const row of document.querySelectorAll("[data-plane]"))row.classList.toggle("selected",row===button);
+}
+let sketchPlaneHover=null;
+function sketchPlaneHit(face){
+ const target=raycaster.intersectObjects(sketchPlanes.children.filter(item=>item.isMesh&&
+  Math.abs(raycaster.ray.direction.dot(item.userData.normal))>1e-5),false)[0];
+ return target&&(!face||target.distance<face.distance-1e-6)?target.object:null;
+}
+function tintSketchPlane(mesh){
+ if(mesh===sketchPlaneHover)return;
+ if(sketchPlaneHover)sketchPlaneHover.material.opacity=.14;
+ sketchPlaneHover=mesh;
+ if(mesh)mesh.material.opacity=.30;
+ invalidate();
+}
+function showSketchPlanePrompt(){
+ closeSolid();selectTreeFeature(null,null);clearSelection();
+ const half=span*.19,labels=$("sketch-plane-labels");
+ for(const [plane,rotation] of [["Top",[0,0,0]],["Front",[Math.PI/2,0,0]],["Right",[0,Math.PI/2,0]]]){
+  const mesh=new THREE.Mesh(new THREE.PlaneGeometry(2*half,2*half),new THREE.MeshBasicMaterial({
+   color:0x82a9df,side:THREE.DoubleSide,opacity:.14,transparent:true,depthWrite:false,
+  }));
+  const border=new THREE.LineLoop(lineGeometry([-half,-half,0,half,-half,0,half,half,0,-half,half,0]),
+   new THREE.LineBasicMaterial({color:0x7195c7}));
+  mesh.rotation.set(...rotation);border.rotation.set(...rotation);
+  mesh.userData.plane=plane;mesh.userData.normal=new THREE.Vector3(0,0,1).applyEuler(mesh.rotation);
+  sketchPlanes.add(mesh,border);
+  const label=document.createElement("span");label.textContent=plane;
+  label.planePosition=new THREE.Vector3(-half*.94,half*.94,0).applyEuler(mesh.rotation).toArray();
+  labels.append(label);
+ }
+ for(const [axis,color] of [[0,0xca493e],[1,0x2d904d],[2,0x356cce]]){
+  const vertices=[0,0,0,0,0,0];vertices[3+axis]=half*.20;
+  sketchPlanes.add(new THREE.Line(lineGeometry(vertices),new THREE.LineBasicMaterial({color})));
+ }
+ clipBoundsDirty=true;
+ $("sketch-plane-dialog").hidden=false;$("sketch-plane-cancel").focus();
+ buttons();invalidate();
+}
+function closeSketchPlanePrompt(){
+ if(!choosingSketchPlane())return;
+ $("sketch-plane-dialog").hidden=true;$("sketch-plane-error").textContent="";
+ $("sketch-plane-labels").replaceChildren();
+ tintSketchPlane(null);dispose(sketchPlanes);clearModelHover();buttons();invalidate();
+}
+async function startSketch(id=null,reference=null){
+ if(busy||sketchEditor.active)return;
+ const plane=$("plane").value;
+ const args=id?{id}:reference||(facePick?{face:facePick}:plane?{plane}:null);
+ if(!args){
+  if(!choosingSketchPlane())showSketchPlanePrompt();
+  return;
+ }
+ try{
+  const result=await request("begin_sketch",args);
+  closeSketchPlanePrompt();selectStandardPlane(null);
+  $("edit").hidden=true;$("solid-dialog").hidden=true;solidKind=null;
+  $("view").append($("errors"));sketchEditor.show(result);$("hint").textContent="";
+  updateFeatureHighlight();buttons();invalidate();
+ }catch(e){
+  if(choosingSketchPlane())$("sketch-plane-error").textContent=e.message==="Sketch needs a planar face"?"Выберите плоскую грань":e.message;
+ }
+}
 const endOptions=[["up_to_next","До следующего"],["up_to_face","До грани / плоскости"],["up_to_part","До детали"],["up_to_vertex","До вершины"]];
 const extrudeEnds=[["blind","На глубину"],["symmetric","Симметрично"],["through","Насквозь"],...endOptions];
 const revolveEnds=[["full","Полный оборот"],["one","В одном направлении"],["symmetric","Симметрично"],["two","В двух направлениях"],...endOptions];
@@ -613,7 +698,7 @@ function solidVisibility(){
  const mode=$("solid-pick").value;options("solid-pick",modes,[mode]);if(!$("solid-pick").value)$("solid-pick").selectedIndex=0;
 }
 async function openSolid(kind,id=null){
- if(busy||sketchEditor.active)return;closeSolid();$("edit").hidden=true;busy=true;buttons();
+ if(busy||sketchEditor.active||choosingSketchPlane())return;closeSolid();$("edit").hidden=true;busy=true;buttons();
  let ctx;try{ctx=await call("solid_context",{kind,id});}catch(e){error(e);return;}finally{busy=false;buttons();}
  solidContext=ctx;solidEdit=id;solidAutoOp=!id;solidAutoDirection=false;solidVars=[];solidVarOffer=null;solidDefaults.clear();$("solid-new-variable").hidden=true;
  if(id){solidOriginal=current;renderModel({...current,meshes:ctx.meshes,sketch_regions:ctx.sketch_regions,sketch_curves:ctx.sketch_curves,parts:ctx.catalog.parts});}
@@ -937,13 +1022,23 @@ $("new").onclick=()=>run("new",{},true);$("demo").onclick=()=>run("demo",{},true
 $("file").onchange=async()=>{const f=$("file").files[0];if(f){if(f.size>100*1024*1024)error("Файл больше 100 МиБ");else await run("open",{content:await f.text()},true);}$("file").value="";};
 $("save").onclick=()=>run("save");$("step").onclick=()=>run("export",{format:"step"});$("stl").onclick=()=>run("export",{format:"stl"});$("rebuild").onclick=()=>run("rebuild");$("fit").onclick=fit;
 $("edit").onsubmit=e=>{e.preventDefault();run("depth",{id:selected,value:Number($("depth").value)*unitFactor(current.units)});};
-$("sketch").onclick=()=>startSketch();$("edit-sketch").onclick=()=>startSketch(selected);$("edit-solid").onclick=()=>{const f=selectedFeature();if(f)openSolid(f.type,f.id);};
+$("sketch").onclick=()=>startSketch();$("sketch-plane-cancel").onclick=closeSketchPlanePrompt;$("edit-sketch").onclick=()=>startSketch(selected);$("edit-solid").onclick=()=>{const f=selectedFeature();if(f)openSolid(f.type,f.id);};
 for(const kind of ["extrude","revolve","fillet","chamfer"])$(kind).onclick=()=>openSolid(kind);
-$("close-edit").onclick=()=>{$("edit").hidden=true;};$("feature-filter").oninput=filterTree;for(const b of document.querySelectorAll("[data-plane]"))b.onclick=()=>{if(sketchEditor.active)return;if(solidKind&&["target","target2"].includes($("solid-pick").value)){const suffix=$("solid-pick").value==="target2"?"2":"";if($("solid-end"+suffix).value==="up_to_face"){setPicked("solid-target"+suffix,{kind:"plane",name:b.dataset.plane});solidAutoDirection=true;syncSolidHighlights();schedulePreview();return;}}clearSelection();selected=null;$("plane").value=b.dataset.plane;for(const n of document.querySelectorAll("[data-plane]"))n.classList.toggle("selected",n===b);for(const n of $("features").children)n.classList.remove("selected");selectFeature();};$("fit-menu").onclick=fit;for(const n of Object.keys(viewDirections))$("view-"+n).onclick=()=>view(n);document.addEventListener("click",e=>{for(const d of document.querySelectorAll(".menu[open],.tool-menu[open]"))if(!d.contains(e.target)||e.target.closest("button"))d.open=false;});$("clear-selection").onclick=()=>{if(!solidKind)selectTreeFeature(null,null);clearSelection();};$("edge-mode").onchange=clearSelection;for(const b of document.querySelectorAll("[data-view]"))b.onclick=()=>view(b.dataset.view);
+$("close-edit").onclick=()=>{$("edit").hidden=true;};$("feature-filter").oninput=filterTree;for(const b of document.querySelectorAll("[data-plane]"))b.onclick=()=>{
+ if(busy||sketchEditor.active)return;
+ const plane=b.dataset.plane;
+ if(choosingSketchPlane()){startSketch(null,{plane});return;}
+ if(solidKind&&["target","target2"].includes($("solid-pick").value)){
+  const suffix=$("solid-pick").value==="target2"?"2":"";
+  if($("solid-end"+suffix).value==="up_to_face"){setPicked("solid-target"+suffix,{kind:"plane",name:plane});solidAutoDirection=true;syncSolidHighlights();schedulePreview();return;}
+ }
+ clearSelection();selectTreeFeature(null,null);selectStandardPlane(b);
+};
+$("fit-menu").onclick=fit;for(const n of Object.keys(viewDirections))$("view-"+n).onclick=()=>view(n);document.addEventListener("click",e=>{for(const d of document.querySelectorAll(".menu[open],.tool-menu[open]"))if(!d.contains(e.target)||e.target.closest("button"))d.open=false;});$("clear-selection").onclick=()=>{if(!solidKind)selectTreeFeature(null,null);clearSelection();};$("edge-mode").onchange=clearSelection;for(const b of document.querySelectorAll("[data-view]"))b.onclick=()=>view(b.dataset.view);
 $("undo").onclick=()=>run("undo");$("redo").onclick=()=>run("redo");
 $("delete").onclick=()=>{if(selected&&confirm("Удалить выбранную операцию? Зависимые операции могут перестать работать."))run("delete",{id:selected});};
 $("rename").onclick=()=>{const f=selectedFeature();if(f){const name=prompt("Название",f.name);if(name?.trim())run("rename",{id:f.id,name:name.trim()});}};
 $("suppress").onclick=()=>{const f=selectedFeature();if(f)run("suppress",{id:f.id,value:!f.suppressed});};
-window.addEventListener("keydown",e=>{if(sketchEditor.active||e.target.matches("input,textarea,select"))return;if(e.ctrlKey&&e.code==="KeyZ"){e.preventDefault();run(e.shiftKey?"redo":"undo");}else if(e.ctrlKey&&e.code==="KeyY"){e.preventDefault();run("redo");}else if(e.ctrlKey&&e.code==="KeyS"){e.preventDefault();run("save");}});
+window.addEventListener("keydown",e=>{if(e.key==="Escape"&&choosingSketchPlane()&&!busy){closeSketchPlanePrompt();return;}if(sketchEditor.active||e.target.matches("input,textarea,select"))return;if(e.ctrlKey&&e.code==="KeyZ"){e.preventDefault();run(e.shiftKey?"redo":"undo");}else if(e.ctrlKey&&e.code==="KeyY"){e.preventDefault();run("redo");}else if(e.ctrlKey&&e.code==="KeyS"){e.preventDefault();run("save");}});
 $("offline").onclick=async()=>{if(!("serviceWorker" in navigator)){error("Офлайн-кэш требует HTTPS или localhost");return;}try{status("Подготовка офлайн-кэша…");const registration=await navigator.serviceWorker.register("./sw.js");await navigator.serviceWorker.ready;if(!navigator.serviceWorker.controller){await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error("Офлайн-кэш не активировался")),240000);navigator.serviceWorker.addEventListener("controllerchange",()=>{clearTimeout(timer);resolve();},{once:true});});}status("Офлайн-кэш готов");document.body.dataset.offline="ready";}catch(e){error(e);}};
 try{const info=await call("init");$("runtime").textContent="Python "+info.python+" · OCP "+info.ocp+" · "+info.platform;document.body.dataset.runtime="ready";if(!renderer)throw Error("WebGL недоступен");ready=true;buttons();const result=await run("new",{},true);if(!result)throw Error($("errors").textContent);document.body.dataset.ready="true";}catch(e){error(e);$("hint").textContent="Ядро не запустилось. См. диагностику.";document.body.dataset.ready="false";}
