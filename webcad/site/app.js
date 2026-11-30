@@ -1364,7 +1364,17 @@ $("solid-edges-clear").onclick=()=>{
  for(const option of [...$("solid-edges").selectedOptions])option.selected=false;
  syncSolidHighlights();schedulePreview();
 };
-$("solid-replace-missing").onchange=()=>{$("solid-apply").disabled=!$("solid-replace-missing").checked;schedulePreview();};
+$("solid-replace-missing").onchange=()=>{
+ const replacing=$("solid-replace-missing").checked;
+ const missing=solidContext?.picks?.missing;
+ const mode=missing?.length===1?missing[0]:null;
+ if(replacing&&["target","target2"].includes(mode)&&[...$("solid-pick").options].some(o=>o.value===mode)){
+  $("solid-pick").value=mode;
+  $(mode==="target"?"solid-target":"solid-target2").focus();
+  syncSolidHighlights();
+ }
+ $("solid-apply").disabled=!replacing;schedulePreview();
+};
 let repeatSolid=false;
 $("solid-dialog").addEventListener("keydown",e=>{
  if(e.key==="Escape"&&!solidCompletion){e.preventDefault();e.stopPropagation();closeSolid();return;}

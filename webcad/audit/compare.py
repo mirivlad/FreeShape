@@ -223,6 +223,11 @@ def compare(output):
             assert math.isclose(qt, web, abs_tol=.01), (key, qt, web)
             lines.append(f"| {key} | {qt:.3f} | {web:.3f} |")
 
+    if "face_repair" in desktop or "face_repair" in browser:
+        qt, web = desktop["face_repair"], browser["face_repair"]
+        assert math.isclose(qt["volume_mm3"], web["volume_mm3"], abs_tol=.01), (qt, web)
+        assert qt["offset_mm"] == web["offset_mm"], (qt, web)
+        lines += ["", f"Extrude face reference repaired: {qt['volume_mm3']:.3f} mm³, offset {qt['offset_mm']:g} mm."]
     if "blend_faces" in desktop or "blend_faces" in browser:
         qt_cases, web_cases = desktop["blend_faces"], browser["blend_faces"]
         assert qt_cases.keys() == web_cases.keys()

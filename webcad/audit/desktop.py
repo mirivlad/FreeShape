@@ -20,7 +20,7 @@ from freeshape.ui.mainwindow import MainWindow, ROLE_ID
 
 def run(output, reload_web=False, edit_only=False, history_only=False, solids_only=False, dimensions_only=False,
         projects_only=False, toolbar_only=False, navigation_only=False, folders_only=False, reorder_only=False,
-        blend_faces_only=False):
+        blend_faces_only=False, face_repair_only=False):
     fmt = QSurfaceFormat()
     fmt.setSamples(4)
     fmt.setDepthBufferSize(24)
@@ -1183,6 +1183,39 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         assert not window.doc.errors
         return {"repaired_mm3": volume()}
 
+    def face_reference_repair():
+        filename = output / "missing-face-qt.fshape"
+        shutil.copyfile(Path(__file__).with_name("missing-face.fshape"), filename)
+        window.open_any(str(filename))
+        QTest.qWait(550)
+        fid = window.doc.features[-1]["id"]
+        assert window.doc.errors == {fid: "Missing face reference"}
+        choose_feature(fid, edit=True)
+        assert window.dialog.ftype == "extrude"
+        field = window.dialog.fields["upto_face"]
+        assert field.items[0][1]["part"] == "missing-part"
+        capture("F-repair-missing-face")
+        QTest.mouseClick(field.clear_btn, Qt.LeftButton)
+        QTest.mouseClick(field, Qt.LeftButton, pos=QPoint(6, 5))
+        assert window.dialog.active_field is field
+        view.set_standard_view("Bottom", animate=False)
+        x, y = view.cam.to_screen((30, 14, 30))[:2]
+        QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(round(x), round(y)))
+        capture("F-repair-face-preview")
+        expected = 12000 + 25 * math.pi * 26
+        assert math.isclose(sum(K.volume(shape) for shape in view.part_shapes.values()), expected, abs_tol=.01)
+        dialog_action("ok")
+        params = window.doc.feature(fid)["params"]
+        assert params["end"] == "up_to_face" and params["offset"] == 4 and len(params["regions"]) == 1
+        assert params["up_to"]["ref"]["part"] != "missing-part"
+        assert not window.doc.errors and math.isclose(volume(), expected, abs_tol=.01)
+        capture("F-repair-face-result")
+        QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+        assert window.doc.errors == {fid: "Missing face reference"} and math.isclose(volume(), 12000)
+        QTest.mouseClick(toolbar("redo"), Qt.LeftButton)
+        assert not window.doc.errors and math.isclose(volume(), expected, abs_tol=.01)
+        return {"volume_mm3": volume(), "offset_mm": params["offset"]}
+
     def blend_faces():
         results = {}
         for kind in ("fillet", "chamfer"):
@@ -1532,6 +1565,11 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     QTest.qWait(250)
     assert window.doc is not None and view.isVisible()
     capture("A-01-document")
+    if face_repair_only:
+        data = {"actions": actions, "face_repair": face_reference_repair(),
+                "valid_gl": view.isValid(), "platform": app.platformName()}
+        (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+        return
     if blend_faces_only:
         data = {"actions": actions, "blend_faces": blend_faces(), "valid_gl": view.isValid(), "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -1731,6 +1769,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["fillet_modes"] = fillet_modes()
     data["blend_faces"] = blend_faces()
     data["reference_repair"] = reference_repair()
+    data["face_repair"] = face_reference_repair()
     data["history"] = history()
     data["folders"] = folder_cases()
     data["reorder"] = reorder_cases()
@@ -1763,8 +1802,9 @@ if __name__ == "__main__":
     parser.add_argument("--folders-only", action="store_true")
     parser.add_argument("--reorder-only", action="store_true")
     parser.add_argument("--blend-faces-only", action="store_true")
+    parser.add_argument("--face-repair-only", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     run(args.output, args.reload_web, args.edit_only, args.history_only, args.solids_only, args.dimensions_only,
         args.projects_only, args.toolbar_only, args.navigation_only, args.folders_only, args.reorder_only,
-        args.blend_faces_only)
+        args.blend_faces_only, args.face_repair_only)

@@ -43,6 +43,7 @@ try{
  async function historyCases(){
   await openDocument(path.join(process.env.CAD_EXAMPLES,"bracket.fshape"));
   await volume(22426.812073);
+  await documentMenu("view-iso");await cubeFaces("front","right","top");
   const row=page.locator('[data-feature="F2"]'),menu=page.locator("#feature-menu"),history={};
   const rollback=page.locator("#rollback-line");
   async function record(stage){
@@ -915,6 +916,35 @@ try{
   assert.equal((await err.textContent()).trim(),"");
   return {repaired_mm3:Number(await page.locator("body").getAttribute("data-volume"))};
  }
+ async function faceReferenceRepair(){
+  const err=page.locator("#errors"),expected=12000+25*Math.PI*26;
+  await page.locator("#file").setInputFiles(fileURLToPath(new URL("./missing-face.fshape",import.meta.url)));
+  await err.getByText("F5: Missing face reference").waitFor();
+  await page.locator('[data-feature="F5"]').dblclick();
+  await page.locator("#solid-missing-list").waitFor();
+  assert(await page.locator("#solid-apply").isDisabled());
+  assert.equal(await page.locator("#solid-target").inputValue(),"");
+  await capture("F-repair-missing-face");
+  await page.locator("#solid-replace-missing").check();
+  assert.equal(await page.locator("#solid-pick").inputValue(),"target");
+  await documentMenu("view-bottom");await cubeFaces("bottom");
+  await page.mouse.click(...await modelPixel([30,14,30],"bottom"));
+  const target=JSON.parse(await page.locator("#solid-target").inputValue());
+  assert.equal(target.kind,"face");
+  await page.waitForFunction(v=>Math.abs(Number(document.body.dataset.previewVolume)-v)<.01,expected);
+  await capture("F-repair-face-preview");
+  await page.locator("#solid-apply").click();await volume(expected);
+  assert.equal((await err.textContent()).trim(),"");
+  const params=JSON.parse(await saveDocument()).features.at(-1).params;
+  assert.equal(params.end,"up_to_face");assert.equal(params.offset,4);assert.equal(params.regions.length,1);
+  assert.notEqual(params.up_to.ref.part,"missing-part");
+  await capture("F-repair-face-result");
+  await page.locator("#undo").click();await volume(12000);
+  await err.getByText("F5: Missing face reference").waitFor();
+  await page.locator("#redo").click();await volume(expected);
+  assert.equal((await err.textContent()).trim(),"");
+  return {volume_mm3:Number(await page.locator("body").getAttribute("data-volume")),offset_mm:params.offset};
+ }
  async function blendFaces(){
   const results={},scene=page.locator("#view > canvas").first(),dialog=page.locator("#solid-dialog");
   const source=fileURLToPath(new URL("./stop_slab.fshape",import.meta.url));
@@ -1253,7 +1283,10 @@ try{
  await documentMenu("new");
  await page.waitForFunction(()=>document.body.dataset.status==="Готово");
  await capture("A-01-document");
- if(process.argv.includes("--blend-faces-only")){
+ if(process.argv.includes("--face-repair-only")){
+  const face_repair=await faceReferenceRepair();
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,face_repair},null,2));
+ }else if(process.argv.includes("--blend-faces-only")){
   const blend_faces=await blendFaces();
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,blend_faces},null,2));
  }else if(process.argv.includes("--folders-only")||process.argv.includes("--reorder-only")){
@@ -1527,6 +1560,7 @@ try{
  const fillet_modes=plate?await filletModes():null;
  const blend_faces=await blendFaces();
  const reference_repair=plate?await referenceRepair():null;
+ const face_repair=await faceReferenceRepair();
  const history=process.env.CAD_EXAMPLES?await historyCases():{};
  const folders=process.env.CAD_EXAMPLES?await folderCases():null;
  const reorder=folders?await reorderCases():null;
@@ -1537,7 +1571,7 @@ try{
  const revolve_references={...await revolveReferences(),edge_axis_mm3:await revolveEdgeAxis()};
  const variables=await variableCases(),manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases();
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
-  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,variables,manual_constraints,manual_dimensions,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
+  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,face_repair,variables,manual_constraints,manual_dimensions,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
  }
 }finally{
  await browser.close();

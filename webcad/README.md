@@ -442,3 +442,9 @@ order, folder membership and rollback position in one step.
 The same selection field accepts edges and faces. Clicking a face selects its
 boundary edges, which can be removed individually or cleared together. The
 dialog displays the selected edges and previews the result as the selection changes.
+
+## 0.4.1-preview.21 — replace a lost end target
+
+When replacing a single lost target in Extrude or Revolve, the dialog activates
+the affected selection field. A viewport click picks the replacement there.
+The paired audit covers Extrude up to a face with a 4 mm offset and undo/redo.
