@@ -35,6 +35,7 @@ const raycaster=new THREE.Raycaster(),mouse=new THREE.Vector2();let pickables=[]
 let solidContext=null,solidEdit=null,solidOriginal=null,solidProfiles=new Map(),solidAutoOp=true,solidAutoDirection=false,solidCreation="solid",solidVars=[],solidVarOffer=null,solidArrows=[],solidDrag=null;
 const solidDefaults=new Map();
 let previewTimer=0,previewVersion=0,previewInFlight=false,previewQueued=false;
+let previewGeometry=null;
 const choosingSketchPlane=()=>!$("sketch-plane-dialog").hidden;
 const variableDialog=$("variable-dialog");
 let variableEdit=null,variableRevision=0,variableTimer=0;
@@ -188,6 +189,7 @@ function orbitSketch(dx,dy){
 }
 function dispose(g){
  for(const item of [...g.children]){item.geometry.dispose();item.material.dispose();g.remove(item);}
+ if(g===previewGroup)previewGeometry=null;
  if(g===group||g===previewGroup||g===regionGroup||g===sketchPlanes)clipBoundsDirty=true;
 }
 function lineGeometry(v){const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.Float32BufferAttribute(v,3));return g;}
@@ -261,11 +263,11 @@ function modelRay(x,y){
 }
 function modelFace(hit){return {part:hit.object.userData.part,index:hit.object.userData.tri_face[hit.faceIndex]};}
 let edgeProjection=null;
-function screenEdges(r){
+function screenEdges(r,source){
  const matrix=new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
- if(edgeProjection&&edgeProjection.matrix.equals(matrix)&&edgeProjection.width===r.width&&edgeProjection.height===r.height)return edgeProjection.edges;
+ if(edgeProjection&&edgeProjection.matrix.equals(matrix)&&edgeProjection.source===source&&edgeProjection.width===r.width&&edgeProjection.height===r.height)return edgeProjection.edges;
  const vector=new THREE.Vector3();
- const edges=edgeData.map(edge=>{
+ const edges=source.map(edge=>{
   const points=[],bounds=[Infinity,Infinity,-Infinity,-Infinity];
   for(let i=0;i<edge.v.length;i+=3){
    vector.fromArray(edge.v,i).applyMatrix4(matrix);
@@ -276,23 +278,23 @@ function screenEdges(r){
   }
   return {edge,points,bounds};
  });
- edgeProjection={matrix,width:r.width,height:r.height,edges};
+ edgeProjection={matrix,source,width:r.width,height:r.height,edges};
  return edges;
 }
-function visibleDepth(r){
- const closest=raycaster.intersectObjects(pickables,false)[0];
+function visibleDepth(r,meshes=pickables){
+ const closest=raycaster.intersectObjects(meshes,false)[0];
  const allowance=2*span*12/(camera.zoom*r.height*(camera.far-camera.near));
  return closest?closest.point.clone().project(camera).z+allowance:Infinity;
 }
 function sortByVisibility(a,b){
  return Number(b.visible)-Number(a.visible)||Math.round(a.d)-Math.round(b.d)||a.z-b.z||a.d-b.d;
 }
-function modelEdgeHits(x,y,r,{includeHidden=false}={}){
+function modelEdgeHits(x,y,r,{includeHidden=false,geometry=null}={}){
  const qx=x-r.left,qy=y-r.top,limit=8,mode=solidKind?$("solid-pick").value:"edge";
- const faceDepth=visibleDepth(r);
+ const faceDepth=visibleDepth(r,geometry?.meshes);
  const axes=mode==="axis"?new Set(solidContext.catalog.parts.flatMap(p=>p.edges.filter(e=>e.axis).map(e=>p.id+":"+e.index))):null;
  const hits=[];
- for(const {edge,points,bounds} of screenEdges(r)){
+ for(const {edge,points,bounds} of screenEdges(r,geometry?.edges||edgeData)){
   if(qx<bounds[0]-limit||qx>bounds[2]+limit||qy<bounds[1]-limit||qy>bounds[3]+limit)continue;
   if(axes&&!axes.has(edge.part+":"+edge.index))continue;
   let closestSegment=null;
@@ -327,7 +329,29 @@ function edgesOfFace(face){
  return (part?.faces[face.index]?.edges||[]).map(index=>({part:face.part,index}));
 }
 function modelEdgeVertices(edge){
- return edgeData.find(item=>item.part===edge.part&&item.index===edge.index)?.v||[];
+ return edge.path||edgeData.find(item=>item.part===edge.part&&item.index===edge.index)?.v||[];
+}
+function blendPreviewHit(x,y,bounds,baseHit){
+ const geometry=previewGeometry;
+ if(!geometry)return null;
+ const hit=modelEdgeHits(x,y,bounds,{geometry})[0];
+ const overlay=baseHit&&vals("solid-edges").some(p=>!p.ref&&p.part===baseHit.edge.part&&p.index===baseHit.edge.index);
+ if(!hit||overlay||baseHit&&baseHit.d<=hit.d+.5)return null;
+ return {...hit,previewToken:geometry.token};
+}
+function pickBlendPreviewEdge(x,y,bounds,baseHit){
+ const hit=blendPreviewHit(x,y,bounds,baseHit);
+ if(!hit)return false;
+ const {part,index,v}=hit.edge;
+ call("solid_preview_edge",{preview_token:hit.previewToken,part,index}).then(({ref})=>{
+  if(!ref||previewGeometry?.token!==hit.previewToken||busy)return;
+  const list=$("solid-edges"),pick={part,index,ref,path:v};
+  const existing=[...list.options].find(option=>j(JSON.parse(option.value).ref)===j(ref));
+  if(existing)existing.selected=!existing.selected;
+  else list.append(new Option("Ребро",j(pick),true,true));
+  syncSolidHighlights();schedulePreview();
+ }).catch(error);
+ return true;
 }
 function pick(e){
  if(!current||sketchEditor.active||busy||!renderer)return;
@@ -380,6 +404,7 @@ function pick(e){
  if(!nearCycle&&solidKind&&["axis","curve"].includes(mode)){const q=[e.clientX-r.left,e.clientY-r.top];let best=null;for(const [sketch,s] of Object.entries(solidContext.catalog.sketches))for(const c of s.curves){if(mode==="axis"?c.type!=="line":c.construction)continue;for(const path of c.paths)for(let i=1;i<path.length;i++){const project=p=>{const v=new THREE.Vector3(...p).project(camera);return [(v.x+1)*r.width/2,(1-v.y)*r.height/2];},a=project(path[i-1]),b=project(path[i]),dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((q[0]-a[0])*dx+(q[1]-a[1])*dy)/Math.max(dx*dx+dy*dy,1e-9))),d=Math.hypot(q[0]-a[0]-t*dx,q[1]-a[1]-t*dy);if(d<8&&(!best||d<best.d))best={d,pick:mode==="axis"?{kind:"sketch_line",sketch,line:c.id}:{kind:"sketch_chain",sketch,entity:e.shiftKey||c.chain?.length<=1?c.id:[...c.chain].sort()[0],...(e.shiftKey||c.chain?.length<=1?{only:[c.id]}:{})}};}}if(best){setPicked(mode==="axis"?"solid-axis":"solid-curves",best.pick,e.shiftKey);syncSolidHighlights();schedulePreview();return;}}
  if(solidKind?["edge","axis","curve"].includes(mode):$("edge-mode").checked){
   const edgeHit=nearCycle?(cycle.kind==="edge"?override:null):modelEdgeHits(e.clientX,e.clientY,r)[0];
+  if(mode==="edge"&&!nearCycle&&pickBlendPreviewEdge(e.clientX,e.clientY,r,edgeHit))return;
   const best=edgeHit?.edge;
   if(solidKind&&best){const p={part:best.part,index:best.index};setPicked(mode==="axis"?"solid-axis":mode==="curve"?"solid-curves":"solid-edges",mode==="edge"?p:{kind:"edge",...p},e.shiftKey);syncSolidHighlights();schedulePreview();return;}
   if(mode==="edge"){
@@ -418,7 +443,7 @@ function showHoverFace(hit,xray){
  invalidate();
 }
 function showHoverEdge(item){
- const edge=item?.edge,key=edge?"e"+edge.part+":"+edge.index:"";
+ const edge=item?.edge,key=edge?"e"+(item.previewToken||0)+":"+edge.part+":"+edge.index:"";
  if(key===hoverKey)return;
  hoverKey=key;dispose(hoverGroup);
  if(edge)outline(edge.v,hoverGroup,0xffe2a5);
@@ -464,7 +489,7 @@ function updateModelHover(){
  viewCycle=null;
  const r=modelRay(...hoverPoint);
  if(modelEdgePicking()){
-  const edge=modelEdgeHits(...hoverPoint,r)[0];
+  const base=modelEdgeHits(...hoverPoint,r)[0],edge=blendPreviewHit(...hoverPoint,r,base)||base;
   if(edge||!modelFacePicking()){showHoverEdge(edge);return;}
  }
  if(modelPointPicking()){showHoverPoint(modelPointHits(...hoverPoint,r)[0]);return;}
@@ -1120,7 +1145,8 @@ async function openSolid(kind,id=null){
  options("solid-axis",[["","— Выбрать ось —"],...cat.axis],[saved.axis?.kind!=="std"&&saved.axis||""]);
  $("solid-axis-std").value=saved.axis?.kind==="std"?saved.axis.name:"";
  options("solid-scope",c.parts.map(p=>[j(p.id),p.name]),(saved.scope||[]).map(j));
- options("solid-edges",cat.edges,saved.edges||(!profile&&facePick?[...edgePicks,...edgesOfFace(facePick)]:edgePicks));
+ const selectedEdges=saved.edges||(!profile&&facePick?[...edgePicks,...edgesOfFace(facePick)]:edgePicks);
+ options("solid-edges",[...cat.edges,...selectedEdges.filter(p=>p.ref).map(p=>[p,"Ребро"])],selectedEdges);
  put("solid-name",id?(current.features.find(f=>f.id===id)?.name||""):"");put("solid-creation",!id&&profile&&!facePick&&(edgePicks.length||sketchCurvePicks.length)?"surface":p.creation||"solid");solidCreation=$("solid-creation").value;put("solid-op",p.op||(current.meshes.length?"add":"new"));put("solid-surface-op",p.surface_op||"new");
  options("solid-end",kind==="revolve"?revolveEnds:extrudeEnds,[p.end==="blind"&&kind==="revolve"?"one":p.end||(kind==="revolve"?"full":"blind")]);
  options("solid-end2",extrudeEnds,[p.end2||"blind"]);fillTargets("",saved.target);fillTargets("2",saved.target2);
@@ -1216,7 +1242,7 @@ function moveSolidProfiles(next){
 function solidArgs(){
  saveRegionChecks();const num=id=>{const input=$("solid-"+id);return input.closest("[hidden]")?(solidDefaults.get(input.id)||input.value.trim()):input.value.trim();},checked=id=>$("solid-"+id).checked,choice=id=>$("solid-"+id).value,axis=choice("axis-std"),creation=choice("creation");
  return {id:solidEdit,kind:solidKind,name:$("solid-name").value,auto_op:solidAutoOp,auto_direction:solidAutoDirection&&!solidDrag,new_variables:solidVars,diagnostic:true,replace_missing:$("solid-replace-missing").checked,value:num("value"),sketch:choice("sketch"),profiles:[...solidProfiles].flatMap(([sketch,ids])=>ids.map(index=>({sketch,index}))),
- faces:vals("solid-faces"),curves:creation==="solid"?[]:solidCurveRefs(),operation:choice("op"),creation,surface_op:choice("surface-op"),scope:vals("solid-scope"),separate:checked("separate"),separate_colors:checked("separate-colors"),axis:["X","Y","Z"].includes(axis)?axis:val("solid-axis"),flip:checked("flip"),end:choice("end"),end2:choice("end2"),second:checked("second"),both:checked("both"),mirror_end:checked("mirror-end"),target:val("solid-target"),target2:val("solid-target2"),offset:num("offset"),offset2:num("offset2"),depth2:num("depth2"),angle2:num("angle2"),thickness:num("thickness"),thickness2:num("thickness2"),thin_side:choice("thin-side"),draft:checked("draft")&&!$("solid-draft-label").hidden,draft2:checked("draft2")&&!$("solid-draft2-label").hidden,draft_angle:num("draft-angle"),draft_angle2:num("draft-angle2"),edges:vals("solid-edges"),variable:checked("variable"),radius2:num("radius2"),chamfer_type:choice("chamfer-type"),distance2:num("distance2"),chamfer_angle:num("chamfer-angle"),tangent:checked("tangent")};
+ faces:vals("solid-faces"),curves:creation==="solid"?[]:solidCurveRefs(),operation:choice("op"),creation,surface_op:choice("surface-op"),scope:vals("solid-scope"),separate:checked("separate"),separate_colors:checked("separate-colors"),axis:["X","Y","Z"].includes(axis)?axis:val("solid-axis"),flip:checked("flip"),end:choice("end"),end2:choice("end2"),second:checked("second"),both:checked("both"),mirror_end:checked("mirror-end"),target:val("solid-target"),target2:val("solid-target2"),offset:num("offset"),offset2:num("offset2"),depth2:num("depth2"),angle2:num("angle2"),thickness:num("thickness"),thickness2:num("thickness2"),thin_side:choice("thin-side"),draft:checked("draft")&&!$("solid-draft-label").hidden,draft2:checked("draft2")&&!$("solid-draft2-label").hidden,draft_angle:num("draft-angle"),draft_angle2:num("draft-angle2"),edges:vals("solid-edges").map(({path,...pick})=>pick),variable:checked("variable"),radius2:num("radius2"),chamfer_type:choice("chamfer-type"),distance2:num("distance2"),chamfer_angle:num("chamfer-angle"),tangent:checked("tangent")};
 }
 function planeOutline(target){
  const plane=solidContext.catalog.planes[target.id||target.name];
@@ -1387,7 +1413,7 @@ async function renderPreview(){
  if(!args.value||(["fillet","chamfer"].includes(args.kind)?!args.edges.length:!args.profiles.length&&!args.faces.length&&!args.curves.length)){clearPreview();return;}
  previewInFlight=true;
  try{
-  const result=await call("solid_preview",args);
+  const result=await call("solid_preview",{...args,preview_token:version});
   if(version!==previewVersion||!solidKind||busy)return;
   if(!solidDrag){
    if(result.inferred){const inferred=result.inferred;
@@ -1403,12 +1429,18 @@ async function renderPreview(){
    group.visible=true;for(const o of result.outlines||[]){const line=new THREE.Line(lineGeometry(o.points),new THREE.LineBasicMaterial({color:o.color==="red"?0xe33434:0xaa53da,depthTest:false}));line.renderOrder=8;previewGroup.add(line);}
    delete document.body.dataset.previewVolume;delete document.body.dataset.previewArea;$("preview-error").textContent=result.error;$("preview-error").hidden=false;invalidate();return;
   }
+  if(args.kind==="fillet"||args.kind==="chamfer")previewGeometry={token:version,edges:[],meshes:[]};
   for(const m of result.meshes){
    const g=lineGeometry(m.vertices);g.setIndex(m.triangles);
    if(m.normals.length===m.vertices.length)g.setAttribute("normal",new THREE.Float32BufferAttribute(m.normals,3));else g.computeVertexNormals();
    const color=m.color?new THREE.Color(...m.color.slice(0,3)):0xb9c8db;
-   previewGroup.add(new THREE.Mesh(g,new THREE.MeshStandardMaterial({color,roughness:.65,metalness:.05,side:THREE.DoubleSide})));
-   const edges=[];for(const v of m.edges)segments(v,edges);
+   const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color,roughness:.65,metalness:.05,side:THREE.DoubleSide}));
+   previewGroup.add(mesh);
+   previewGeometry?.meshes.push(mesh);
+   const edges=[];m.edges.forEach((v,index)=>{
+    segments(v,edges);
+    if(v.length>=6)previewGeometry?.edges.push({part:m.id,index,v});
+   });
    if(edges.length)previewGroup.add(new THREE.LineSegments(lineGeometry(edges),new THREE.LineBasicMaterial({color:0x31465e})));
   }
   group.visible=false;$("preview-error").hidden=true;document.body.dataset.previewVolume=String(result.volume);document.body.dataset.previewArea=String(result.area);

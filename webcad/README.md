@@ -498,3 +498,8 @@ sketch editor. A view along an axis projects that axis to a point.
 The sketch overlay shows existing bodies underneath the grid. Editing an earlier
 sketch displays the geometry at that point in the feature history. The model
 and sketch follow the same pan and zoom during the edit.
+
+## 0.4.1-preview.30 — select an edge on a blend preview
+
+Fillet and Chamfer can pick a displayed preview edge directly. Its native
+reference is saved with the operation and retained when the operation is edited.

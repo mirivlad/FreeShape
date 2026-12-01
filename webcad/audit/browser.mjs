@@ -1053,6 +1053,36 @@ try{
   }
   return results;
  }
+ async function blendPreviewEdges(){
+  const results={},scene=page.locator("#view > canvas").first();
+  const source=fileURLToPath(new URL("./stop_slab.fshape",import.meta.url));
+  const edges=page.locator("#solid-edge-picks .solid-edge-choice");
+  for(const kind of ["fillet","chamfer"]){
+   await openDocument(source);await volume(12000);await documentMenu("view-top");await cubeFaces("top");
+   await page.locator("#"+kind).click();await page.locator("#solid-value").fill("2");
+   await page.mouse.click(...await modelPixel([40,15,40],"top"));
+   await page.waitForFunction(()=>Number(document.body.dataset.previewVolume)>11000);
+   assert.equal(await edges.count(),1);
+   const before=await scene.screenshot(),edge=await modelPixel([38,6,40],"top");
+   await page.mouse.move(...edge);await capture(`E-${kind}-preview-generated-hover`);
+   assert(!before.equals(await scene.screenshot()));
+   await page.mouse.click(...edge);await edges.nth(1).waitFor();
+   assert.equal(await edges.count(),2);
+   await capture(`E-${kind}-preview-generated-selected`);
+   await page.locator("#solid-apply").click();await page.locator("#solid-dialog").waitFor({state:"hidden"});
+   const saved=JSON.parse(await saveDocument()).features.at(-1),refs=saved.params.edges.map(ref=>ref.c);
+   assert.equal(refs.length,2);
+   const first=Number(await page.locator("body").getAttribute("data-volume"));
+   await page.locator(`[data-feature="${saved.id}"]`).dblclick();await edges.nth(1).waitFor();
+   assert.equal(await edges.count(),2);
+   await page.locator("#solid-value").fill("1.7");
+   await page.locator("#solid-apply").click();await page.locator("#solid-dialog").waitFor({state:"hidden"});
+   const edited=Number(await page.locator("body").getAttribute("data-volume"));
+   assert(first<edited&&edited<12000);
+   results[kind]={edges:refs,volume_mm3:first,edited_mm3:edited};
+  }
+  return results;
+ }
  async function chamferModes(){
   const results={},scene=page.locator("#view > canvas").first();
   const orderIds={edges:"solid-edges-label",type:"solid-chamfer-type-label",distance:"solid-value-row",
@@ -1221,7 +1251,13 @@ try{
   const center=await pixel(20,15),{scale}=JSON.parse(await cv.getAttribute("data-transform"));
   await page.mouse.move(...center);await page.mouse.wheel(0,Math.log(scale/7.5)/.0015);
   await page.waitForFunction(()=>Math.abs(JSON.parse(document.querySelector("#sketch-canvas").dataset.transform).scale-7.5)<.05);
-  const material=await viewportPixel(20,15);
+  const pixelImage=await page.screenshot({clip:{x:Math.floor(center[0]),y:Math.floor(center[1]),width:1,height:1}});
+  const material=await page.evaluate(async data=>{
+   const img=new Image();img.src="data:image/png;base64,"+data;await img.decode();
+   const canvas=document.createElement("canvas");canvas.width=canvas.height=1;
+   const ctx=canvas.getContext("2d");ctx.drawImage(img,0,0);
+   return Array.from(ctx.getImageData(0,0,1,1).data);
+  },pixelImage.toString("base64"));
   assert(material[0]<230&&material[2]>material[0]+10,`Expected model material below the sketch, got ${material}`);
   await capture("A-sketch-model-context");
   await activateTool("point");
@@ -1468,8 +1504,8 @@ try{
   const face_repair=await faceReferenceRepair();
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,face_repair},null,2));
  }else if(process.argv.includes("--blend-faces-only")){
-  const blend_faces=await blendFaces(),chamfer_modes=await chamferModes();
-  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,blend_faces,chamfer_modes},null,2));
+  const blend_faces=await blendFaces(),chamfer_modes=await chamferModes(),blend_preview_edges=await blendPreviewEdges();
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,blend_faces,chamfer_modes,blend_preview_edges},null,2));
  }else if(process.argv.includes("--folders-only")||process.argv.includes("--reorder-only")){
   const folders=await folderCases();
   const reorder=process.argv.includes("--reorder-only")?await reorderCases():null;
@@ -1742,7 +1778,7 @@ try{
  }
  const plate=process.env.CAD_EXAMPLES?await mountingPlate():null;
  const fillet_modes=plate?await filletModes():null;
- const blend_faces=await blendFaces(),chamfer_modes=await chamferModes();
+ const blend_faces=await blendFaces(),chamfer_modes=await chamferModes(),blend_preview_edges=await blendPreviewEdges();
  const reference_repair=plate?await referenceRepair():null;
  const face_repair=await faceReferenceRepair();
  const history=process.env.CAD_EXAMPLES?await historyCases():{};
@@ -1755,7 +1791,7 @@ try{
  const revolve_references={...await revolveReferences(),edge_axis_mm3:await revolveEdgeAxis()};
  const variables=await variableCases(),manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases(),model_edge_dimension=await modelEdgeDimension();
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
-  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,face_repair,variables,manual_constraints,manual_dimensions,model_edge_dimension,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
+  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,blend_preview_edges,face_repair,variables,manual_constraints,manual_dimensions,model_edge_dimension,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
  }
 }finally{
  await browser.close();

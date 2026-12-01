@@ -1300,6 +1300,45 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 results[name] = volume()
         return results
 
+    def blend_preview_edges():
+        results = {}
+        for kind in ("fillet", "chamfer"):
+            filename = output / f"preview-edge-{kind}-qt.fshape"
+            shutil.copyfile(Path(__file__).with_name("stop_slab.fshape"), filename)
+            window.open_any(str(filename))
+            QTest.qWait(550)
+            view.set_standard_view("Top", animate=False)
+            view.cam.target[:] = (20, 15, 35)
+            view.cam.scale = 1.45 * math.hypot(40, 30, 10) / view.height()
+            button = toolbar(kind)
+            window.tool_stack.currentWidget().area.ensureWidgetVisible(button)
+            QTest.mouseClick(button, Qt.LeftButton)
+            QTest.qWait(250)
+            field = window.dialog.fields["edges"]
+            type_value(window.dialog.widgets["radius" if kind == "fillet" else "distance"], 2)
+            for i, world in enumerate(((40, 15, 40), (38, 6, 40)), 1):
+                point = QPoint(*(round(v) for v in view.cam.to_screen(world)[:2]))
+                QTest.mouseMove(view, point)
+                if i == 2:
+                    assert view.pick(point.x(), point.y(), kinds={"edge"}).kind == "edge"
+                    capture(f"E-{kind}-preview-generated-hover")
+                QTest.mouseClick(view, Qt.LeftButton, pos=point)
+                QTest.qWait(240)
+                assert len(field.items) == i and not window.dialog.err.isVisible(), (kind, field.items)
+            capture(f"E-{kind}-preview-generated-selected")
+            dialog_action("ok")
+            f = window.doc.features[-1]
+            refs = [r["c"] for r in f["params"]["edges"]]
+            assert len(refs) == 2 and not window.doc.errors
+            first = volume()
+            choose_feature(f["id"], edit=True)
+            assert len(window.dialog.fields["edges"].items) == 2
+            type_value(window.dialog.widgets["radius" if kind == "fillet" else "distance"], 1.7)
+            dialog_action("ok")
+            assert not window.doc.errors and first < volume() < 12000
+            results[kind] = {"edges": refs, "volume_mm3": first, "edited_mm3": volume()}
+        return results
+
     def chamfer_modes():
         results = {}
         for name, mode, flip, tangent in (
@@ -1733,7 +1772,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
     if blend_faces_only:
-        data = {"actions": actions, "blend_faces": blend_faces(), "chamfer_modes": chamfer_modes(), "valid_gl": view.isValid(), "platform": app.platformName()}
+        data = {"actions": actions, "blend_faces": blend_faces(), "chamfer_modes": chamfer_modes(), "blend_preview_edges": blend_preview_edges(), "valid_gl": view.isValid(), "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
     if folders_only or reorder_only:
@@ -1936,6 +1975,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["fillet_modes"] = fillet_modes()
     data["blend_faces"] = blend_faces()
     data["chamfer_modes"] = chamfer_modes()
+    data["blend_preview_edges"] = blend_preview_edges()
     data["reference_repair"] = reference_repair()
     data["face_repair"] = face_reference_repair()
     data["history"] = history()

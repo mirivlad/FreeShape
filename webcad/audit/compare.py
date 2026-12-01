@@ -99,6 +99,16 @@ def compare(output):
         assert qt["length"] == web["length"] == 12 and qt["constraints"] == web["constraints"]
         assert math.dist(qt["point"], web["point"]) < .3, (qt, web)
         lines += ["", "Model edge dimension: 12 mm, matching point and separate reference, placement and value undo steps."]
+    if "blend_preview_edges" in desktop or "blend_preview_edges" in browser:
+        lines += ["", "## Blend preview edges", "", "| Tool | Selected edges | Volume, mm³ | Edited volume, mm³ |",
+                  "| --- | --- | --- | --- |"]
+        for name, qt in desktop["blend_preview_edges"].items():
+            web = browser["blend_preview_edges"][name]
+            assert len(qt["edges"]) == len(web["edges"]) == 2
+            assert all(math.dist(a, b) < 1e-5 for a, b in zip(qt["edges"], web["edges"]))
+            for key in ("volume_mm3", "edited_mm3"):
+                assert math.isclose(qt[key], web[key], abs_tol=.01), (name, key, qt, web)
+            lines.append(f"| {name} | 2 | {qt['volume_mm3']:.3f} | {qt['edited_mm3']:.3f} |")
     if "dimensions_mm" in desktop:
         assert desktop["dimensions_mm"] == browser["dimensions_mm"]
         lines += ["", "| Recorded rectangle | Qt | Chromium |", "| --- | --- | --- |"]

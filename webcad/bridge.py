@@ -21,6 +21,7 @@ from freeshape import feature_clipboard as FC
 
 doc = None
 draft = None
+solid_preview_pick_state = None
 
 
 def demo():
@@ -1355,6 +1356,11 @@ def saved_solid_picks(state,p):
         pid,shape=F.resolve(state,ref,kind)
         seq=K.faces(state.parts[pid].shape) if kind=="face" else K.edges(state.parts[pid].shape)
         return {"part":pid,"index":next(i for i,e in enumerate(seq) if e.IsSame(shape))}
+    def blend_edge(ref):
+        edge=pick(ref,"edge")
+        if math.dist(ref.get("c", (0,0,0)), ref_for_pick(state,edge,"edge")["c"])>1e-5:
+            edge["ref"]=ref
+        return edge
     def region(ref):
         sr=state.sketches[ref["sketch"]]
         face=F.resolve_regions(state,[ref])[0]
@@ -1417,7 +1423,7 @@ def saved_solid_picks(state,p):
     return {"profiles":batch(region,"region",p.get("regions",[])),
             "faces":batch(lambda r:pick(r,"face"),"face",p.get("faces",[])),
             "curves":batch(curve,"curve",p.get("curves",[])),
-            "edges":batch(lambda r:pick(r,"edge"),"edge",p.get("edges",[])),
+            "edges":batch(blend_edge,"edge",p.get("edges",[])),
             "scope":scope,
             "axis":recover(axis_pick,"axis",p["axis"]) if p.get("axis") else None,
             "target":recover(target,"target",p["up_to"]) if p.get("up_to") else None,
@@ -1563,9 +1569,12 @@ def build_solid(req,base=None):
             if not 0<=i<len(faces):raise ValueError("Invalid face")
             es=K.edges(part.shape)
             picks.extend({"part":part.id,"index":j} for j,e in enumerate(es) if any(e.IsSame(x) for x in K.edges(faces[i])))
-        picks=list({(p["part"],p["index"]):p for p in picks}.values())
-        if not picks:raise ValueError("Select model edges or faces")
-        p["edges"]=[ref_for_pick(state,item,"edge") for item in picks]
+        edges=[]
+        for item in picks:
+            ref=item.get("ref") or ref_for_pick(state,item,"edge")
+            if ref not in edges:edges.append(ref)
+        if not edges:raise ValueError("Select model edges or faces")
+        p["edges"]=edges
         if kind=="fillet":p.update(radius=val("value",2,1e-8),variable=bool(req.get("variable")),radius2=val("radius2",1,1e-8))
         else:
             p.update(type=choice("chamfer_type",("equal","two","angle"),"equal"),distance=val("value",1,1e-8),
@@ -1642,6 +1651,8 @@ def solid_manipulators(state,f):
 
 
 def preview_solid(req):
+    global solid_preview_pick_state
+    solid_preview_pick_state=None
     counter=doc._counter
     try:
         base,index,old=solid_base(req)
@@ -1657,11 +1668,20 @@ def preview_solid(req):
                     outlines.append({"points":np.asarray(K.discretize_edge(e)).ravel().tolist(),"color":"red"})
                 return {"error":str(error),"outlines":outlines,"manipulators":solid_manipulators(base,f)}
             raise ValueError(str(error))
+        if f["type"] in ("fillet","chamfer") and req.get("preview_token") is not None:
+            solid_preview_pick_state=(doc,req["preview_token"],state)
         return {"meshes":state_meshes(state,doc.hidden_parts),"volume":sum(abs(float(K.volume(sol))) for p in state.parts.values() for sol in K.solids(p.shape)),
                 "area":sum(K.face_info(face)["area"] for p in state.parts.values() for face in K.faces(p.shape)),
                 "inferred":{"operation":f["params"].get("op"),"scope":f["params"].get("scope",[]),"flip":f["params"].get("flip",False)},
                 "manipulators":solid_manipulators(base,f)}
     finally:doc._counter=counter
+
+
+def preview_edge_ref(req):
+    cached=solid_preview_pick_state
+    if not cached or cached[0] is not doc or cached[1]!=req["preview_token"]:
+        return {}
+    return {"ref":ref_for_pick(cached[2],req,"edge")}
 
 
 def add_solid(req):
@@ -1891,6 +1911,8 @@ def call(request):
         return solid_context(request)
     elif op == "solid_preview":
         return preview_solid(request)
+    elif op == "solid_preview_edge":
+        return preview_edge_ref(request)
     elif op == "solid":
         add_solid(request)
     elif op == "units":
