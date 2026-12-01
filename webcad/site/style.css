@@ -63,6 +63,7 @@
 #scale-bar{position:absolute;left:16px;bottom:20px;z-index:4;display:flex;align-items:end;gap:8px;color:#3c424c;pointer-events:none;font-size:11px}#scale-bar span{position:relative;height:6px;border:solid currentColor;border-width:0 2px 2px;margin-bottom:4px}#scale-bar span::after{content:"";position:absolute;bottom:0;left:50%;height:2px;border-left:2px solid currentColor}
 
 #sketch-canvas:focus{outline:none}
+#model-origin{position:absolute;top:0;left:0;width:60px;height:60px;z-index:2;pointer-events:none}
 #sketch-panel{width:260px}#sketch-panel .dialog-head{margin-bottom:6px}#sk-title{flex:1}
 .dialog-icon{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:50%;font-size:17px;font-weight:600}
 .dialog-icon.accept{color:#2e9e44}.dialog-icon.cancel{color:#d93025}

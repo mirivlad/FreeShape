@@ -78,7 +78,7 @@ try {
  assert.equal(await page.locator("body").getAttribute("data-meshes"),"1");
  console.log("PASS native demo");
  // Check event-driven rendering and immediate camera response.
- const box=await page.locator("#view > canvas:not(#sketch-canvas)").boundingBox();
+ const box=await page.locator("#view > canvas").first().boundingBox();
  const initial=await page.locator("body").getAttribute("data-camera");
  await page.mouse.move(box.x+box.width*.45,box.y+box.height*.55);
  await page.mouse.down({button:"middle"});await page.mouse.move(box.x+box.width*.45,box.y+box.height*.55+70,{steps:6});await page.mouse.up({button:"middle"});
@@ -151,7 +151,7 @@ try {
  assert.equal(Number(await page.locator("body").getAttribute("data-volume")),0);
  assert.equal(await page.locator("body").getAttribute("data-regions"),"1");
  await menuCommand("view-top");await page.locator("#fit").click();
- const vp=await page.locator("#view > canvas:not(#sketch-canvas)").boundingBox();
+ const vp=await page.locator("#view > canvas").first().boundingBox();
  await page.mouse.click(vp.x+vp.width/2,vp.y+vp.height/2);
  await page.waitForFunction(()=>Number(document.body.dataset.previewVolume)>0);
  const pv=Number(await page.locator("body").getAttribute("data-preview-volume"));
@@ -1009,7 +1009,7 @@ try {
   const {position,target}=JSON.parse(document.body.dataset.camera);
   const [x,y,z]=position.map((n,i)=>n-target[i]);return x>0&&Math.abs(x+y)<.01&&Math.abs(x-z)<.01;
  });
- const plateView=await page.locator("#view > canvas:not(#sketch-canvas)").boundingBox();
+ const plateView=await page.locator("#view > canvas").first().boundingBox();
  const plateShot=await page.screenshot({path:"webcad-isometric-through-hole.png"});
  const isoPlatePixel=([x,y,z])=>[
   plateView.x+plateView.width/2+(x+y)/Math.SQRT2*plateScale,

@@ -706,6 +706,25 @@ try{
    return position.filter((value,i)=>Math.abs(value-target[i])>.01).length===want;
   },components);
  }
+ async function modelOriginAxes(){
+  const marker=page.locator("#model-origin");
+  for(const [view,directions,expected] of [["iso",["front","right","top"],["X","Y","Z"]],["top",["top"],["X","Y"]]]){
+   await documentMenu("view-"+view);await cubeFaces(...directions);await marker.waitFor();
+   const axes=await marker.evaluate(canvas=>{
+    const data=canvas.getContext("2d").getImageData(0,0,canvas.width,canvas.height).data,axes=new Set();
+    for(let i=0;i<data.length;i+=4){
+     const [r,g,b,a]=data.subarray(i,i+4);
+     if(a<140)continue;
+     if(r>g+70&&r>b+70)axes.add("X");
+     if(g>r+70&&g>b+70)axes.add("Y");
+     if(b>r+70&&b>g+70)axes.add("Z");
+    }
+    return [...axes].sort();
+   });
+   assert.deepEqual(axes,expected);
+   await capture(`A-model-origin-${view}`);
+  }
+ }
  async function cubeTurns(){
   const results={};
   for(const [name,back,up] of [
@@ -1447,6 +1466,7 @@ try{
   const reorder=process.argv.includes("--reorder-only")?await reorderCases():null;
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,folders,...(reorder?{reorder}:{})},null,2));
  }else if(process.argv.includes("--navigation-only")){
+  await modelOriginAxes();
   const cube_turns=await cubeTurns(),sloped_face_sketch=await slopedFaceSketch(),sketch_orbit=await orbitInSketch();
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,cube_turns,sloped_face_sketch,sketch_orbit},null,2));
  }else if(process.argv.includes("--toolbar-only")){
@@ -1473,6 +1493,7 @@ try{
 
  async function auditAll(){
  const toolbars=await toolbarCases();
+ await modelOriginAxes();
  const cube_turns=await cubeTurns(),sloped_face_sketch=await slopedFaceSketch(),sketch_orbit=await orbitInSketch();
  await documentMenu("new");await volume(0);
  await documentMenu("view-iso");

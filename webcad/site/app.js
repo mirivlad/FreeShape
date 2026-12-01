@@ -75,6 +75,7 @@ function invalidate(){
   updateCameraClipping();
   renderer.render(scene,camera);
   viewCube.draw(camera);
+  drawModelOrigin();
   for(const label of $("sketch-plane-labels").children){
    const [x,y]=arrowProject(label.planePosition);
    label.style.transform=`translate(${x}px,${y}px)`;
@@ -133,7 +134,22 @@ function drawSketchOrigin(ctx){
  const inverse=camera.quaternion.clone().invert();
  const origin=new THREE.Vector3(...frame.o).addScaledVector(right,center[0])
   .addScaledVector(up,center[1]).negate().applyQuaternion(inverse);
- const x=sketchEditor.w/2+origin.x*scale,y=sketchEditor.h/2-origin.y*scale;
+ drawOriginAxes(ctx,sketchEditor.w/2+origin.x*scale,sketchEditor.h/2-origin.y*scale,inverse);
+}
+function drawModelOrigin(){
+ const marker=$("model-origin");
+ marker.hidden=sketchEditor.active||!current;
+ if(marker.hidden)return;
+ const origin=new THREE.Vector3().project(camera),view=$("view");
+ const x=(origin.x+1)*view.clientWidth/2,y=(1-origin.y)*view.clientHeight/2;
+ marker.style.transform=`translate(${x-30}px,${y-30}px)`;
+ const d=Math.min(devicePixelRatio,2),size=Math.round(60*d);
+ if(marker.width!==size||marker.height!==size){marker.width=size;marker.height=size;}
+ const ctx=marker.getContext("2d");
+ ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,60,60);
+ drawOriginAxes(ctx,30,30,camera.quaternion.clone().invert());
+}
+function drawOriginAxes(ctx,x,y,inverse){
  ctx.lineWidth=2;
  for(const [index,color] of ["#d93333","#33a640","#3366e6"].entries()){
   const axis=new THREE.Vector3().setComponent(index,1).applyQuaternion(inverse);

@@ -1439,6 +1439,11 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         dialog_action("cancel")
         return results
 
+    def model_origin_axes():
+        for view_name, suffix in (("Isometric", "iso"), ("Top", "top")):
+            view.set_standard_view(view_name, animate=False)
+            capture(f"A-model-origin-{suffix}")
+
     def cube_turns():
         cube = view.cube
         center = cube._centre(view.width())
@@ -1736,6 +1741,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
     if navigation_only:
+        model_origin_axes()
         data = {"actions": actions, "cube_turns": cube_turns(),
                 "sloped_face_sketch": sloped_face_sketch(), "sketch_orbit": orbit_in_sketch(),
                 "valid_gl": view.isValid(), "platform": app.platformName()}
@@ -1775,6 +1781,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         data = {"actions": actions, "toolbars": panel_toolbar, "valid_gl": view.isValid(), "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
+    model_origin_axes()
     navigation = cube_turns()
     sloped = sloped_face_sketch()
     sketch_orbit = orbit_in_sketch()

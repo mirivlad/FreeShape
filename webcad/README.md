@@ -487,3 +487,8 @@ workflow. The audit compares both the preview and the saved sketch.
 Choosing a model vertex or coplanar edge during dimensioning creates the fixed
 construction reference. Reference selection, dimension placement and editing
 its value can be undone separately, as in Desktop.
+
+## 0.4.1-preview.28 — model viewport origin marker
+
+The model viewport shows the same projected world axes at the origin as the
+sketch editor. A view along an axis projects that axis to a point.
