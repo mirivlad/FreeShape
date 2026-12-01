@@ -1467,6 +1467,13 @@ for(const [id,mode] of Object.entries({"solid-faces":"profile","solid-curves":"c
 $("solid-dialog").addEventListener("input",schedulePreview);
 $("solid-dialog").addEventListener("change",()=>{saveRegionChecks();solidVisibility();syncSolidHighlights();schedulePreview();});
 $("solid-cancel").onclick=closeSolid;
+$("solid-axis-clear").onclick=()=>{
+ const axis=$("solid-axis");
+ if(!axis.value)return;
+ axis.value="";
+ axis.focus();
+ syncSolidHighlights();schedulePreview();
+};
 $("solid-edges-clear").onclick=()=>{
  for(const option of [...$("solid-edges").selectedOptions])option.selected=false;
  syncSolidHighlights();schedulePreview();

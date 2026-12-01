@@ -128,8 +128,8 @@
 #solid-edge-picks{max-height:124px;overflow:auto}
 .solid-edge-empty{padding:4px 5px;color:#798495}
 .solid-edge-choice{display:flex;align-items:center;justify-content:space-between;padding-left:5px;min-height:20px;color:var(--ink)}
-#solid-edges-clear,.solid-edge-choice button{border:0;background:none;padding:0 6px;font-size:16px}
-#solid-edges-clear:hover,.solid-edge-choice button:hover{background:#e0eaf8}
+#solid-axis-clear,#solid-edges-clear,.solid-edge-choice button{border:0;background:none;padding:0 6px;font-size:16px}
+#solid-axis-clear:hover,#solid-edges-clear:hover,.solid-edge-choice button:hover{background:#e0eaf8}
 #solid-dialog:is([data-kind=fillet],[data-kind=chamfer]) #solid-value-row{display:flex;align-items:center;justify-content:space-between}
 #solid-dialog:is([data-kind=fillet],[data-kind=chamfer]) #solid-value{width:110px;text-align:right}
 #solid-dialog[data-kind=chamfer] :is(#solid-chamfer-type-label,#solid-distance2-label,#solid-chamfer-angle-label){display:flex;align-items:center;justify-content:space-between;gap:8px}

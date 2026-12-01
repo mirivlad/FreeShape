@@ -572,8 +572,7 @@ try{
   }
   const full=await preview(3000*Math.PI,"E-revolve-axis-line");
   const axisField=page.locator("#solid-axis");
-  await axisField.focus();
-  await page.mouse.click(...await modelPixel([0,0,3],"front"));
+  await page.getByRole("button",{name:"Очистить выбранную ось"}).click();
   assert.equal(await axisField.inputValue(),"");
   await page.locator("#preview-error").waitFor({state:"visible"});
   await capture("E-revolve-axis-cleared");

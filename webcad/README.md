@@ -521,3 +521,8 @@ Selected sketch dimensions use the Desktop accent color for the label and
 its lines. Control-point splines show the dashed control polygon, including
 while dragging a pole. The paired audit covers angle editing, spline dragging
 with undo and redo, and clearing and reselecting a Revolve axis.
+
+## 0.4.1-preview.34 — clear the selected Revolve axis
+
+The axis picker has a clear button beside its label, matching Desktop.
+It clears the geometric reference and returns focus to axis picking.
