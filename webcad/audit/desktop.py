@@ -1545,6 +1545,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         QTest.qWait(550)
         assert not window.doc.errors and math.isclose(volume(), 12000)
         sketch_setup()
+        assert len(view.parts) == 1
+        capture("A-sketch-model-context")
         activate_tool("point")
         click_at((32, 15))
         activate_tool("dimension")
@@ -1855,6 +1857,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     capture("C-01-constraints")
     width = next(c for c in sketch["constraints"] if c.get("value") == 30)
     previous_pos = list(width["pos"])
+    assert not view.parts
     position = window.sketcher._dim_rects[width["id"]].center().toPoint()
     shifted = position + QPoint(20, -25)
     QTest.mousePress(view, Qt.LeftButton, pos=position)
@@ -1907,6 +1910,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     choose_feature(window.doc.features[0]["id"], edit=True)
     assert window.sketcher is not None
     QTest.qWait(250)
+    assert not view.parts
     position = window.sketcher._dim_rects[width["id"]].center().toPoint()
     QTest.mouseDClick(view, Qt.LeftButton, pos=position)
     editor = window.sketcher._editor

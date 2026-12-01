@@ -22,6 +22,7 @@ const scene=new THREE.Scene();scene.background=new THREE.Color(0xffffff);
 const camera=new THREE.OrthographicCamera(-65,65,65,-65,0.1,1e7);camera.position.set(120,-150,110);camera.up.set(0,0,1);
 const viewCube=new ViewCube($("view-cube"),setViewDirection);
 let renderer,controls,frame=0,span=130,renderCount=0;
+const renderSize=new THREE.Vector2();
 let sketchRotation=null;
 const group=new THREE.Group(),highlight=new THREE.Group(),hoverGroup=new THREE.Group(),previewGroup=new THREE.Group(),regionGroup=new THREE.Group();scene.add(group,highlight,hoverGroup,previewGroup,regionGroup);
 const treeHighlight=new THREE.Group();scene.add(treeHighlight);
@@ -95,7 +96,14 @@ try{
 }catch(e){error("WebGL: "+e.message);}
 scene.add(new THREE.HemisphereLight(0xffffff,0x879ab1,2.2));
 const light=new THREE.DirectionalLight(0xffffff,2);light.position.set(80,-100,180);scene.add(light);
-function resize(){if(!renderer)return;const w=Math.max(1,$("view").clientWidth),h=Math.max(1,$("view").clientHeight),a=w/h;camera.left=-span*a/2;camera.right=span*a/2;camera.top=span/2;camera.bottom=-span/2;camera.updateProjectionMatrix();renderer.setSize(w,h);invalidate();}
+function resize(){
+ if(!renderer)return;
+ const w=Math.max(1,$("view").clientWidth),h=Math.max(1,$("view").clientHeight),a=w/h;
+ camera.left=-span*a/2;camera.right=span*a/2;camera.top=span/2;camera.bottom=-span/2;
+ camera.updateProjectionMatrix();
+ if(renderer.getSize(renderSize).x!==w||renderSize.y!==h)renderer.setSize(w,h);
+ invalidate();
+}
 new ResizeObserver(resize).observe($("view"));
 function fit(){if(!controls)return;const box=new THREE.Box3().setFromObject(previewGroup.children.length?previewGroup:group);if(!previewGroup.children.length||profileMode())box.expandByObject(regionGroup);if(box.isEmpty())return;const c=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3()).length(),direction=camera.position.clone().sub(controls.target).normalize();span=Math.max(size*1.45,1);camera.zoom=1;controls.target.copy(c);camera.position.copy(c).addScaledVector(direction,Math.max(size*2,10));resize();controls.update();invalidate();}
 function setViewDirection(direction,up){
@@ -918,9 +926,7 @@ async function run(op,args={},refit=false){try{const r=await request(op,args);if
 const diagnosticsPanel=$("errors").parentElement;
 const sketchEditor=new SketchEditor(request,(result,sketchView)=>{
  diagnosticsPanel.append($("errors"));renderModel(result);restoreSketchCamera(sketchView,sketchRotation);sketchRotation=null;buttons();
-},error,call,updateScaleBar,orbitSketch,()=>{
- if(sketchRotation)restoreSketchCamera(currentSketchView(),sketchRotation);
-},drawSketchOrigin);
+},error,call,updateScaleBar,orbitSketch,()=>restoreSketchCamera(currentSketchView(),sketchRotation),drawSketchOrigin);
 $("sk-normal").onclick=()=>{
  if(sketchEditor.active)orientSketch(null);
 };
@@ -993,7 +999,9 @@ async function startSketch(id=null,reference=null){
   const result=await request("begin_sketch",args);
   closeSketchPlanePrompt();selectStandardPlane(null);
   $("edit").hidden=true;$("solid-dialog").hidden=true;solidKind=null;
-  $("view").append($("errors"));sketchEditor.show(result);orientSketch(null);$("hint").textContent="";
+  $("view").append($("errors"));sketchEditor.show(result);
+  if(result.model)renderModel({...current,...result.model});else clearSelection();
+  orientSketch(null);$("hint").textContent="";
   updateFeatureHighlight();buttons();invalidate();
  }catch(e){
   if(choosingSketchPlane())$("sketch-plane-error").textContent=e.message==="Sketch needs a planar face"?"Выберите плоскую грань":e.message;

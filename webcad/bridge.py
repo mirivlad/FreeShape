@@ -261,7 +261,16 @@ def begin_sketch(req):
     frame = F.resolve_plane(state, plane)
     model_edges = model_snap_geometry(state, frame, doc.hidden_parts)
     draft = {"id": fid, "plane": plane, "frame": frame.to_dict(), "sketch": s, "undo": [], "redo": [], "model_edges": model_edges, "variables": dict(state.vars), "variable_kinds": dict(state.var_kinds), "pending_variables": [], "index": index}
-    return sketch_view()
+    view = sketch_view()
+    if fid:
+        view["model"] = {
+            "meshes": state_meshes(state, doc.hidden_parts),
+            "parts": [{"id": p.id, "name": p.name} for p in state.parts.values()],
+            "sketch_regions": {k: sketch_regions_view(sr) for k, sr in state.sketches.items()},
+            "sketch_curves": model_sketch_curves(state),
+            "volume": sum(abs(float(K.volume(sol))) for p in state.parts.values() for sol in K.solids(p.shape)),
+        }
+    return view
 
 
 def fixed_point(s, uv):

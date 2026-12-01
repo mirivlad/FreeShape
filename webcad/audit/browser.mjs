@@ -682,11 +682,14 @@ try{
   return revolve;
  }
  async function viewportPixel(x,y){
-  return cv.evaluate((canvas,[x,y])=>{
-   const rect=canvas.getBoundingClientRect();
-   return [...canvas.getContext("2d").getImageData(Math.floor((x-rect.left)*canvas.width/rect.width),
-    Math.floor((y-rect.top)*canvas.height/rect.height),1,1).data].slice(0,3);
-  },await pixel(x,y));
+  const [left,top]=await pixel(x,y);
+  const screenshot=await page.screenshot({clip:{x:Math.floor(left),y:Math.floor(top),width:1,height:1},scale:"css"});
+  return page.evaluate(async data=>{
+   const img=new Image();img.src="data:image/png;base64,"+data;await img.decode();
+   const canvas=document.createElement("canvas");canvas.width=canvas.height=1;
+   const ctx=canvas.getContext("2d");ctx.drawImage(img,0,0);
+   return Array.from(ctx.getImageData(0,0,1,1).data).slice(0,3);
+  },screenshot.toString("base64"));
  }
  async function cubeFaces(...directions){
   await page.waitForFunction(names=>{
@@ -1215,6 +1218,12 @@ try{
  }
  async function modelEdgeDimension(){
   await documentMenu("demo");await volume(12000);await startSketch();
+  const center=await pixel(20,15),{scale}=JSON.parse(await cv.getAttribute("data-transform"));
+  await page.mouse.move(...center);await page.mouse.wheel(0,Math.log(scale/7.5)/.0015);
+  await page.waitForFunction(()=>Math.abs(JSON.parse(document.querySelector("#sketch-canvas").dataset.transform).scale-7.5)<.05);
+  const material=await viewportPixel(20,15);
+  assert(material[0]<230&&material[2]>material[0]+10,`Expected model material below the sketch, got ${material}`);
+  await capture("A-sketch-model-context");
   await activateTool("point");
   let revision=await page.locator("#sk-info").getAttribute("data-revision");
   await page.mouse.click(...await pixel(32,15));await waitSketchRevision(revision);
@@ -1689,6 +1698,7 @@ try{
  }
  await page.locator("#features [data-feature]").first().dblclick();
  await cv.waitFor({state:"visible"});
+ assert.equal(await page.locator("body").getAttribute("data-meshes"),"0","Only bodies above the sketch feature are displayed");
  await label.dblclick();
  const editDimension=page.locator("#dimension-overlay input");
  await editDimension.fill("36");

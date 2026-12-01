@@ -492,3 +492,9 @@ its value can be undone separately, as in Desktop.
 
 The model viewport shows the same projected world axes at the origin as the
 sketch editor. A view along an axis projects that axis to a point.
+
+## 0.4.1-preview.29 — model context during sketch edits
+
+The sketch overlay shows existing bodies underneath the grid. Editing an earlier
+sketch displays the geometry at that point in the feature history. The model
+and sketch follow the same pan and zoom during the edit.

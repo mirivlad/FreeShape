@@ -1018,7 +1018,7 @@ export class SketchEditor {
  line(a,b,color,width=1,dash=[]){const c=this.ctx,p=this.screen(a),q=this.screen(b);c.beginPath();c.setLineDash(dash);c.strokeStyle=color;c.lineWidth=width;c.moveTo(...p);c.lineTo(...q);c.stroke();c.setLineDash([]);}
  draw(){if(!this.active||!this.state||!this.w)return;const original=this.state;if(this.dragView&&this.drag)this.state=this.dragView;else if(this.opView&&this.opSession)this.state=this.opView;try{this.drawFrame(this.opSession?.inline?original.regions:this.state.regions);}finally{this.state=original;}if(this.opSession)this.positionOperation();this.positionOffer();}
  drawFrame(regions){this.canvas.dataset.snap=this.mouse?.label||"";this.canvas.dataset.transform=JSON.stringify({center:this.center,scale:this.scale,width:this.w,height:this.h});const c=this.ctx;
-  if(this.projection)c.clearRect(0,0,this.w,this.h);else{c.fillStyle="#fff";c.fillRect(0,0,this.w,this.h);}
+  c.clearRect(0,0,this.w,this.h);
   this.updateScaleBar(this.scale,this.state.units);
   const step=10**Math.floor(Math.log10(60/this.scale)),span=1200/this.scale;
   const start=this.center.map(q=>Math.floor((q-span/2)/step)*step);
