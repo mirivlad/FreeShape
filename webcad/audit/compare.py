@@ -82,6 +82,18 @@ def compare(output):
             assert math.dist(qt[name], web[name]) < 1e-5, (name, qt, web)
         assert math.dist(qt["point"], web["point"]) < .3, (qt, web)
         lines += ["", "Sketch orbit: matching camera, return to normal with N and point within 0.3 mm."]
+    if "chamfer_modes" in desktop or "chamfer_modes" in browser:
+        lines += ["", "## Chamfer modes", "", "| Mode | Qt, mm³ | Chromium, mm³ | Field order |",
+                  "| --- | --- | --- | --- |"]
+        qt_modes, web_modes = desktop["chamfer_modes"], browser["chamfer_modes"]
+        assert qt_modes.keys() == web_modes.keys()
+        for name, qt in qt_modes.items():
+            web = web_modes[name]
+            assert qt["order"] == web["order"], (name, qt["order"], web["order"])
+            assert math.isclose(qt["volume_mm3"], web["volume_mm3"], abs_tol=.01), (name, qt, web)
+            lines.append(f"| {name} | {qt['volume_mm3']:.3f} | {web['volume_mm3']:.3f} | {', '.join(qt['order'])} |")
+        for mode in ("two", "angle"):
+            assert math.dist(qt_modes[mode]["centroid"], qt_modes[mode + "-flip"]["centroid"]) > .0001
     if "dimensions_mm" in desktop:
         assert desktop["dimensions_mm"] == browser["dimensions_mm"]
         lines += ["", "| Recorded rectangle | Qt | Chromium |", "| --- | --- | --- |"]

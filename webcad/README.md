@@ -469,3 +469,9 @@ navigation cube. The origin marker shows the projected world X, Y and Z axes.
 Picks are projected onto the sketch plane. Press N to return
 to the normal view. The paired audit compares camera orientation and the
 coordinates of a point placed after an orbit gesture.
+
+## 0.4.1-preview.25 — chamfer field order and mode comparison
+
+The Chamfer dialog follows the desktop field order. The paired audit verifies
+asymmetric chamfers with and without reversed sides and compares a single-edge
+chamfer with and without tangent propagation on a rounded plate.

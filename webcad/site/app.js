@@ -198,7 +198,6 @@ function updateSelection(){
   if(facePick)highlightFace(facePick);
  }
  $("selection-info").textContent=facePick?"Грань "+(facePick.index+1):edgePicks.length?"Рёбра: "+edgePicks.length:partPick?"Деталь: "+(current?.parts?.find(p=>p.id===partPick)?.name||partPick):"";
- if(solidKind==="fillet"||solidKind==="chamfer")$("solid-hint").textContent="Рёбра: "+edgePicks.length;
  invalidate();
 }
 function profileMode(){return solidKind==="extrude"||solidKind==="revolve";}
@@ -1077,6 +1076,9 @@ async function openSolid(kind,id=null){
  updateFeatureHighlight();
  const title={extrude:"Выдавливание",revolve:"Вращение",fillet:"Скругление",chamfer:"Фаска"}[kind];
  $("solid-dialog").dataset.kind=kind;
+ const chamfer=kind==="chamfer";
+ $(chamfer?"solid-chamfer-angle-label":"solid-offset-label").after($("solid-flip-label"));
+ $("solid-flip-text").textContent=chamfer?"Поменять стороны":"Обратное направление";
  $("solid-edges-title").textContent=kind==="fillet"?"Рёбра или грани для скругления":"Рёбра или грани для фаски";
  $("solid-icon").src="icons/"+kind+".png";$("solid-title").textContent=(id?"Изменить: ":"")+title;
  $("solid-name").placeholder=title;
@@ -1098,7 +1100,7 @@ async function openSolid(kind,id=null){
  put("solid-name",id?(current.features.find(f=>f.id===id)?.name||""):"");put("solid-creation",!id&&profile&&!facePick&&(edgePicks.length||sketchCurvePicks.length)?"surface":p.creation||"solid");solidCreation=$("solid-creation").value;put("solid-op",p.op||(current.meshes.length?"add":"new"));put("solid-surface-op",p.surface_op||"new");
  options("solid-end",kind==="revolve"?revolveEnds:extrudeEnds,[p.end==="blind"&&kind==="revolve"?"one":p.end||(kind==="revolve"?"full":"blind")]);
  options("solid-end2",extrudeEnds,[p.end2||"blind"]);fillTargets("",saved.target);fillTargets("2",saved.target2);
- $("solid-value-label").textContent=kind==="revolve"?"Угол, °":(kind==="fillet"?"Радиус":kind==="chamfer"?"Размер фаски":"Глубина")+", "+displayUnit(ctx.units);
+ $("solid-value-label").textContent=kind==="revolve"?"Угол, °":(kind==="fillet"?"Радиус":kind==="chamfer"?"Расстояние":"Глубина")+", "+displayUnit(ctx.units);
  for(const label of $("solid-dialog").querySelectorAll("[data-length-unit]"))label.textContent=displayUnit(ctx.units);
  put("solid-value",p[kind==="revolve"?"angle":kind==="fillet"?"radius":kind==="chamfer"?"distance":"depth"]??(kind==="revolve"?360:profile?10:1));
  for(const [key,def] of Object.entries({thickness:2,thickness2:1,thin_side:"mid",depth2:10,angle2:90,offset:0,offset2:0,draft_angle:3,draft_angle2:3,radius2:1,distance2:2}))put("solid-"+key.replaceAll("_","-"),p[key]??def);

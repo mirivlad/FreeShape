@@ -1031,6 +1031,44 @@ try{
   }
   return results;
  }
+ async function chamferModes(){
+  const results={},scene=page.locator("#view > canvas").first();
+  const orderIds={edges:"solid-edges-label",type:"solid-chamfer-type-label",distance:"solid-value-row",
+   distance2:"solid-distance2-label",angle:"solid-chamfer-angle-label",flip:"solid-flip-label",tangent:"solid-tangent-label"};
+  for(const [name,mode,flip,tangent] of [
+   ["two","two",false,true],["two-flip","two",true,true],["angle","angle",false,true],["angle-flip","angle",true,true],
+   ["local","equal",false,false],["tangent","equal",false,true],
+  ]){
+   const source=mode==="equal"?"rounded_slab.fshape":"stop_slab.fshape",original=mode==="equal"?11862.654825:12000;
+   await openDocument(fileURLToPath(new URL(source,import.meta.url)));await volume(original);
+   await documentMenu("view-top");await cubeFaces("top");
+   await page.locator("#chamfer").click();await page.locator("#solid-dialog").waitFor();
+   await page.locator("#solid-chamfer-type").selectOption(mode);
+   await page.locator("#solid-value").fill("1.5");
+   if(mode!=="equal")await page.locator(mode==="two"?"#solid-distance2":"#solid-chamfer-angle").fill(mode==="two"?"3":"30");
+   if(flip)await page.locator("#solid-flip").check();
+   if(!tangent)await page.locator("#solid-tangent").uncheck();
+   const edge=await modelPixel([40,15,40],"top");
+   await page.mouse.click(...edge);await page.locator("#solid-edge-picks .solid-edge-choice").waitFor();
+   await page.waitForFunction(base=>{
+    const v=Number(document.body.dataset.previewVolume);
+    return v>11000&&v<base&&document.querySelector("#preview-error").hidden;
+   },original);
+   const v=Number(await page.locator("body").getAttribute("data-preview-volume"));
+   const order=await page.evaluate(ids=>Object.entries(ids).map(([k,id])=>[k,document.getElementById(id)])
+    .filter(([,el])=>!el.hidden).sort(([,a],[,b])=>a.offsetTop-b.offsetTop).map(([k])=>k),orderIds);
+   await capture(`E-chamfer-${name}`);
+   if(!flip)await fs.writeFile(path.join(output,`chamfer-${mode}-no-flip.png`),await scene.screenshot());
+   else assert(!(await scene.screenshot()).equals(await fs.readFile(path.join(output,`chamfer-${mode}-no-flip.png`))));
+   await page.locator("#solid-apply").click();await volume(v);
+   const saved=await saveDocument(),p=JSON.parse(saved).features.at(-1).params;
+   assert.equal(p.type,mode);assert.equal(p.flip,flip);assert.equal(p.tangent,tangent);assert.equal(p.edges.length,1);
+   await fs.writeFile(path.join(output,`chamfer-${name}-web.fshape`),saved);
+   results[name]={order,volume_mm3:v};
+  }
+  assert(results.tangent.volume_mm3<results.local.volume_mm3-100);
+  return results;
+ }
  async function clickAway(){
   const results={};
   for(const [name,initialValue,count] of [["valid","3",2],["invalid","100",1]]){
@@ -1358,8 +1396,8 @@ try{
   const face_repair=await faceReferenceRepair();
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,face_repair},null,2));
  }else if(process.argv.includes("--blend-faces-only")){
-  const blend_faces=await blendFaces();
-  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,blend_faces},null,2));
+  const blend_faces=await blendFaces(),chamfer_modes=await chamferModes();
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,blend_faces,chamfer_modes},null,2));
  }else if(process.argv.includes("--folders-only")||process.argv.includes("--reorder-only")){
   const folders=await folderCases();
   const reorder=process.argv.includes("--reorder-only")?await reorderCases():null;
@@ -1629,7 +1667,7 @@ try{
  }
  const plate=process.env.CAD_EXAMPLES?await mountingPlate():null;
  const fillet_modes=plate?await filletModes():null;
- const blend_faces=await blendFaces();
+ const blend_faces=await blendFaces(),chamfer_modes=await chamferModes();
  const reference_repair=plate?await referenceRepair():null;
  const face_repair=await faceReferenceRepair();
  const history=process.env.CAD_EXAMPLES?await historyCases():{};
@@ -1642,7 +1680,7 @@ try{
  const revolve_references={...await revolveReferences(),edge_axis_mm3:await revolveEdgeAxis()};
  const variables=await variableCases(),manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases();
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
-  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,face_repair,variables,manual_constraints,manual_dimensions,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
+  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,face_repair,variables,manual_constraints,manual_dimensions,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
  }
 }finally{
  await browser.close();

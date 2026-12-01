@@ -1290,6 +1290,56 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 results[name] = volume()
         return results
 
+    def chamfer_modes():
+        results = {}
+        for name, mode, flip, tangent in (
+            ("two", "two", False, True), ("two-flip", "two", True, True),
+            ("angle", "angle", False, True), ("angle-flip", "angle", True, True),
+            ("local", "equal", False, False), ("tangent", "equal", False, True),
+        ):
+            source = "rounded_slab.fshape" if mode == "equal" else "stop_slab.fshape"
+            filename = output / f"chamfer-{name}-qt.fshape"
+            shutil.copyfile(Path(__file__).with_name(source), filename)
+            window.open_any(str(filename))
+            QTest.qWait(550)
+            view.set_standard_view("Top", animate=False)
+            view.cam.target[:] = (20, 15, 35)
+            view.cam.scale = 1.45 * math.hypot(40, 30, 10) / view.height()
+            button = toolbar("chamfer")
+            window.tool_stack.currentWidget().area.ensureWidgetVisible(button)
+            QTest.mouseClick(button, Qt.LeftButton)
+            QTest.qWait(250)
+            assert window.dialog.ftype == "chamfer"
+            field = window.dialog.fields["edges"]
+            widgets = window.dialog.widgets
+            choice = widgets["type"]
+            choice.setFocus()
+            QTest.keyClick(choice, Qt.Key_Home)
+            for _ in range(("equal", "two", "angle").index(mode)):
+                QTest.keyClick(choice, Qt.Key_Down)
+            type_value(widgets["distance"], 1.5)
+            if mode != "equal":
+                type_value(widgets["distance2" if mode == "two" else "angle"], 3 if mode == "two" else 30)
+            for key, value in (("flip", flip), ("tangent", tangent)):
+                if widgets[key].isChecked() != value:
+                    check = widgets[key]
+                    QTest.mouseClick(check, Qt.LeftButton, pos=QPoint(7, check.height() // 2))
+                    assert check.isChecked() == value, key
+            x, y = view.cam.to_screen((40, 15, 40))[:2]
+            QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(round(x), round(y)))
+            capture(f"E-chamfer-{name}")
+            assert len(field.items) == 1 and not window.dialog.err.isVisible(), window.dialog.err.text()
+            active = {"edges": field, **{k: widgets[k] for k in ("type", "distance", "distance2", "angle", "flip", "tangent")}}
+            order = sorted((k for k, w in active.items() if w.isVisible()), key=lambda k: active[k].mapToGlobal(QPoint()).y())
+            preview = sum(K.volume(shape) for shape in view.part_shapes.values())
+            dialog_action("ok")
+            shape = next(iter(window.doc.state.parts.values())).shape
+            assert not window.doc.errors and math.isclose(preview, volume(), abs_tol=.01)
+            p = window.doc.features[-1]["params"]
+            assert p["type"] == mode and p["flip"] == flip and p["tangent"] == tangent, (name, p)
+            results[name] = {"order": order, "volume_mm3": volume(), "centroid": K.mass_props(shape)["centroid"].tolist()}
+        return results
+
     def manual_constraints():
         cases = json.loads(Path(__file__).with_name("manual-constraints.json").read_text(encoding="utf-8"))
         results = {}
@@ -1623,7 +1673,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
     if blend_faces_only:
-        data = {"actions": actions, "blend_faces": blend_faces(), "valid_gl": view.isValid(), "platform": app.platformName()}
+        data = {"actions": actions, "blend_faces": blend_faces(), "chamfer_modes": chamfer_modes(), "valid_gl": view.isValid(), "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
     if folders_only or reorder_only:
@@ -1821,6 +1871,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["plate"] = mounting_plate()
     data["fillet_modes"] = fillet_modes()
     data["blend_faces"] = blend_faces()
+    data["chamfer_modes"] = chamfer_modes()
     data["reference_repair"] = reference_repair()
     data["face_repair"] = face_reference_repair()
     data["history"] = history()

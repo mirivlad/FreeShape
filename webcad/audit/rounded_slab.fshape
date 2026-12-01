@@ -1,0 +1,83 @@
+{
+  "format": "freeshape",
+  "version": 2,
+  "name": "Slab with rounded corners",
+  "uid": "b81042d405c34467b01d028fe8492d35",
+  "features": [
+    {
+      "id": "F1", "type": "sketch", "name": "Sketch 1", "suppressed": false,
+      "params": {
+        "plane": {"kind": "std", "name": "Top"},
+        "sketch": {
+          "points": {
+            "origin": [0.0, 0.0],
+            "p1": [0.0, 0.0],
+            "p2": [40.0, 0.0],
+            "p3": [40.0, 30.0],
+            "p4": [0.0, 30.0],
+            "p9": [4.000000000000001, 0.0],
+            "p10": [0.0, 4.000000000000001],
+            "p11": [4.0, 4.0],
+            "p21": [36.0, 0.0],
+            "p22": [40.0, 4.000000000000001],
+            "p23": [36.0, 4.0],
+            "p33": [40.0, 26.0],
+            "p34": [36.0, 30.0],
+            "p35": [36.0, 26.0],
+            "p45": [4.000000000000001, 30.0],
+            "p46": [0.0, 26.0],
+            "p47": [4.0, 26.0]
+          },
+          "entities": {
+            "l5": {"type": "line", "p1": "p9", "p2": "p21", "construction": false},
+            "l6": {"type": "line", "p1": "p22", "p2": "p33", "construction": false},
+            "l7": {"type": "line", "p1": "p34", "p2": "p45", "construction": false},
+            "l8": {"type": "line", "p1": "p46", "p2": "p10", "construction": false},
+            "a12": {"type": "arc", "c": "p11", "p1": "p10", "p2": "p9", "construction": false},
+            "pt13": {"type": "point", "p": "p1", "construction": true, "virtual": true},
+            "a24": {"type": "arc", "c": "p23", "p1": "p21", "p2": "p22", "construction": false},
+            "pt25": {"type": "point", "p": "p2", "construction": true, "virtual": true},
+            "a36": {"type": "arc", "c": "p35", "p1": "p33", "p2": "p34", "construction": false},
+            "pt37": {"type": "point", "p": "p3", "construction": true, "virtual": true},
+            "a48": {"type": "arc", "c": "p47", "p1": "p45", "p2": "p46", "construction": false},
+            "pt49": {"type": "point", "p": "p4", "construction": true, "virtual": true}
+          },
+          "constraints": [
+            {"id": "k14", "type": "point_on", "refs": ["p1", "l5"]},
+            {"id": "k15", "type": "point_on", "refs": ["p1", "l8"]},
+            {"id": "k16", "type": "tangent", "refs": ["a12", "l5"]},
+            {"id": "k17", "type": "tangent", "refs": ["a12", "l8"]},
+            {"id": "k18", "type": "normal_at", "refs": ["a12", "l5", "p9"]},
+            {"id": "k19", "type": "normal_at", "refs": ["a12", "l8", "p10"]},
+            {"id": "k20", "type": "radius", "refs": ["a12"], "value": 4.0, "pos": [-2.222539674441618, -2.222539674441618]},
+            {"id": "k26", "type": "point_on", "refs": ["p2", "l5"]},
+            {"id": "k27", "type": "point_on", "refs": ["p2", "l6"]},
+            {"id": "k28", "type": "tangent", "refs": ["a24", "l5"]},
+            {"id": "k29", "type": "tangent", "refs": ["a24", "l6"]},
+            {"id": "k30", "type": "normal_at", "refs": ["a24", "l5", "p21"]},
+            {"id": "k31", "type": "normal_at", "refs": ["a24", "l6", "p22"]},
+            {"id": "k32", "type": "radius", "refs": ["a24"], "value": 4.0, "pos": [42.22253967444162, -2.222539674441617]},
+            {"id": "k38", "type": "point_on", "refs": ["p3", "l6"]},
+            {"id": "k39", "type": "point_on", "refs": ["p3", "l7"]},
+            {"id": "k40", "type": "tangent", "refs": ["a36", "l6"]},
+            {"id": "k41", "type": "tangent", "refs": ["a36", "l7"]},
+            {"id": "k42", "type": "normal_at", "refs": ["a36", "l6", "p33"]},
+            {"id": "k43", "type": "normal_at", "refs": ["a36", "l7", "p34"]},
+            {"id": "k44", "type": "radius", "refs": ["a36"], "value": 4.0, "pos": [42.22253967444162, 32.22253967444162]},
+            {"id": "k50", "type": "point_on", "refs": ["p4", "l7"]},
+            {"id": "k51", "type": "point_on", "refs": ["p4", "l8"]},
+            {"id": "k52", "type": "tangent", "refs": ["a48", "l7"]},
+            {"id": "k53", "type": "tangent", "refs": ["a48", "l8"]},
+            {"id": "k54", "type": "normal_at", "refs": ["a48", "l7", "p45"]},
+            {"id": "k55", "type": "normal_at", "refs": ["a48", "l8", "p46"]},
+            {"id": "k56", "type": "radius", "refs": ["a48"], "value": 4.0, "pos": [-2.222539674441617, 32.22253967444162]}
+          ]
+        }
+      }
+    },
+    {"id": "F2", "type": "extrude", "name": "Extrude 1", "suppressed": false, "params": {"creation": "solid", "regions": [{"sketch": "F1", "c": [20.0, 14.999999999999996, 0.0], "area": 1199.9999999999998, "loops": 1, "edges": 4, "bb": [[-1e-07, -1e-07, -1e-07], [40.0000001, 30.0000001, 1e-07]]}], "faces": [], "curves": [], "thickness": 2.0, "thickness2": 1.0, "thin_side": "mid", "end": "blind", "depth": 10, "depth2": 10.0, "second": false, "end2": "blind", "flip": false, "draft": false, "draft_angle": 3.0, "draft2": false, "draft_angle2": 3.0, "op": "new"}},
+    {"id": "F3", "type": "move", "name": "Transform 1", "suppressed": false, "params": {"type": "xyz", "parts": ["F2:p1"], "dx": 0.0, "dy": 0.0, "dz": 30, "axis": {"kind": "std", "name": "Z"}, "axis_std": "Z", "rotate": 0.0, "distance": 10.0, "flip": false, "from_point": null, "to_point": null, "from_mc": "", "to_mc": "", "scale": 1.0, "about": null, "copy": false}},
+    {"id": "F4", "type": "sketch", "name": "Sketch 2", "suppressed": false, "params": {"plane": {"kind": "std", "name": "Top"}, "sketch": {"points": {"origin": [0.0, 0.0], "p1": [20.0, 15.0]}, "entities": {"c2": {"type": "circle", "c": "p1", "r": 5.0, "construction": false}}, "constraints": []}}}
+  ],
+  "units": "mm"
+}
