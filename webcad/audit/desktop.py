@@ -186,16 +186,16 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             dialog.findChild(QFontComboBox).setCurrentFont(QFont(case["font"]))
             app.clipboard().setText(case["text"])
             QTest.mouseClick(editor, Qt.LeftButton)
+            QTest.keyClick(editor, Qt.Key_A, Qt.ControlModifier)
             QTest.keyClick(editor, Qt.Key_V, Qt.ControlModifier)
             if style := case.get("textStyle"):
                 size, angle = dialog.findChildren(QDoubleSpinBox)
                 size.setValue(style["size"])
                 angle.setValue(style["angle"])
                 _, bold, italic = dialog.findChildren(QCheckBox)
-                if style["bold"]:
-                    QTest.mouseClick(bold, Qt.LeftButton)
-                if style["italic"]:
-                    QTest.mouseClick(italic, Qt.LeftButton)
+                for checkbox, key in ((bold, "bold"), (italic, "italic")):
+                    if checkbox.isChecked() != style[key]:
+                        QTest.mouseClick(checkbox, Qt.LeftButton)
             stage = f"{prefix}-parameters"
             assert dialog.grab().save(str(output / f"{stage}-qt.png"))
             actions.append(stage)
@@ -289,6 +289,20 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             if window.sketcher._editor:
                 capture(f"{prefix}-offer")
                 QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
+            if edit := case.get("textEdit"):
+                activate_tool("select")
+                point = pixel(edit["point"])
+                QTest.mouseMove(view, point)
+                QTimer.singleShot(200, lambda: accept_cad_text({**case, **edit}, f"{prefix}-edit"))
+                QTest.mouseDClick(view, Qt.LeftButton, pos=point)
+                def get_text():
+                    return next(e for e in window.sketcher.sk.entities.values() if e["type"] == "text")["text"]
+
+                assert get_text() == edit["text"]
+                QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+                assert get_text() == case["text"]
+                QTest.mouseClick(toolbar("redo"), Qt.LeftButton)
+                assert get_text() == edit["text"]
             capture(f"{prefix}-result")
             sketch = window.sketcher.sk
             types = [e["type"] for e in sketch.entities.values()]
@@ -296,15 +310,17 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             if "count" in case:
                 assert types.count(case["type"]) == case["count"], (name, types)
             if "text" in case:
-                assert any(e.get("text") == case["text"] for e in sketch.entities.values())
-                if style := case.get("textStyle"):
-                    entity = next(e for e in sketch.entities.values() if e.get("text") == case["text"])
+                expected = case.get("textEdit", case)
+                entity = next(e for e in sketch.entities.values() if e.get("text") == expected["text"])
+                if style := expected.get("textStyle"):
                     assert all(entity[k] == value for k, value in style.items()), entity
+                if edit:
+                    results[case_id] = {"text_settings": {k: entity[k] for k in ("text", "size", "angle", "bold", "italic")}}
             if "closed" in case:
                 assert any(e["type"] == "spline" and e["closed"] == case["closed"] for e in sketch.entities.values())
             if case.get("poles"):
                 assert any(e["type"] == "spline" and e.get("poles") for e in sketch.entities.values())
-            results[case_id] = {"types": types, "constraints": [c["type"] for c in sketch.constraints]}
+            results.setdefault(case_id, {}).update(types=types, constraints=[c["type"] for c in sketch.constraints])
             if case.get("stage") == "D" or case.get("poles") or case.get("drawDrag"):
                 results[case_id]["sketch"] = sketch.to_dict()
             if case.get("selection"):

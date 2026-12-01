@@ -136,6 +136,8 @@ def compare(output):
         if "sketch" in qt and "sketch" in web:
             geometry = "Yes" if geometry_matches(qt["sketch"], web["sketch"]) else "Different"
             assert geometry == "Yes" and types == "Yes", name
+        if "text_settings" in qt:
+            assert qt["text_settings"] == web["text_settings"], name
         if "selection" in qt:
             assert qt["selection"] == web["selection"], name
         lines.append(f"| {name} | {types} | {constraints} | {geometry} |")

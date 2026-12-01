@@ -503,3 +503,8 @@ and sketch follow the same pan and zoom during the edit.
 
 Fillet and Chamfer can pick a displayed preview edge directly. Its native
 reference is saved with the operation and retained when the operation is edited.
+
+## 0.4.1-preview.31 — text and offset comparison
+
+The paired audit adds double-click text editing with undo/redo and checks
+inward and outward offsets of a closed rectangle and an open two-edge chain.

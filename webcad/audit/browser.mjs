@@ -1471,6 +1471,26 @@ try{
    if(test.escape)await page.keyboard.press("Escape");
    await waitSketchRevision(revision);
    if(await offer.isVisible()){await capture(`${prefix}-offer`);await offer.press("Escape");}
+   if(test.textEdit){
+    const edit=test.textEdit,at=await pixel(...edit.point),field=page.locator("#sk-op-text");
+    await activateTool("select");await page.mouse.dblclick(...at);
+    assert.equal(await field.inputValue(),test.text);
+    await field.fill(edit.text);
+    for(const [key,value] of Object.entries(edit.textStyle)){
+     const input=page.locator("#sk-op-"+key);
+     if(typeof value==="boolean")await input.setChecked(value);else await input.fill(String(value));
+    }
+    await page.waitForFunction(()=>!document.querySelector("#sk-op-apply").disabled);
+    const stage=`${prefix}-edit-parameters`;
+    await page.locator("#sk-op-prompt").screenshot({path:path.join(output,stage+"-web.png")});actions.push(stage);
+    let before=await page.locator("#sk-info").getAttribute("data-revision");
+    await field.press("Enter");await waitSketchRevision(before);
+    before=await page.locator("#sk-info").getAttribute("data-revision");
+    await page.locator("#sk-undo").click();await waitSketchRevision(before);
+    await page.mouse.dblclick(...at);assert.equal(await field.inputValue(),test.text);await field.press("Escape");
+    before=await page.locator("#sk-info").getAttribute("data-revision");
+    await page.locator("#sk-redo").click();await waitSketchRevision(before);
+   }
    await capture(`${prefix}-result`);
    await page.locator("#sk-finish").click();await cv.waitFor({state:"hidden"});
    const saved=JSON.parse(await saveDocument());
@@ -1479,13 +1499,15 @@ try{
    assert(types.includes(test.type),`${name}: ${types}`);
    if(test.count)assert.equal(types.filter(type=>type===test.type).length,test.count,name);
    if(test.text){
-    const entity=Object.values(sketch.entities).find(entity=>entity.text===test.text);
+    const expected=test.textEdit||test;
+    const entity=Object.values(sketch.entities).find(entity=>entity.text===expected.text);
     assert(entity);
-    for(const [key,value] of Object.entries(test.textStyle||{}))assert.equal(entity[key],value);
+    for(const [key,value] of Object.entries(expected.textStyle||{}))assert.equal(entity[key],value);
+    if(test.textEdit)drawing[id]={text_settings:Object.fromEntries(["text","size","angle","bold","italic"].map(key=>[key,entity[key]]))};
    }
    if(Object.hasOwn(test,"closed"))assert(Object.values(sketch.entities).some(entity=>entity.type==="spline"&&entity.closed===test.closed));
    if(test.poles)assert(Object.values(sketch.entities).some(entity=>entity.type==="spline"&&entity.poles));
-   drawing[id]={types,constraints:sketch.constraints.map(c=>c.type)};
+   drawing[id]={...drawing[id],types,constraints:sketch.constraints.map(c=>c.type)};
    if(test.stage==="D"||test.poles||test.drawDrag)drawing[id].sketch=sketch;
    if(test.selection)drawing[id].selection=selection;
   }
