@@ -526,3 +526,11 @@ with undo and redo, and clearing and reselecting a Revolve axis.
 
 The axis picker has a clear button beside its label, matching Desktop.
 It clears the geometric reference and returns focus to axis picking.
+
+## 0.4.1-preview.35 — sketch arcs and radial dimensions
+
+Clicking the start of a tangent arc again keeps that point selected. Radial
+dimensions follow the label direction and show one arrow for a radius and
+two for a diameter. The paired audit covers 90° and 270° center arcs, tangent
+arcs started from lines and circular arcs, and placement and dragging of an
+8 mm radius label on a rotated ellipse.

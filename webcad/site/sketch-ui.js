@@ -402,6 +402,15 @@ export class SketchEditor {
    return add(add(a,d,.5),[-d[1],d[0]],14/Math.max(Math.hypot(...d)*this.scale,1e-9));
   }
   if(offer.kind==="diameter"&&entity?.type==="circle")return add(points[entity.c],[.9,.9],entity.r);
+  if(offer.kind==="radius"&&entity?.type==="arc"){
+   const center=points[entity.c],a=sub(points[entity.p1],center),b=sub(points[entity.p2],center);
+   const start=Math.atan2(a[1],a[0]),end=Math.atan2(b[1],b[0]),mid=start+wrap(end-start)/2;
+   return add(center,[Math.cos(mid),Math.sin(mid)],1.3*Math.hypot(...a));
+  }
+  if(offer.kind==="radius"&&["ellipse","ellipse_arc"].includes(entity?.type)){
+   const center=points[entity.c],axis=sub(points[entity.a],center),len=Math.hypot(...axis);
+   if(len>1e-8)return add(center,[-axis[1]/len,axis[0]/len],1.15*entity.r);
+  }
   const geometry=this.dimensionGeometry({type:offer.kind,refs:offer.refs});
   return (geometry&&this.uv(geometry.label))||this.center;
  }
@@ -701,6 +710,7 @@ export class SketchEditor {
     ent.type==="spline"&&!ent.closed&&[ent.pts[0],ent.pts.at(-1)].includes(id));
    if(!eligible){this.status("Выберите конец существующей кривой");return;}
   }
+  if(tool==="arc_tan"&&this.anchors.length&&distance(hit.uv,this.anchors[0].uv)<1e-8)return;
   if(splines.has(tool)&&this.anchors.length){
    if(this.anchors.length>=3&&distance(q,this.anchors[0].uv)*this.scale<9){this.finishSpline(true);return;}
    if(this.anchors.length>=2&&distance(q,this.anchors.at(-1).uv)*this.scale<4){this.finishSpline();return;}
@@ -915,20 +925,19 @@ export class SketchEditor {
    if(kind==="hdistance"){const v=pos?pos[1]:Math.min(a[1],b[1])-23;x=[a[0],v];y=[b[0],v];}
    else if(kind==="vdistance"){const v=pos?pos[0]:Math.max(a[0],b[0])+23;x=[v,a[1]];y=[v,b[1]];}
    else {const n=[-d[1]/len,d[0]/len],offset=pos?dot(sub(pos,a),n):23;x=add(a,n,offset);y=add(b,n,offset);}
-   return {lines:[[a,x],[b,y],[x,y]],arrows:[x,y],label:pos||add(x,sub(y,x),.5)};
+   return {lines:[[a,x],[b,y],[x,y]],arrows:[[x,y],[y,x]],label:pos||add(x,sub(y,x),.5)};
   }
-  if(["radius","diameter"].includes(kind)&&e&&["ellipse","ellipse_arc"].includes(e.type)){
-   const center=points[e.c],axis=sub(points[e.a],center),len=Math.hypot(...axis);if(len<1e-8)return null;
-   const n=[-axis[1]/len,axis[0]/len];
-   if(c.pos&&dot(sub(c.pos,center),n)<0){n[0]*=-1;n[1]*=-1;}
-   const a=this.screen(kind==="diameter"?add(center,n,-e.r):center),b=this.screen(add(center,n,e.r)),end=this.screen(c.pos||add(center,n,e.r+25/this.scale));
-   return {lines:[[a,b],[b,end]],arrows:[a,b],label:end};
-  }
-  if(["radius","diameter"].includes(kind)&&e&&["circle","arc"].includes(e.type)){
-   const center=points[e.c],r=e.type==="circle"?e.r:distance(center,points[e.p1]);if(!center||!(r>0))return null;
-   const angle=e.type==="arc"?Math.atan2(points[e.p1][1]-center[1],points[e.p1][0]-center[0])+wrap(Math.atan2(points[e.p2][1]-center[1],points[e.p2][0]-center[0])-Math.atan2(points[e.p1][1]-center[1],points[e.p1][0]-center[0]))/2:Math.PI/4;
-   const dir=c.pos?sub(c.pos,center):[Math.cos(angle),Math.sin(angle)],L=Math.hypot(...dir)||1,v=dir.map(x=>x/L),a=this.screen(kind==="diameter"?add(center,v,-r):center),b=this.screen(add(center,v,r)),end=c.pos?this.screen(c.pos):this.screen(add(center,v,r+25/this.scale));
-   return {lines:[[a,b],[b,end]],arrows:[a,b],label:end};
+  if(["radius","diameter"].includes(kind)&&e&&["circle","arc","ellipse","ellipse_arc"].includes(e.type)){
+   const center=points[e.c];if(!center)return null;
+   const r=e.type==="arc"?distance(center,points[e.p1]):e.r;if(!(r>0))return null;
+   const pos=c.pos||add(center,[.9,.9],r),dir=sub(pos,center),length=Math.hypot(...dir);
+   const unit=length>1e-12?dir.map(x=>x/length):[1,0];
+   const origin=this.screen(center),edge=this.screen(add(center,unit,r)),label=this.screen(pos);
+   const start=kind==="diameter"?this.screen(add(center,unit,-r)):origin;
+   const lines=[[start,edge]],arrows=[[edge,origin]];
+   if(length>r)lines.push([edge,label]);
+   if(kind==="diameter")arrows.push([start,origin]);
+   return {lines,arrows,label};
   }
   if(kind==="angle"&&refs.length===2){
    const f=entities[refs[1]];if(e?.type!=="line"||f?.type!=="line")return null;
@@ -951,9 +960,11 @@ export class SketchEditor {
    ctx.strokeStyle=color;ctx.lineWidth=1;ctx.setLineDash(g.dashed?[4,3]:[]);
    for(const [p,q] of g.lines){ctx.beginPath();ctx.moveTo(...p);ctx.lineTo(...q);ctx.stroke();}
    ctx.setLineDash([]);
-   if(g.arrows){
-    const [a,b]=g.arrows,v=sub(b,a),len=Math.hypot(...v);
-    if(len>1){const u=v.map(x=>x/len),n=[-u[1],u[0]];for(const [p,sign] of [[a,1],[b,-1]]){ctx.beginPath();ctx.moveTo(...add(add(p,u,sign*7),n,3));ctx.lineTo(...p);ctx.lineTo(...add(add(p,u,sign*7),n,-3));ctx.stroke();}}
+   for(const [tip,from] of g.arrows||[]){
+    const v=sub(from,tip),len=Math.hypot(...v);
+    if(len<=1)continue;
+    const u=v.map(x=>x/len),n=[-u[1],u[0]],base=add(tip,u,7);
+    ctx.beginPath();ctx.moveTo(...add(base,n,3));ctx.lineTo(...tip);ctx.lineTo(...add(base,n,-3));ctx.stroke();
    }
    wanted.add(c.id);
    if(c.id==="dimension-preview"){

@@ -99,6 +99,11 @@ def compare(output):
         assert qt["length"] == web["length"] == 12 and qt["constraints"] == web["constraints"]
         assert math.dist(qt["point"], web["point"]) < .3, (qt, web)
         lines += ["", "Model edge dimension: 12 mm, matching point and separate reference, placement and value undo steps."]
+    if "ellipse_radius" in desktop or "ellipse_radius" in browser:
+        qt, web = desktop["ellipse_radius"], browser["ellipse_radius"]
+        assert qt["value"] == web["value"] == 8
+        assert math.dist(qt["pos"], web["pos"]) < .3, (qt, web)
+        lines += ["", "Ellipse radius: matching 8 mm value and annotation positions within 0.3 mm after dragging."]
     if "blend_preview_edges" in desktop or "blend_preview_edges" in browser:
         lines += ["", "## Blend preview edges", "", "| Tool | Selected edges | Volume, mm³ | Edited volume, mm³ |",
                   "| --- | --- | --- | --- |"]

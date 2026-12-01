@@ -223,7 +223,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             if "line" in case:
                 setup = [{"tool": "line", "points": case["line"]}]
             for shape in setup:
-                activate_tool(shape["tool"])
+                activate_tool(shape.get("qtTool", shape["tool"]))
                 construction = shape.get("construction", False)
                 if construction:
                     QTest.mouseClick(toolbar("construction"), Qt.LeftButton)
@@ -275,6 +275,10 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 assert window.sketcher._editor is not None, name
             else:
                 for step, point in enumerate(case["points"], 1):
+                    if step == len(case["points"]):
+                        for waypoint in case.get("movesBeforeLast", []):
+                            QTest.mouseMove(view, pixel(waypoint))
+                            QTest.qWait(35)
                     QTest.mouseMove(view, pixel(point))
                     capture(f"{prefix}-{step:02}-move")
                     if "text" in case:
@@ -351,8 +355,12 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 assert any(e["type"] == "spline" and e["closed"] == case["closed"] for e in sketch.entities.values())
             if case.get("poles"):
                 assert any(e["type"] == "spline" and e.get("poles") for e in sketch.entities.values())
+            if "arcSweep" in case:
+                aid = next(eid for eid, entity in sketch.entities.items() if entity["type"] == "arc")
+                start, end = sketch.arc_angles(aid)
+                assert abs(math.degrees(end - start) - case["arcSweep"]) < 2, (case_id, start, end)
             results.setdefault(case_id, {}).update(types=types, constraints=[c["type"] for c in sketch.constraints])
-            if case.get("stage") == "D" or case.get("poles") or case.get("drawDrag"):
+            if case.get("stage") == "D" or any(key in case for key in ("poles", "drawDrag", "arcSweep")) or name == "arc_tan":
                 results[case_id]["sketch"] = sketch.to_dict()
             if case.get("selection"):
                 results[case_id]["selection"] = selection
@@ -1777,6 +1785,35 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         capture("C-manual-conflict-removed")
         return results
 
+    def ellipse_radius():
+        new_document()
+        sketch_setup()
+        activate_tool("ellipse")
+        for point in ((0, 0), (12, 9), (-4.8, 6.4)):
+            click_at(point)
+        QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
+        activate_tool("dimension")
+        click_at((-4.8, 6.4))
+        QTest.mouseMove(view, pixel((12, -9)))
+        capture("C-ellipse-radius-preview")
+        click_at((12, -9))
+        editor = window.sketcher._editor
+        assert editor is not None
+        type_value(editor, "4 + 4")
+        QTest.keyClick(editor, Qt.Key_Return)
+        activate_tool("select")
+        sketch = window.sketcher.sk
+        radius = next(c for c in sketch.constraints if c["type"] == "radius")
+        start = window.sketcher._dim_rects[radius["id"]].center().toPoint()
+        end = pixel((12, 16))
+        QTest.mousePress(view, Qt.LeftButton, pos=start)
+        QTest.mouseMove(view, end)
+        QTest.mouseRelease(view, Qt.LeftButton, pos=end)
+        capture("C-ellipse-radius-moved")
+        assert radius["value"] == 8 and sketch.entities[radius["refs"][0]]["type"] == "ellipse", radius
+        assert math.dist(radius["pos"], (12, 16)) < .3, radius
+        return {"value": radius["value"], "pos": radius["pos"]}
+
     if reload_web:
         results = json.loads((output / "browser.json").read_text(encoding="utf-8"))
         recorded = results.get("projects", {})
@@ -1885,7 +1922,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         return
     if dimensions_only:
         data = {"actions": actions, "variables": variable_cases(), "manual_constraints": manual_constraints(),
-                "manual_dimensions": dimension_cases(), "model_edge_dimension": model_edge_dimension(), "valid_gl": view.isValid(), "platform": app.platformName()}
+                "manual_dimensions": dimension_cases(), "model_edge_dimension": model_edge_dimension(),
+                "ellipse_radius": ellipse_radius(), "valid_gl": view.isValid(), "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
     if solids_only:
@@ -2084,6 +2122,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["manual_constraints"] = manual_constraints()
     data["manual_dimensions"] = dimension_cases()
     data["model_edge_dimension"] = model_edge_dimension()
+    data["ellipse_radius"] = ellipse_radius()
     (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
     print(json.dumps(data))
 

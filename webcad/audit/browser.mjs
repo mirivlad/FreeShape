@@ -1405,6 +1405,50 @@ try{
   assert.deepEqual(manual_dimensions,{diameter:14,radius:7,angle:70});
   return manual_dimensions;
  }
+ async function ellipseRadius(){
+  await documentMenu("new");await volume(0);await startSketch();await activateTool("ellipse");
+  let before=await page.locator("#sk-info").getAttribute("data-revision");
+  for(const point of [[0,0],[12,9],[-4.8,6.4]])await page.mouse.click(...await pixel(...point));
+  await waitSketchRevision(before);
+  await offer.waitFor({state:"visible"});await offer.press("Escape");
+  await activateTool("dimension");
+  await page.mouse.click(...await pixel(-4.8,6.4));
+  const position=await pixel(12,-9);
+  await page.mouse.move(...position);
+  await page.locator("#sk-dimension-preview").waitFor({state:"visible"});
+  async function checkLeader(x,y){
+   const [px,py]=await pixel(x,y);
+   assert(await cv.evaluate((canvas,[x,y])=>{
+    const box=canvas.getBoundingClientRect();
+    const cx=Math.round((x-box.left)*canvas.width/box.width),cy=Math.round((y-box.top)*canvas.height/box.height);
+    const pixels=canvas.getContext("2d").getImageData(cx-2,cy-2,5,5).data;
+    return pixels.some((channel,i)=>i%4===0&&channel<145&&pixels[i+1]<155&&pixels[i+2]<165&&pixels[i+3]>100);
+   },[px,py]),`Missing radius leader at ${x}, ${y}`);
+  }
+  await checkLeader(3.2,-2.4);await checkLeader(8.8,-6.6);
+  await capture("C-ellipse-radius-preview");
+  await page.mouse.click(...position);
+  const editor=page.locator("#dimension-overlay input");
+  await editor.fill("4 + 4");
+  before=await page.locator("#sk-info").getAttribute("data-revision");
+  await editor.press("Enter");await waitSketchRevision(before);
+  await activateTool("select");
+  const label=page.locator("#dimension-overlay button");
+  const box=await label.boundingBox();
+  before=await page.locator("#sk-info").getAttribute("data-revision");
+  await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();
+  await page.mouse.move(...await pixel(12,16),{steps:4});
+  await page.mouse.up();await waitSketchRevision(before);
+  await checkLeader(3,4);
+  await capture("C-ellipse-radius-moved");
+  await page.locator("#sk-finish").click();await cv.waitFor({state:"hidden"});
+  const sketch=JSON.parse(await saveDocument()).features.at(-1).params.sketch;
+  const radius=sketch.constraints.find(c=>c.type==="radius");
+  assert.equal(radius.value,8);
+  assert.equal(sketch.entities[radius.refs[0]].type,"ellipse");
+  assert(Math.hypot(radius.pos[0]-12,radius.pos[1]-16)<.3,radius.pos);
+  return {value:radius.value,pos:radius.pos};
+ }
  async function drawingCases(editOnly){
   const drawing={};
   for(const test of JSON.parse(await fs.readFile(new URL("./drawing.json",import.meta.url),"utf8"))){
@@ -1473,6 +1517,9 @@ try{
    }else{
     for(const [index,point] of test.points.entries()){
      const step=String(index+1).padStart(2,"0"),position=await pixel(...point);
+     if(index===test.points.length-1){
+      for(const waypoint of test.movesBeforeLast||[])await page.mouse.move(...await pixel(...waypoint));
+     }
      await page.mouse.move(...position);await page.waitForTimeout(180);await capture(`${prefix}-${step}-move`);
      await page.mouse.click(...position);await page.waitForTimeout(180);await capture(`${prefix}-${step}-click`);
     }
@@ -1585,13 +1632,20 @@ try{
    }
    if(Object.hasOwn(test,"closed"))assert(Object.values(sketch.entities).some(entity=>entity.type==="spline"&&entity.closed===test.closed));
    if(test.poles)assert(Object.values(sketch.entities).some(entity=>entity.type==="spline"&&entity.poles));
+   if(Object.hasOwn(test,"arcSweep")){
+    const arc=Object.values(sketch.entities).find(entity=>entity.type==="arc");
+    const [cx,cy]=sketch.points[arc.c];
+    const [start,end]=[arc.p1,arc.p2].map(pid=>Math.atan2(sketch.points[pid][1]-cy,sketch.points[pid][0]-cx));
+    const sweep=((end-start)*180/Math.PI+360)%360;
+    assert(Math.abs(sweep-test.arcSweep)<2,`${id}: sweep ${sweep}`);
+   }
    if(test.editPoint){
     const spline=Object.values(sketch.entities).find(entity=>entity.type==="spline");
     const pt=sketch.points[spline.pts[test.editPoint.index]],target=test.editPoint.target;
     assert(Math.hypot(pt[0]-target[0],pt[1]-target[1])<.3,pt);
    }
    drawing[id]={...drawing[id],types,constraints:sketch.constraints.map(c=>c.type)};
-   if(test.stage==="D"||test.poles||test.drawDrag)drawing[id].sketch=sketch;
+   if(test.stage==="D"||test.poles||test.drawDrag||Object.hasOwn(test,"arcSweep")||name==="arc_tan")drawing[id].sketch=sketch;
    if(test.selection)drawing[id].selection=selection;
    if(boxCounts.length)drawing[id].box_counts=boxCounts;
   }
@@ -1628,8 +1682,8 @@ try{
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,plate},null,2));
  }else if(process.argv.includes("--dimensions-only")){
   const variables=await variableCases(),manual_constraints=await manualConstraints();
-  const manual_dimensions=await dimensionCases(),model_edge_dimension=await modelEdgeDimension();
-  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,variables,manual_constraints,manual_dimensions,model_edge_dimension},null,2));
+  const manual_dimensions=await dimensionCases(),model_edge_dimension=await modelEdgeDimension(),ellipse_radius=await ellipseRadius();
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,variables,manual_constraints,manual_dimensions,model_edge_dimension,ellipse_radius},null,2));
  }else if(process.argv.includes("--solids-only")){
   const revolve=await revolveCases(),extrude_targets={...await extrudeTargets(),...await extrudeScope()},open_profile=await openProfileCases();
   const open_revolve=await openProfileCases("revolve"),revolve_references={...await revolveReferences(),edge_axis_mm3:await revolveEdgeAxis()};
@@ -1895,9 +1949,9 @@ try{
  const open_profile=await openProfileCases();
  const open_revolve=await openProfileCases("revolve");
  const revolve_references={...await revolveReferences(),edge_axis_mm3:await revolveEdgeAxis()};
- const variables=await variableCases(),manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases(),model_edge_dimension=await modelEdgeDimension();
+ const variables=await variableCases(),manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases(),model_edge_dimension=await modelEdgeDimension(),ellipse_radius=await ellipseRadius();
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
-  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,blend_preview_edges,face_repair,variables,manual_constraints,manual_dimensions,model_edge_dimension,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
+  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,blend_preview_edges,face_repair,variables,manual_constraints,manual_dimensions,model_edge_dimension,ellipse_radius,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
  }
 }finally{
  await browser.close();
