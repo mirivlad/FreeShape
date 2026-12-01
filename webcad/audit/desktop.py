@@ -1018,6 +1018,17 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         assert axis["kind"] == "edge" and axis["edge"]["part"] == "F3:p1", axis
         assert not window.dialog.err.isVisible(), window.dialog.err.text()
         expected = 24000 + 3000 * math.pi
+        ending = window.dialog.widgets["end"]
+        QTest.keyClick(ending, Qt.Key_End)
+        assert ending.currentData() == "up_to_vertex"
+        QTest.qWait(300)
+        x, y = view.cam.to_screen((0, 30, 40))[:2]
+        QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(round(x), round(y)))
+        capture("E-revolve-edge-axis-to-vertex")
+        assert not window.dialog.err.isVisible(), window.dialog.err.text()
+        vertex_volume = sum(K.volume(shape) for shape in view.part_shapes.values())
+        assert abs(vertex_volume - (24000 + 750 * math.pi)) < .01, vertex_volume
+        QTest.keyClick(ending, Qt.Key_Home)
         dialog_action("ok")
         assert not window.doc.errors and abs(volume() - expected) < .01
         return volume()
