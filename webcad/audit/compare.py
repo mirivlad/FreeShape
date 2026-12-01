@@ -94,6 +94,11 @@ def compare(output):
             lines.append(f"| {name} | {qt['volume_mm3']:.3f} | {web['volume_mm3']:.3f} | {', '.join(qt['order'])} |")
         for mode in ("two", "angle"):
             assert math.dist(qt_modes[mode]["centroid"], qt_modes[mode + "-flip"]["centroid"]) > .0001
+    if "model_edge_dimension" in desktop or "model_edge_dimension" in browser:
+        qt, web = desktop["model_edge_dimension"], browser["model_edge_dimension"]
+        assert qt["length"] == web["length"] == 12 and qt["constraints"] == web["constraints"]
+        assert math.dist(qt["point"], web["point"]) < .3, (qt, web)
+        lines += ["", "Model edge dimension: 12 mm, matching point and separate reference, placement and value undo steps."]
     if "dimensions_mm" in desktop:
         assert desktop["dimensions_mm"] == browser["dimensions_mm"]
         lines += ["", "| Recorded rectangle | Qt | Chromium |", "| --- | --- | --- |"]

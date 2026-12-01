@@ -481,3 +481,9 @@ chamfer with and without tangent propagation on a rounded plate.
 Drag to draw a line, circle, corner rectangle, or center rectangle. Releasing
 the button completes the shape and offers the same dimensions as the click
 workflow. The audit compares both the preview and the saved sketch.
+
+## 0.4.1-preview.27 — model references for sketch dimensions
+
+Choosing a model vertex or coplanar edge during dimensioning creates the fixed
+construction reference. Reference selection, dimension placement and editing
+its value can be undone separately, as in Desktop.

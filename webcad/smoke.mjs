@@ -444,21 +444,24 @@ try {
  const ms=JSON.parse((await save()).toString()).features.at(-1).params.sketch;
  assert(Object.values(ms.entities).some(e=>e.model_snap&&e.helper&&e.construction));
  console.log("PASS coplanar model midpoint and edge constraints");
- // Dimension directly from a model edge. Preview and Undo leave no helper in the sketch.
+ // Dimension directly from a model edge. Selection, placement and value have their own undo steps.
  await beginSketch();
  await sketchTool("point");await conAt(32,15,true);await objects(1);
  await page.locator("#sketch-canvas").focus();await page.keyboard.press("d");
- await conAt(32,15);await conAt(40,18);
+ await conAt(32,15);await conAt(40,18);await conCount("fix",2);
+ await page.waitForFunction(()=>document.querySelector("#sk-info").textContent.includes("выбрано: 2"));
  await page.mouse.move(...await screenPoint(35,23));
  await page.locator("#sk-dimension-preview").waitFor({state:"visible"});
  assert.match(await page.locator("#sk-dimension-preview").textContent(),/ mm$/);
- assert.equal(await page.locator("#sk-constraints [data-constraint-type=fix]").count(),0);
+ await conCount("distance",0);
  await conAt(35,23);
  await page.locator("#dimension-overlay .dimension-input").fill("12");
  await page.locator("#dimension-overlay .dimension-input").press("Enter");
  await conCount("distance",1);await conCount("fix",2);
  await page.locator("#sk-undo").click();await conCount("distance",1);
+ await page.locator("#sk-undo").click();await conCount("distance",0);await conCount("fix",2);
  await page.locator("#sk-undo").click();await conCount("fix",0);await objects(1);
+ await page.locator("#sk-redo").click();await conCount("fix",2);await conCount("distance",0);
  await page.locator("#sk-redo").click();await conCount("distance",1);
  await page.locator("#sk-redo").click();await conCount("fix",2);
  await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});

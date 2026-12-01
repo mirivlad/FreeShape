@@ -1531,6 +1531,49 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         assert len(window.doc.features) == 2 and math.isclose(volume(), shaped)
         return {"normal": normal, "volume_mm3": shaped}
 
+    def model_edge_dimension():
+        data = json.loads(Path(__file__).with_name("stop_slab.fshape").read_text(encoding="utf-8"))
+        data["features"] = data["features"][:2]
+        filename = output / "dimension-box-qt.fshape"
+        filename.write_text(json.dumps(data), encoding="utf-8")
+        window.open_any(str(filename))
+        QTest.qWait(550)
+        assert not window.doc.errors and math.isclose(volume(), 12000)
+        sketch_setup()
+        activate_tool("point")
+        click_at((32, 15))
+        activate_tool("dimension")
+        click_at((32, 15))
+        click_at((40, 18))
+        sk = window.sketcher.sk
+        assert [c["type"] for c in sk.constraints] == ["fix", "fix"]
+        capture("C-model-edge-picked")
+        QTest.mouseMove(view, pixel((35, 23)))
+        capture("C-model-edge-dim-preview")
+        click_at((35, 23))
+        editor = window.sketcher._editor
+        assert editor is not None
+        type_value(editor, 12)
+        QTest.keyClick(editor, Qt.Key_Return)
+        capture("C-model-edge-dim-result")
+
+        def counts():
+            return [c["type"] for c in window.sketcher.sk.constraints]
+
+        for expected in (["fix", "fix", "distance"], ["fix", "fix"], []):
+            QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+            assert counts() == expected
+        for expected in (["fix", "fix"], ["fix", "fix", "distance"], ["fix", "fix", "distance"]):
+            QTest.mouseClick(toolbar("redo"), Qt.LeftButton)
+            assert counts() == expected
+        dialog_action("ok")
+        sketch = window.doc.features[-1]["params"]["sketch"]
+        dimension = next(c for c in sketch["constraints"] if c["type"] == "distance")
+        point = sketch["points"][dimension["refs"][0]]
+        assert dimension["value"] == 12 and math.dist(point, (28, 15)) < .3
+        return {"length": dimension["value"], "point": point,
+                "constraints": [c["type"] for c in sketch["constraints"]]}
+
     def dimension_cases():
         new_document()
         sketch_setup()
@@ -1705,7 +1748,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         return
     if dimensions_only:
         data = {"actions": actions, "variables": variable_cases(), "manual_constraints": manual_constraints(),
-                "manual_dimensions": dimension_cases(), "valid_gl": view.isValid(), "platform": app.platformName()}
+                "manual_dimensions": dimension_cases(), "model_edge_dimension": model_edge_dimension(), "valid_gl": view.isValid(), "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
     if solids_only:
@@ -1899,6 +1942,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["variables"] = variable_cases()
     data["manual_constraints"] = manual_constraints()
     data["manual_dimensions"] = dimension_cases()
+    data["model_edge_dimension"] = model_edge_dimension()
     (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
     print(json.dumps(data))
 

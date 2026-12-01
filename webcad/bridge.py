@@ -991,6 +991,7 @@ def sketch_edit(req):
     offers = []
     chain_end = None
     initial_dimension_dof = None
+    picked_dimension_ref = None
     try:
         op = req["op"]
         solve_all_constraints = op == "sketch_delete"
@@ -1144,6 +1145,8 @@ def sketch_edit(req):
                 raise ValueError("Unknown modification tool")
         elif op == "sketch_drag":
             drag_geometry(s,req,old_bad)
+        elif op == "sketch_dimension_ref":
+            picked_dimension_ref = dimension_ref(s, req["ref"])
         elif op == "sketch_dimension_pos":
             c=next(c for c in s.constraints if c["id"]==req["id"])
             if c["type"] not in ("distance","hdistance","vdistance","radius","diameter","angle"):
@@ -1199,6 +1202,8 @@ def sketch_edit(req):
         # Build the browser geometry before recording the change. If OCP cannot
         # render a new entity, the sketch and its history must stay unchanged.
         result = sketch_view()
+        if picked_dimension_ref is not None:
+            result["dimension_ref"] = picked_dimension_ref
     except Exception:
         restore_sketch_snapshot(before)
         raise
@@ -1834,7 +1839,7 @@ def call(request):
         transaction(lambda: doc.replace_feature(f))
     elif op == "begin_sketch":
         return begin_sketch(request)
-    elif op in ("sketch_draw","sketch_delete","sketch_construction","sketch_constraint","sketch_drag","sketch_dimension","sketch_modify","sketch_offer_dimension","sketch_dimension_pos","sketch_operation"):
+    elif op in ("sketch_draw","sketch_delete","sketch_construction","sketch_constraint","sketch_drag","sketch_dimension","sketch_modify","sketch_offer_dimension","sketch_dimension_pos","sketch_dimension_ref","sketch_operation"):
         return sketch_edit(request)
     elif op in ("sketch_undo","sketch_redo"):
         source,target = ("undo","redo") if op=="sketch_undo" else ("redo","undo")

@@ -649,10 +649,18 @@ export class SketchEditor {
   if(this.constraintTool){const id=this.pickPoint(q)||this.pick(q);if(id){if(this.selection.has(id))this.selection.delete(id);else this.selection.add(id);this.updateInfo();this.draw();if(this.constraintReady(this.constraintTool,[...this.selection]))this.applyConstraint(this.constraintTool);}return;}
   if(this.dimensionMode){
    const hit=this.dimensionHit(q),picks=this.dimensionPicks;
-   const duplicate=picks.some(r=>typeof r==="string"?r===hit:r.kind===hit?.kind&&r.id===hit?.id&&r.index===hit?.index);
-   if(hit&&!duplicate&&picks.length<2){
-    this.clearDimensionPreview();picks.push(hit);if(typeof hit==="string")this.selection.add(hit);
-    this.updateInfo();this.draw();return;
+   if(hit&&!picks.includes(hit)&&picks.length<2){
+    this.clearDimensionPreview();
+    if(typeof hit==="string"){
+     picks.push(hit);this.selection.add(hit);this.updateInfo();this.draw();
+    }else this.change("sketch_dimension_ref",{ref:hit}).then(ok=>{
+     if(!ok||this.dimensionPicks!==picks)return;
+     const id=this.state.dimension_ref;
+     if(!picks.includes(id))picks.push(id);
+     this.selection=new Set(picks);this.updateInfo();this.draw();
+     if(picks.length===2)this.scheduleDimensionPreview(q);
+    });
+    return;
    }
    if(picks.length){
     this.dimensionPicks=[];this.selection.clear();this.clearDimensionPreview();
@@ -850,7 +858,7 @@ export class SketchEditor {
   args.new_variable={name,expr:value.trim()};
   return true;
  }
- async change(op,args={}){if(!this.active||this.busy)return false;if(this.opSession)this.cancelOperation(false);if(!await this.prepareVariable(op,args))return false;if(!this.active||this.busy)return false;this.closeVariableCompletion();if(op!=="sketch_offer_dimension")this.clearOffers();if(op==="sketch_undo"||op==="sketch_redo"){this.snapSources=[];this.wakeEntities=[];this.anchors=[];this.clearDrawingPreview();}this.busy=true;this.clearDimensionPreview();this.updateInfo();let ok=false;try{this.state=await this.send(op,args);$("sk-info").dataset.revision=String(Number($("sk-info").dataset.revision||0)+1);this.dimEditing=null;if(op!=="sketch_drag")this.selection.clear();this.mouse=null;
+ async change(op,args={}){if(!this.active||this.busy)return false;if(this.opSession)this.cancelOperation(false);if(!await this.prepareVariable(op,args))return false;if(!this.active||this.busy)return false;this.closeVariableCompletion();if(op!=="sketch_offer_dimension")this.clearOffers();if(op==="sketch_undo"||op==="sketch_redo"){this.dimensionPicks=[];this.snapSources=[];this.wakeEntities=[];this.anchors=[];this.clearDrawingPreview();}this.busy=true;this.clearDimensionPreview();this.updateInfo();let ok=false;try{this.state=await this.send(op,args);$("sk-info").dataset.revision=String(Number($("sk-info").dataset.revision||0)+1);this.dimEditing=null;if(op!=="sketch_drag")this.selection.clear();this.mouse=null;
   if(op==="sketch_draw"&&args.tool==="line"&&this.state.chain_end){const id=this.state.chain_end;this.anchors=[{uv:this.state.draft.points[id],ref:{kind:"point",id}}];}
   if(op==="sketch_offer_dimension"&&this.anchors[0]?.ref?.kind==="point"){const p=this.state.draft.points[this.anchors[0].ref.id];if(p)this.anchors[0].uv=p;}
   if(op==="sketch_draw"&&this.state.offers?.length){

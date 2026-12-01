@@ -1194,6 +1194,37 @@ try{
   await page.locator("#variable-cancel").click();
   return values;
  }
+ async function modelEdgeDimension(){
+  await documentMenu("demo");await volume(12000);await startSketch();
+  await activateTool("point");
+  let revision=await page.locator("#sk-info").getAttribute("data-revision");
+  await page.mouse.click(...await pixel(32,15));await waitSketchRevision(revision);
+  await activateTool("dimension");
+  await page.mouse.click(...await pixel(32,15));await page.mouse.click(...await pixel(40,18));
+  const count=async(kind,n)=>page.waitForFunction(([k,n])=>document.querySelectorAll(`#sk-constraints [data-constraint-type=${k}]`).length===n,[kind,n]);
+  await count("fix",2);await count("distance",0);
+  await page.locator("#sk-dimension-preview").waitFor();
+  await capture("C-model-edge-picked");
+  await page.mouse.move(...await pixel(35,23));
+  await page.locator("#sk-dimension-preview").waitFor();await capture("C-model-edge-dim-preview");
+  await page.mouse.click(...await pixel(35,23));
+  const editor=page.locator("#dimension-overlay .dimension-input");await editor.fill("12");await editor.press("Enter");
+  await count("distance",1);await capture("C-model-edge-dim-result");
+  for(const [selector,states] of [["#sk-undo",[[2,1],[2,0],[0,0]]],["#sk-redo",[[2,0],[2,1],[2,1]]]]){
+   for(const [fix,distance] of states){
+    revision=await page.locator("#sk-info").getAttribute("data-revision");
+    await page.locator(selector).click();await waitSketchRevision(revision);
+    await count("fix",fix);await count("distance",distance);
+   }
+  }
+  await page.locator("#sk-finish-toolbar").click();await cv.waitFor({state:"hidden"});
+  const sketch=JSON.parse(await saveDocument()).features.at(-1).params.sketch;
+  const dimension=sketch.constraints.find(c=>c.type==="distance"),point=sketch.points[dimension.refs[0]];
+  assert.equal(dimension.value,12);
+  assert(sketch.entities[dimension.refs[1]].model_snap);
+  assert(Math.hypot(point[0]-28,point[1]-15)<.3,point);
+  return {length:dimension.value,point,constraints:sketch.constraints.map(c=>c.type)};
+ }
  async function dimensionCases(){
   await documentMenu("new");await volume(0);await startSketch();
   for(const [tool,points] of [
@@ -1426,8 +1457,8 @@ try{
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,plate},null,2));
  }else if(process.argv.includes("--dimensions-only")){
   const variables=await variableCases(),manual_constraints=await manualConstraints();
-  const manual_dimensions=await dimensionCases();
-  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,variables,manual_constraints,manual_dimensions},null,2));
+  const manual_dimensions=await dimensionCases(),model_edge_dimension=await modelEdgeDimension();
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,variables,manual_constraints,manual_dimensions,model_edge_dimension},null,2));
  }else if(process.argv.includes("--solids-only")){
   const revolve=await revolveCases(),extrude_targets={...await extrudeTargets(),...await extrudeScope()},open_profile=await openProfileCases();
   const open_revolve=await openProfileCases("revolve"),revolve_references={...await revolveReferences(),edge_axis_mm3:await revolveEdgeAxis()};
@@ -1691,9 +1722,9 @@ try{
  const open_profile=await openProfileCases();
  const open_revolve=await openProfileCases("revolve");
  const revolve_references={...await revolveReferences(),edge_axis_mm3:await revolveEdgeAxis()};
- const variables=await variableCases(),manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases();
+ const variables=await variableCases(),manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases(),model_edge_dimension=await modelEdgeDimension();
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
-  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,face_repair,variables,manual_constraints,manual_dimensions,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
+  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,face_repair,variables,manual_constraints,manual_dimensions,model_edge_dimension,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
  }
 }finally{
  await browser.close();
