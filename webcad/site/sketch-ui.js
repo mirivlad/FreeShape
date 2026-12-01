@@ -670,7 +670,7 @@ export class SketchEditor {
   }
   if(this.tool==="select"){
    const pid=this.pickPoint(q),id=pid||this.pick(q),additive=e.shiftKey||e.ctrlKey;
-   if(!id){if(!additive)this.selection.clear();this.boxDrag={start:p,end:p,additive};}
+   if(!id){if(!additive)this.selection.clear();this.boxDrag={start:p,end:p,moved:false};}
    else{
     const toggle=this.selection.has(id);
     this.selection.add(id);
@@ -755,7 +755,13 @@ export class SketchEditor {
    if(delta){this.center=add(this.pan.center,sub(delta,this.center));this.viewChanged();this.draw();}
    return;
   }
-  if(this.boxDrag){this.boxDrag.end=p;this.draw();return;}
+  if(this.boxDrag){
+   const d=this.boxDrag;
+   if(d.moved||Math.abs(p[0]-d.start[0])+Math.abs(p[1]-d.start[1])>3){
+    d.moved=true;d.end=p;this.draw();
+   }
+   return;
+  }
   if(this.drag){
    const q=this.uv(p);if(!q)return;
    const d=this.drag;d.moved ||= distance(p,d.start)>4;d.uv=q;
@@ -777,7 +783,14 @@ export class SketchEditor {
    }
    return;
   }
-  if(this.boxDrag){const d=this.boxDrag;this.boxDrag=null;d.end=this.eventPos(e);if(distance(d.start,d.end)>4)this.boxPick(d);this.updateInfo();this.draw();return;}
+  if(this.boxDrag){
+   const d=this.boxDrag;this.boxDrag=null;
+   if(d.moved){
+    if(!e.shiftKey&&!e.ctrlKey)this.selection.clear();
+    this.boxPick(d);
+   }
+   this.updateInfo();this.draw();return;
+  }
   if(!this.drag)return;
   const d=this.drag;this.drag=null;this.dragQueued=false;this.dragView=null;
   if(d.moved&&d.id!=="origin"){
@@ -1054,7 +1067,11 @@ export class SketchEditor {
   this.drawDimensions();
   this.drawConstraintBadges();
   this.positionOffer();
-  if(this.boxDrag){const a=this.boxDrag.start,b=this.boxDrag.end;c.fillStyle=b[0]<a[0]?"#6dbd6d35":"#589df335";c.strokeStyle=b[0]<a[0]?"#8ce38c":"#90c4ff";c.setLineDash(b[0]<a[0]?[4,3]:[]);c.fillRect(a[0],a[1],b[0]-a[0],b[1]-a[1]);c.strokeRect(a[0],a[1],b[0]-a[0],b[1]-a[1]);c.setLineDash([]);}
+  if(this.boxDrag?.moved){
+   const {start:a,end:b}=this.boxDrag,crossing=b[0]<a[0],color=crossing?"#2ea043":"#1f6fd1";
+   c.fillStyle=color+"26";c.strokeStyle=color;c.lineWidth=1.3;c.setLineDash(crossing?[5.2,2.6]:[]);
+   c.fillRect(a[0],a[1],b[0]-a[0],b[1]-a[1]);c.strokeRect(a[0],a[1],b[0]-a[0],b[1]-a[1]);c.setLineDash([]);
+  }
 
   const a=this.pendingPolygon?.points[0].uv||this.anchors[0]?.uv,b=this.pendingPolygon?.points[1].uv||this.mouse?.uv;
   if(this.pendingPolygon){const input=$("sk-sides"),[x,y]=this.screen(b);input.style.left=Math.min(this.w-55,Math.max(55,x+70))+"px";input.style.top=Math.min(this.h-13,Math.max(13,y-26))+"px";}

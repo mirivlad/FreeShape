@@ -508,3 +508,9 @@ reference is saved with the operation and retained when the operation is edited.
 
 The paired audit adds double-click text editing with undo/redo and checks
 inward and outward offsets of a closed rectangle and an open two-edge chain.
+
+## 0.4.1-preview.32 — sketch box selection modifiers
+
+Window and crossing selection use the modifier keys held when the mouse button
+is released. The paired audit covers keeping Shift pressed and releasing Shift
+before completing the drag.

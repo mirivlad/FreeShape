@@ -1391,6 +1391,19 @@ try{
     selection.push(await selectionCount());
     assert.equal(selection.at(-1),expected,`${name} selection step ${index+1}`);
    }
+   const boxCounts=[];
+   for(const [index,box] of (test.boxes||[]).entries()){
+    const [start,end]=await Promise.all(box.points.map(point=>pixel(...point)));
+    if(box.shiftStart)await page.keyboard.down("Shift");
+    await page.mouse.move(...start);await page.mouse.down();await page.mouse.move(...end,{steps:4});
+    await capture(`${prefix}-preview-${index+1}`);
+    if(box.shiftStart&&!box.shiftEnd)await page.keyboard.up("Shift");
+    await page.mouse.up();
+    if(box.shiftEnd)await page.keyboard.up("Shift");
+    await capture(`${prefix}-selected-${index+1}`);
+    boxCounts.push(await selectionCount());
+    assert.equal(boxCounts.at(-1),box.selected,`${name} box ${index+1}`);
+   }
    if(test.drag){
     await page.mouse.move(...await pixel(...test.drag[0]));await page.mouse.down();
     const before=await cv.getAttribute("data-drag-preview");
@@ -1469,7 +1482,8 @@ try{
    }
    if(test.enter)await page.keyboard.press("Enter");
    if(test.escape)await page.keyboard.press("Escape");
-   await waitSketchRevision(revision);
+   if(test.boxes)assert.equal(await page.locator("#sk-info").getAttribute("data-revision"),revision);
+   else await waitSketchRevision(revision);
    if(await offer.isVisible()){await capture(`${prefix}-offer`);await offer.press("Escape");}
    if(test.textEdit){
     const edit=test.textEdit,at=await pixel(...edit.point),field=page.locator("#sk-op-text");
@@ -1510,6 +1524,7 @@ try{
    drawing[id]={...drawing[id],types,constraints:sketch.constraints.map(c=>c.type)};
    if(test.stage==="D"||test.poles||test.drawDrag)drawing[id].sketch=sketch;
    if(test.selection)drawing[id].selection=selection;
+   if(boxCounts.length)drawing[id].box_counts=boxCounts;
   }
   return drawing;
  }

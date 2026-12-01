@@ -138,6 +138,8 @@ def compare(output):
             assert geometry == "Yes" and types == "Yes", name
         if "text_settings" in qt:
             assert qt["text_settings"] == web["text_settings"], name
+        if "box_counts" in qt:
+            assert qt["box_counts"] == web["box_counts"], name
         if "selection" in qt:
             assert qt["selection"] == web["selection"], name
         lines.append(f"| {name} | {types} | {constraints} | {geometry} |")

@@ -245,6 +245,18 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 capture(f"{prefix}-selection-{step}")
                 selection.append(len(window.sketcher.selection))
                 assert selection[-1] == expected, (name, step, selection)
+            box_counts = []
+            for i, box in enumerate(case.get("boxes", []), 1):
+                start, end = map(pixel, box["points"])
+                press = Qt.ShiftModifier if box.get("shiftStart") else Qt.NoModifier
+                release = Qt.ShiftModifier if box.get("shiftEnd") else Qt.NoModifier
+                QTest.mousePress(view, Qt.LeftButton, press, pos=start)
+                QTest.mouseMove(view, end)
+                capture(f"{prefix}-preview-{i}")
+                QTest.mouseRelease(view, Qt.LeftButton, release, pos=end)
+                capture(f"{prefix}-selected-{i}")
+                box_counts.append(len(window.sketcher.selection))
+                assert box_counts[-1] == box["selected"], (name, i, box_counts)
             if case.get("drag"):
                 start, end = map(pixel, case["drag"])
                 QTest.mousePress(view, Qt.LeftButton, pos=start)
@@ -325,6 +337,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 results[case_id]["sketch"] = sketch.to_dict()
             if case.get("selection"):
                 results[case_id]["selection"] = selection
+            if box_counts:
+                results[case_id]["box_counts"] = box_counts
             dialog_action("cancel")
         return results
 
