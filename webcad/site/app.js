@@ -22,6 +22,7 @@ const scene=new THREE.Scene();scene.background=new THREE.Color(0xffffff);
 const camera=new THREE.OrthographicCamera(-65,65,65,-65,0.1,1e7);camera.position.set(120,-150,110);camera.up.set(0,0,1);
 const viewCube=new ViewCube($("view-cube"),setViewDirection);
 let renderer,controls,frame=0,span=130,renderCount=0;
+let sketchRotation=null;
 const group=new THREE.Group(),highlight=new THREE.Group(),hoverGroup=new THREE.Group(),previewGroup=new THREE.Group(),regionGroup=new THREE.Group();scene.add(group,highlight,hoverGroup,previewGroup,regionGroup);
 const treeHighlight=new THREE.Group();scene.add(treeHighlight);
 const sketchPlanes=new THREE.Group();scene.add(sketchPlanes);
@@ -73,7 +74,7 @@ function invalidate(){
   frame=0;
   updateCameraClipping();
   renderer.render(scene,camera);
-  viewCube.draw(camera,sketchEditor.state?.frame);
+  viewCube.draw(camera);
   for(const label of $("sketch-plane-labels").children){
    const [x,y]=arrowProject(label.planePosition);
    label.style.transform=`translate(${x}px,${y}px)`;
@@ -99,21 +100,67 @@ function fit(){if(!controls)return;const box=new THREE.Box3().setFromObject(prev
 function setViewDirection(direction,up){
  if(!controls)return;
  const pole=Math.abs(direction.z)===1;
+ const top=up||new THREE.Vector3(0,pole?direction.z:0,pole?0:1);
+ if(sketchEditor.active){
+  const right=new THREE.Vector3().crossVectors(top,direction).normalize();
+  const vertical=new THREE.Vector3().crossVectors(direction,right);
+  orientSketch(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right,vertical,direction)));
+  return;
+ }
  const distance=Math.max(camera.position.distanceTo(controls.target),10);
- if(up)camera.up.copy(up);
- else camera.up.set(0,pole?direction.z:0,pole?0:1);
+ camera.up.copy(top);
  camera.position.copy(controls.target).addScaledVector(direction,distance);
  controls.update();invalidate();
 }
 function view(name){setViewDirection(new THREE.Vector3(...viewDirections[name]).normalize());}
-function restoreSketchCamera(sketch){
+function restoreSketchCamera(sketch,rotation=null){
  const frame=sketch.frame,normal=new THREE.Vector3(...frame.n),right=new THREE.Vector3(...frame.x);
  const up=new THREE.Vector3().crossVectors(normal,right);
+ const back=rotation?new THREE.Vector3(0,0,1).applyQuaternion(rotation):normal;
+ const vertical=rotation?new THREE.Vector3(0,1,0).applyQuaternion(rotation):up;
  const distance=Math.max(camera.position.distanceTo(controls.target),10);
  controls.target.set(...frame.o).addScaledVector(right,sketch.center[0]).addScaledVector(up,sketch.center[1]);
- camera.position.copy(controls.target).addScaledVector(normal,distance);camera.up.copy(up);
+ camera.position.copy(controls.target).addScaledVector(back,distance);camera.up.copy(vertical);
  camera.zoom=1;span=$("view").clientHeight/sketch.scale;
  resize();controls.update();
+}
+function currentSketchView(){
+ return {frame:sketchEditor.state.frame,center:sketchEditor.center,scale:sketchEditor.scale};
+}
+function drawSketchOrigin(ctx){
+ const {frame,center,scale}=currentSketchView();
+ const right=new THREE.Vector3(...frame.x),up=new THREE.Vector3(...frame.n).cross(right);
+ const inverse=camera.quaternion.clone().invert();
+ const origin=new THREE.Vector3(...frame.o).addScaledVector(right,center[0])
+  .addScaledVector(up,center[1]).negate().applyQuaternion(inverse);
+ const x=sketchEditor.w/2+origin.x*scale,y=sketchEditor.h/2-origin.y*scale;
+ ctx.lineWidth=2;
+ for(const [index,color] of ["#d93333","#33a640","#3366e6"].entries()){
+  const axis=new THREE.Vector3().setComponent(index,1).applyQuaternion(inverse);
+  if(Math.hypot(axis.x,axis.y)*28<.5)continue;
+  ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+axis.x*28,y-axis.y*28);
+  ctx.strokeStyle=color;ctx.stroke();
+ }
+ ctx.fillStyle="#40454d";ctx.fillRect(x-2.5,y-2.5,5,5);
+}
+function orientSketch(rotation){
+ sketchRotation=rotation;
+ if(rotation){
+  const frame=sketchEditor.state.frame,normal=new THREE.Vector3(...frame.n),right=new THREE.Vector3(...frame.x);
+  const vertical=new THREE.Vector3().crossVectors(normal,right),inverse=rotation.clone().invert();
+  right.applyQuaternion(inverse);vertical.applyQuaternion(inverse);
+  sketchEditor.projection=[right.x,vertical.x,-right.y,-vertical.y];
+ }else sketchEditor.projection=null;
+ restoreSketchCamera(currentSketchView(),rotation);
+ sketchEditor.draw();
+}
+function orbitSketch(dx,dy){
+ const rotation=sketchRotation||camera.quaternion;
+ const right=new THREE.Vector3(1,0,0).applyQuaternion(rotation);
+ const up=new THREE.Vector3(0,1,0).applyQuaternion(rotation);
+ const step=new THREE.Quaternion().setFromAxisAngle(up,-dx*.008)
+  .multiply(new THREE.Quaternion().setFromAxisAngle(right,-dy*.008));
+ orientSketch(step.multiply(rotation).normalize());
 }
 function dispose(g){
  for(const item of [...g.children]){item.geometry.dispose();item.material.dispose();g.remove(item);}
@@ -855,10 +902,12 @@ async function request(op,args={}){if(busy)throw Error("Вычисление у�
 async function run(op,args={},refit=false){try{const r=await request(op,args);if(r.file!==undefined){const bytes=op==="export"?Uint8Array.from(atob(r.file),c=>c.charCodeAt(0)):r.file;const url=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}));const a=document.createElement("a");a.href=url;a.download=r.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}else{if(["open","demo","new"].includes(op)){selected=null;selectedRows.clear();selectionAnchor=selectedFolder=null;selectStandardPlane(null);closeSketchPlanePrompt();}if(op==="solid"){solidOriginal=null;solidEdit=null;solidKind=null;solidContext=null;$("solid-dialog").hidden=true;}renderModel(r,refit);}return r;}catch(e){return null;}}
 const diagnosticsPanel=$("errors").parentElement;
 const sketchEditor=new SketchEditor(request,(result,sketchView)=>{
- diagnosticsPanel.append($("errors"));renderModel(result);restoreSketchCamera(sketchView);buttons();
-},error,call,updateScaleBar);
+ diagnosticsPanel.append($("errors"));renderModel(result);restoreSketchCamera(sketchView,sketchRotation);sketchRotation=null;buttons();
+},error,call,updateScaleBar,orbitSketch,()=>{
+ if(sketchRotation)restoreSketchCamera(currentSketchView(),sketchRotation);
+},drawSketchOrigin);
 $("sk-normal").onclick=()=>{
- if(sketchEditor.active)restoreSketchCamera({frame:sketchEditor.state.frame,center:sketchEditor.center,scale:sketchEditor.scale});
+ if(sketchEditor.active)orientSketch(null);
 };
 function featureFromSketch(kind){
  const editing=sketchEditor.state.id,existing=new Set(current.features.map(f=>f.id));
@@ -929,7 +978,7 @@ async function startSketch(id=null,reference=null){
   const result=await request("begin_sketch",args);
   closeSketchPlanePrompt();selectStandardPlane(null);
   $("edit").hidden=true;$("solid-dialog").hidden=true;solidKind=null;
-  $("view").append($("errors"));sketchEditor.show(result);$("hint").textContent="";
+  $("view").append($("errors"));sketchEditor.show(result);orientSketch(null);$("hint").textContent="";
   updateFeatureHighlight();buttons();invalidate();
  }catch(e){
   if(choosingSketchPlane())$("sketch-plane-error").textContent=e.message==="Sketch needs a planar face"?"Выберите плоскую грань":e.message;

@@ -1397,6 +1397,36 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         view.set_standard_view("Isometric", animate=False)
         return results
 
+    def orbit_in_sketch():
+        new_document()
+        sketch_setup()
+        start = QPoint(view.width() // 2, view.height() // 2)
+        end = start + QPoint(70, 45)
+        QTest.mousePress(view, Qt.RightButton, pos=start)
+        QTest.mouseMove(view, end)
+        QTest.mouseRelease(view, Qt.RightButton, pos=end)
+        assert math.dist(view.cam.back, (0, 0, 1)) > .2
+        back, up = view.cam.back.tolist(), view.cam.R[1].tolist()
+        button = toolbar("point")
+        window.tool_stack.currentWidget().area.ensureWidgetVisible(button)
+        activate_tool("point")
+        click_at((14, -8))
+        capture("A-sketch-orbit")
+        window.activateWindow()
+        view.setFocus()
+        QTest.qWait(120)
+        QTest.keyClick(view, Qt.Key_N)
+        QTest.qWait(450)
+        normal = view.cam.back.tolist()
+        assert math.dist(normal, (0, 0, 1)) < .001
+        capture("A-sketch-orbit-normal")
+        dialog_action("ok")
+        sketch = window.doc.features[-1]["params"]["sketch"]
+        point = next(e for e in sketch["entities"].values() if e["type"] == "point")
+        coords = sketch["points"][point["p"]]
+        assert math.dist(coords, (14, -8)) < .3
+        return {"back": back, "up": up, "point": coords, "normal": normal}
+
     def sloped_face_sketch():
         new_document()
         sketch_setup()
@@ -1604,7 +1634,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         return
     if navigation_only:
         data = {"actions": actions, "cube_turns": cube_turns(),
-                "sloped_face_sketch": sloped_face_sketch(),
+                "sloped_face_sketch": sloped_face_sketch(), "sketch_orbit": orbit_in_sketch(),
                 "valid_gl": view.isValid(), "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
@@ -1644,6 +1674,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         return
     navigation = cube_turns()
     sloped = sloped_face_sketch()
+    sketch_orbit = orbit_in_sketch()
     new_document()
     QTest.mouseClick(toolbar("sketch"), Qt.LeftButton)
     QTest.qWait(150)
@@ -1803,6 +1834,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["toolbars"] = panel_toolbar
     data["cube_turns"] = navigation
     data["sloped_face_sketch"] = sloped
+    data["sketch_orbit"] = sketch_orbit
     data["variables"] = variable_cases()
     data["manual_constraints"] = manual_constraints()
     data["manual_dimensions"] = dimension_cases()

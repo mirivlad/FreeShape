@@ -461,3 +461,11 @@ The sketch text editor keeps keyboard and pointer input inside its dialog until
 it is confirmed or cancelled. Enter applies the values and Escape cancels.
 Variable completion remains available inside the dialog. The paired audit
 compares Cyrillic text, size, angle, bold and italic with Desktop.
+
+## 0.4.1-preview.24 — orbit while editing a sketch
+
+Drag with the right mouse button to orbit in an active sketch, or use the
+navigation cube. The origin marker shows the projected world X, Y and Z axes.
+Picks are projected onto the sketch plane. Press N to return
+to the normal view. The paired audit compares camera orientation and the
+coordinates of a point placed after an orbit gesture.

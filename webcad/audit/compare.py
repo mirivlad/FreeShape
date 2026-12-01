@@ -76,6 +76,12 @@ def compare(output):
         assert math.dist(qt["normal"], web["normal"]) < 1e-5, (qt, web)
         assert math.isclose(qt["volume_mm3"], web["volume_mm3"], abs_tol=.01), (qt, web)
         lines += ["", f"Sketch on a tapered face: matching plane normals and retained volume {qt['volume_mm3']:.3f} mm³."]
+    if "sketch_orbit" in desktop or "sketch_orbit" in browser:
+        qt, web = desktop["sketch_orbit"], browser["sketch_orbit"]
+        for name in ("back", "up", "normal"):
+            assert math.dist(qt[name], web[name]) < 1e-5, (name, qt, web)
+        assert math.dist(qt["point"], web["point"]) < .3, (qt, web)
+        lines += ["", "Sketch orbit: matching camera, return to normal with N and point within 0.3 mm."]
     if "dimensions_mm" in desktop:
         assert desktop["dimensions_mm"] == browser["dimensions_mm"]
         lines += ["", "| Recorded rectangle | Qt | Chromium |", "| --- | --- | --- |"]

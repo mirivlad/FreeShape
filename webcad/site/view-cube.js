@@ -1,4 +1,4 @@
-import {Matrix4, Quaternion, Vector3} from "three";
+import {Quaternion, Vector3} from "three";
 
 const faces = [
  ["top", "Top", "Сверху", [0,0,1], [1,0,0], [0,1,0]],
@@ -55,7 +55,7 @@ export class ViewCube {
   this.rotation=new Quaternion();
   this.inverse=new Quaternion();
   this.validOrientation=false;
-  this.turnButtons=turns.map(([key,title,x,y,angle])=>{
+  for(const [key,title,x,y,angle] of turns){
    const button=document.createElement("button"),rolling=angle===undefined;
    button.type="button";button.className="cube-turn";button.dataset.cubeTurn=key;
    button.title=title;button.setAttribute("aria-label",title);
@@ -63,9 +63,7 @@ export class ViewCube {
    if(rolling)button.classList.add("cube-roll");
    const art=rolling?rollArrow:triangle,transform=rolling?(key==="roll_cw"?"scaleX(-1)":"none"):`rotate(${angle}deg)`;
    button.innerHTML=`<svg aria-hidden="true" viewBox="0 0 ${rolling?30:24} ${rolling?30:24}" style="transform:${transform}">${art}</svg>`;
-   button.hidden=true;
    button.onclick=()=>{
-    if(this.readOnly)return;
     const [right,up,back]=[0,1,2].map(i=>new Vector3().setComponent(i,1).applyQuaternion(this.camera.quaternion));
     const [direction,top]={
      up:[up,back.clone().negate()],down:[up.clone().negate(),back],
@@ -75,8 +73,7 @@ export class ViewCube {
     select(direction,top);
    };
    element.append(button);
-   return button;
-  });
+  }
   this.items=facets();
   for(const item of this.items){
    const b=document.createElement("button");
@@ -84,29 +81,22 @@ export class ViewCube {
    if(item.key)b.dataset.cubeFace=item.key;
    b.setAttribute("aria-label",item.title);
    if(item.label){item.text=document.createElement("span");item.text.textContent=item.label;b.append(item.text);}
-   b.onclick=()=>{if(!this.readOnly)select(item.normal);};
+   b.onclick=()=>select(item.normal);
    b.hidden=true;item.button=b;element.append(b);
   }
  }
- draw(camera,plane){
+ draw(camera){
   this.camera=camera;
-  let orientation=camera.quaternion;
-  if(plane){
-   const x=new Vector3(...plane.x),n=new Vector3(...plane.n),y=new Vector3().crossVectors(n,x);
-   orientation=new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x,y,n));
-  }
-  const readOnly=Boolean(plane);
-  if(this.validOrientation&&readOnly===this.readOnly&&Math.abs(this.rotation.dot(orientation))>1-1e-9)return;
-  this.readOnly=readOnly;this.validOrientation=true;
+  const orientation=camera.quaternion;
+  if(this.validOrientation&&Math.abs(this.rotation.dot(orientation))>1-1e-9)return;
+  this.validOrientation=true;
   this.rotation.copy(orientation);this.inverse.copy(orientation).invert();
-  for(const button of this.turnButtons)button.hidden=readOnly;
   this.drawAxes();
   const project=v=>v.clone().applyQuaternion(this.inverse);
   for(const item of this.items){
    const {button:b}=item,n=project(item.normal);
    b.hidden=n.z<.025;
    if(b.hidden)continue;
-   b.disabled=readOnly;
    const polygon=item.points.map(p=>project(p)).map(p=>[centerX+scale*p.x,centerY-scale*p.y]);
    const xs=polygon.map(p=>p[0]),ys=polygon.map(p=>p[1]);
    const left=Math.min(...xs),top=Math.min(...ys);

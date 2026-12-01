@@ -726,6 +726,56 @@ try{
   }
   return results;
  }
+ async function orbitInSketch(){
+  await documentMenu("new");await volume(0);await startSketch();await cubeFaces("top");
+  const b=await cv.boundingBox(),x=b.x+b.width/2,y=b.y+b.height/2;
+  const camera=await page.waitForFunction(()=>{
+   const {position,target}=JSON.parse(document.body.dataset.camera);
+   return Math.hypot(position[0]-target[0],position[1]-target[1])<.001&&position[2]>target[2];
+  });
+  await camera.dispose();
+  await page.mouse.move(x,y);await page.mouse.down({button:"right"});
+  await page.mouse.move(x+70,y+45);await page.mouse.up({button:"right"});
+  const ortho=await page.waitForFunction(()=>{
+   const {position,target,up}=JSON.parse(document.body.dataset.camera);
+   const offset=position.map((n,i)=>n-target[i]),length=Math.hypot(...offset);
+   const back=offset.map(n=>n/length);
+   return back[2]<.95&&{target,back,up};
+  });
+  const {target,back,up}=await ortho.jsonValue();
+  await ortho.dispose();
+  const right=[up[1]*back[2]-up[2]*back[1],up[2]*back[0]-up[0]*back[2],up[0]*back[1]-up[1]*back[0]];
+  const hasBlue=offset=>cv.evaluate((canvas,[x,y,radius])=>{
+   const data=canvas.getContext("2d").getImageData(canvas.width/2+x-radius,canvas.height/2+y-radius,radius*2+1,radius*2+1).data;
+   for(let i=0;i<data.length;i+=4)if(data[i]<120&&data[i+1]<155&&data[i+2]>180&&data[i+2]>data[i+1]+60&&data[i+3]>120)return true;
+   return false;
+  },offset);
+  assert(await hasBlue([right[2]*16,-up[2]*16,3]),"Projected world Z should be visible after rotating");
+  const offset=[14,-8,0].map((n,i)=>n-target[i]);
+  const dot=(a,b)=>a.reduce((sum,n,i)=>sum+n*b[i],0);
+  const {scale}=JSON.parse(await cv.getAttribute("data-transform"));
+  await activateTool("point");
+  const revision=await page.locator("#sk-info").getAttribute("data-revision");
+  await page.mouse.click(x+dot(offset,right)*scale,y-dot(offset,up)*scale);
+  await waitSketchRevision(revision);
+  await capture("A-sketch-orbit");
+  await page.keyboard.press("n");await cubeFaces("top");
+  assert(!await hasBlue([0,0,24]),"World Z projects to a point in the Top view");
+  const {position,target:center}=JSON.parse(await page.locator("body").getAttribute("data-camera"));
+  const ray=position.map((n,i)=>n-center[i]),normal=ray.map(n=>n/Math.hypot(...ray));
+  await capture("A-sketch-orbit-normal");
+  const turn=page.locator('#view-cube [data-cube-turn="up"]');
+  await turn.click();await cubeFaces("back");
+  await page.mouse.click(x+80,y+50);
+  await page.locator("#sk-normal").click();await cubeFaces("top");
+  await page.locator("#sk-finish-toolbar").click();await cv.waitFor({state:"hidden"});
+  const sketch=JSON.parse(await saveDocument()).features.at(-1).params.sketch;
+  const points=Object.values(sketch.entities).filter(e=>e.type==="point");
+  assert.equal(points.length,1);
+  const point=sketch.points[points[0].p];
+  assert(Math.hypot(point[0]-14,point[1]+8)<.3,point);
+  return {back,up,point,normal};
+ }
  async function slopedFaceSketch(){
   await documentMenu("new");await volume(0);await startSketch();
   await activateTool("rect");
@@ -1315,8 +1365,8 @@ try{
   const reorder=process.argv.includes("--reorder-only")?await reorderCases():null;
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,folders,...(reorder?{reorder}:{})},null,2));
  }else if(process.argv.includes("--navigation-only")){
-  const cube_turns=await cubeTurns(),sloped_face_sketch=await slopedFaceSketch();
-  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,cube_turns,sloped_face_sketch},null,2));
+  const cube_turns=await cubeTurns(),sloped_face_sketch=await slopedFaceSketch(),sketch_orbit=await orbitInSketch();
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,cube_turns,sloped_face_sketch,sketch_orbit},null,2));
  }else if(process.argv.includes("--toolbar-only")){
   const toolbars=await toolbarCases();
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,toolbars},null,2));
@@ -1341,7 +1391,7 @@ try{
 
  async function auditAll(){
  const toolbars=await toolbarCases();
- const cube_turns=await cubeTurns(),sloped_face_sketch=await slopedFaceSketch();
+ const cube_turns=await cubeTurns(),sloped_face_sketch=await slopedFaceSketch(),sketch_orbit=await orbitInSketch();
  await documentMenu("new");await volume(0);
  await documentMenu("view-iso");
  await cubeFaces("front","right","top");
@@ -1394,7 +1444,7 @@ try{
  await documentMenu("view-iso");
  await startSketch();
  await cubeFaces("top");
- assert(await page.locator('#view-cube [data-cube-face="top"]').isDisabled());
+ assert(await page.locator('#view-cube [data-cube-face="top"]').isEnabled());
  await capture("A-02-sketch");
  for(const [button,stage] of [["sk-finish","A-03-finish-empty"],["sk-cancel","A-04-cancel-sketch"]]){
   await page.locator("#"+button).click();await cv.waitFor({state:"hidden"});
@@ -1592,7 +1642,7 @@ try{
  const revolve_references={...await revolveReferences(),edge_axis_mm3:await revolveEdgeAxis()};
  const variables=await variableCases(),manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases();
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
-  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,face_repair,variables,manual_constraints,manual_dimensions,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
+  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,face_repair,variables,manual_constraints,manual_dimensions,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
  }
 }finally{
  await browser.close();
