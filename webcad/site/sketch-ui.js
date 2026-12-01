@@ -127,6 +127,7 @@ export class SketchEditor {
   $("sk-offer-value").addEventListener("keydown",e=>{if(e.key==="Enter"||e.key==="Escape"){e.preventDefault();e.stopPropagation();if(e.key==="Enter")this.applyOffer();else {this.clearOffers();this.canvas.focus();}}});
   $("sk-op-prompt").onsubmit=e=>{e.preventDefault();this.confirmOperation();};
   $("sk-op-cancel").onclick=()=>this.cancelOperation();
+  $("sk-text-modal").oncancel=e=>{e.preventDefault();this.cancelOperation();};
   $("sk-delete").onclick=()=>this.remove();
   $("sk-undo").onclick=()=>this.change("sketch_undo");
   $("sk-redo").onclick=()=>this.change("sketch_redo");
@@ -137,7 +138,7 @@ export class SketchEditor {
   window.addEventListener("keydown",e=>this.keyDown(e));
  }
  keyDown(e){
-  if(!this.active||this.busy||e.defaultPrevented||e.isComposing||e.target.matches("input,textarea,select,[contenteditable]"))return;
+  if(!this.active||this.busy||$("sk-text-modal").open||e.defaultPrevented||e.isComposing||e.target.matches("input,textarea,select,[contenteditable]"))return;
   if(["Enter"," "].includes(e.key)&&e.target.matches("button,summary"))return;
   const key=/^[a-z]$/i.test(e.key)?e.key.toUpperCase():e.code.startsWith("Key")?e.code.slice(3):e.key;
   const draw={L:"line",R:"rect",C:"circle",A:"arc",D:"dimension",P:"point",O:"offset",M:"trim",X:"extend",S:"spline"};
@@ -281,27 +282,32 @@ export class SketchEditor {
     if(e.key==="Escape"){e.preventDefault();e.stopPropagation();this.dismissOperation();}
     else if(e.key==="Enter"&&input.type==="text"){
      e.preventDefault();e.stopPropagation();
-     if(inline){this.confirmOperation();return;}
-     const inputs=[...container.querySelectorAll("input[type=text]")],i=inputs.indexOf(input);
-     if(i<inputs.length-1){inputs[i+1].focus();inputs[i+1].select();}else this.confirmOperation();
+     this.confirmOperation();
     }
    });
   }
-  form.hidden=false;$("dimension-overlay").classList.add("operation-preview");this.positionOperation();
+  form.hidden=false;$("dimension-overlay").classList.add("operation-preview");
+  if(!inline){
+   const modal=$("sk-text-modal");
+   modal.append(form);modal.showModal();
+  }
+  this.positionOperation();
   const first=container.querySelector("input");first.focus();if(first.type==="text")first.select();
   if(args.tool==="text"&&!args.id)$("sk-op-apply").disabled=true;else this.queueOperation();
  }
  positionOperation(){
   if(!this.opSession)return;
-  const form=$("sk-op-prompt"),w=this.w-form.offsetWidth,h=this.h-form.offsetHeight;
-  if(this.opSession.inline){
-   const [x,y]=this.screen(this.opSession.anchor);
-   form.style.left=Math.max(6,Math.min(w-6,x+15))+"px";
-   form.style.top=Math.max(6,Math.min(h-6,y-38))+"px";
-  }else{
-   form.style.left=Math.max(6,w/2)+"px";
-   form.style.top=Math.max(6,h/2)+"px";
+  if(!this.opSession.inline){
+   const modal=$("sk-text-modal"),rect=this.canvas.getBoundingClientRect();
+   modal.style.maxWidth=Math.max(1,rect.width-12)+"px";
+   modal.style.left=rect.left+Math.max(6,(rect.width-modal.offsetWidth)/2)+"px";
+   modal.style.top=rect.top+Math.max(6,(rect.height-modal.offsetHeight)/2)+"px";
+   return;
   }
+  const form=$("sk-op-prompt"),w=this.w-form.offsetWidth,h=this.h-form.offsetHeight;
+  const [x,y]=this.screen(this.opSession.anchor);
+  form.style.left=Math.max(6,Math.min(w-6,x+15))+"px";
+  form.style.top=Math.max(6,Math.min(h-6,y-38))+"px";
  }
  operationArgs(){
   const s=this.opSession,args={...s.args};for(const f of s.fields){const input=$("sk-op-"+f.key);args[f.key]=f.kind==="boolean"?input.checked:input.value.trim();}return args;
@@ -345,7 +351,11 @@ export class SketchEditor {
   if(ok&&pickFirstTools.has(args.tool))this.setTool("select");this.canvas.focus();return ok;
  }
  cancelOperation(redraw=true){
-  clearTimeout(this.opTimer);this.opSession=null;this.opView=null;this.opQueued=false;this.closeVariableCompletion();$("sk-op-prompt").hidden=true;$("dimension-overlay").classList.remove("operation-preview");delete this.canvas.dataset.opEntities;
+  clearTimeout(this.opTimer);this.opSession=null;this.opView=null;this.opQueued=false;this.closeVariableCompletion();
+  const form=$("sk-op-prompt"),modal=$("sk-text-modal");
+  form.hidden=true;
+  if(modal.open){modal.close();modal.after(form);}
+  $("dimension-overlay").classList.remove("operation-preview");delete this.canvas.dataset.opEntities;
   if(redraw){this.canvas.focus();this.draw();}
  }
  modifying(){return ["trim","split","extend"].includes(this.tool);}
@@ -747,7 +757,8 @@ export class SketchEditor {
    const val=kind==="length"?this.dimensionNumber(vars[name]):typeof vars[name]==="number"?Number(vars[name].toFixed(6)):JSON.stringify(vars[name]);
    b.textContent="#"+name+" = "+val+unit;b.addEventListener("pointerdown",e=>e.preventDefault());b.onclick=()=>this.insertVariable(input,name);pop.append(b);
   }
-  document.body.append(pop);const r=input.getBoundingClientRect(),w=Math.max(220,r.width);
+  (input.closest("dialog:modal")||document.body).append(pop);
+  const r=input.getBoundingClientRect(),w=Math.max(220,r.width);
   pop.style.width=Math.min(w,window.innerWidth-12)+"px";pop.style.left=Math.max(6,Math.min(r.left,window.innerWidth-w-6))+"px";
   const below=window.innerHeight-r.bottom;
   if(below>=Math.min(pop.scrollHeight,180)||r.top<below)pop.style.top=r.bottom+"px";else pop.style.bottom=(window.innerHeight-r.top)+"px";

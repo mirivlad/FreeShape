@@ -1234,8 +1234,20 @@ try{
    if(test.text){
     await page.locator("#sk-op-font").selectOption(test.font);
     await page.locator("#sk-op-text").fill(test.text);
+    if(test.textStyle){
+     for(const [key,value] of Object.entries(test.textStyle)){
+      const input=page.locator("#sk-op-"+key);
+      if(typeof value==="boolean")await input.setChecked(value);
+      else await input.fill(String(value));
+     }
+    }
     const stage=`${prefix}-parameters`;
     const form=page.locator("#sk-op-prompt");
+    const modal=page.locator("#sk-text-modal:modal");
+    await modal.waitFor();
+    const toolbar=await page.locator("#sketch-tools").boundingBox();
+    await page.mouse.click(toolbar.x+toolbar.width/2,toolbar.y+toolbar.height/2);
+    assert(await modal.isVisible());
     const [dialog,canvas,text,font,size,bold,italic,cancel,apply]=await Promise.all(
      [form,cv,...["text","font","size","bold","italic","cancel","apply"].map(id=>page.locator("#sk-op-"+id))].map(el=>el.boundingBox()));
     assert.equal(dialog.width,438);
@@ -1245,7 +1257,8 @@ try{
     assert(cancel.x+cancel.width<=apply.x&&dialog.x+dialog.width-apply.x-apply.width<16);
     await page.waitForFunction(()=>!document.querySelector("#sk-op-apply").disabled);
     await form.screenshot({path:path.join(output,stage+"-web.png")});actions.push(stage);
-    await page.locator("#sk-op-apply").click();
+    if(test.textStyle)await page.locator("#sk-op-text").press("Enter");
+    else await page.locator("#sk-op-apply").click();
    }
    for(const [key,value] of test.parameters||[]){
     const input=page.locator("#sk-op-"+key);
@@ -1269,7 +1282,11 @@ try{
    const types=Object.values(sketch.entities).map(entity=>entity.type);
    assert(types.includes(test.type),`${name}: ${types}`);
    if(test.count)assert.equal(types.filter(type=>type===test.type).length,test.count,name);
-   if(test.text)assert(Object.values(sketch.entities).some(entity=>entity.text===test.text));
+   if(test.text){
+    const entity=Object.values(sketch.entities).find(entity=>entity.text===test.text);
+    assert(entity);
+    for(const [key,value] of Object.entries(test.textStyle||{}))assert.equal(entity[key],value);
+   }
    if(Object.hasOwn(test,"closed"))assert(Object.values(sketch.entities).some(entity=>entity.type==="spline"&&entity.closed===test.closed));
    if(test.poles)assert(Object.values(sketch.entities).some(entity=>entity.type==="spline"&&entity.poles));
    drawing[id]={types,constraints:sketch.constraints.map(c=>c.type)};

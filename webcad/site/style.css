@@ -47,6 +47,9 @@
 
 #sk-op-fields .sk-op-check{display:flex;align-items:center;gap:6px}#sk-op-fields .sk-op-check input{width:auto}
 .sk-op-prompt.text-operation{width:min(438px,calc(100% - 12px));padding:10px;--text-label-width:74px}
+#sk-text-modal{position:fixed;width:438px;max-height:calc(100vh - 12px);padding:0;margin:0;border:0;background:transparent;overflow:visible}
+#sk-text-modal::backdrop{background:transparent}
+#sk-text-modal .text-operation{position:static;width:100%;max-width:none;max-height:calc(100vh - 12px);overflow:auto}
 .text-operation #sk-op-fields{display:grid;grid-template-columns:var(--text-label-width) max-content 1fr;align-items:center;gap:6px 8px;margin-top:8px}
 .text-operation label:not(.sk-op-check){grid-column:1/-1;display:grid;grid-template-columns:var(--text-label-width) minmax(0,1fr);align-items:center;gap:8px;margin:0}
 .text-operation #sk-op-fields .sk-op-check{margin:0}

@@ -19,7 +19,7 @@
   {"tool":"spline_cp", "id":"spline-cp-repeat-last", "points":[[-19,-7],[-8,4],[4,-3],[4,-3]], "type":"spline", "poles":true, "closed":false},
   {"tool":"spline", "id":"spline-escape", "points":[[-19,-7],[-8,4],[4,-3]], "type":"spline", "escape":true, "closed":false},
   {"tool":"spline", "id":"spline-closed", "points":[[-19,-7],[-8,4],[4,-3],[-19,-7]], "type":"spline", "closed":true},
-  {"tool":"text", "points":[[-8,-5]], "type":"text", "text":"Ф8", "font":"Liberation Sans"},
+  {"tool":"text", "points":[[-8,-5]], "type":"text", "text":"Ф8", "font":"Liberation Sans", "textStyle":{"size":12,"angle":15,"bold":true,"italic":true}},
   {"tool":"hexagon", "points":[[-8,-5],[5,1]], "type":"line", "webOnly":true},
   {"tool":"split", "qtTool":"sk_split", "stage":"D", "line":[[-20,-6],[20,-6]], "points":[[4,-6]], "type":"line", "count":2},
   {"tool":"trim", "stage":"D", "setup":[{"tool":"line","points":[[-25,-6],[16,-6]]},{"tool":"line","points":[[-8,-16],[-8,7]]}], "points":[[-19,-6]], "type":"line", "count":2},

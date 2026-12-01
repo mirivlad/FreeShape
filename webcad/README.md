@@ -454,3 +454,10 @@ The paired audit covers Extrude up to a face with a 4 mm offset and undo/redo.
 A new sketch starts with an open spline setting. The paired audit checks Enter,
 clicking the first point to close the loop, and clicking the last point again to
 finish an open spline. It compares the saved control-point coordinates.
+
+## 0.4.1-preview.23 — modal sketch text editor
+
+The sketch text editor keeps keyboard and pointer input inside its dialog until
+it is confirmed or cancelled. Enter applies the values and Escape cancels.
+Variable completion remains available inside the dialog. The paired audit
+compares Cyrillic text, size, angle, bold and italic with Desktop.

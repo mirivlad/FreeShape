@@ -9,7 +9,7 @@ import subprocess
 from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtGui import QContextMenuEvent, QFont, QSurfaceFormat
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import (QApplication, QDialogButtonBox, QFontComboBox, QLineEdit,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QDialogButtonBox, QDoubleSpinBox, QFontComboBox, QLineEdit,
                                QMenu, QMessageBox, QPushButton, QToolButton)
 
 from freeshape.__main__ import _snapshot
@@ -187,10 +187,23 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             app.clipboard().setText(case["text"])
             QTest.mouseClick(editor, Qt.LeftButton)
             QTest.keyClick(editor, Qt.Key_V, Qt.ControlModifier)
+            if style := case.get("textStyle"):
+                size, angle = dialog.findChildren(QDoubleSpinBox)
+                size.setValue(style["size"])
+                angle.setValue(style["angle"])
+                _, bold, italic = dialog.findChildren(QCheckBox)
+                if style["bold"]:
+                    QTest.mouseClick(bold, Qt.LeftButton)
+                if style["italic"]:
+                    QTest.mouseClick(italic, Qt.LeftButton)
             stage = f"{prefix}-parameters"
             assert dialog.grab().save(str(output / f"{stage}-qt.png"))
             actions.append(stage)
-            QTest.mouseClick(buttons.button(QDialogButtonBox.Ok), Qt.LeftButton)
+            if style:
+                editor.setFocus()
+                QTest.keyClick(editor, Qt.Key_Return)
+            else:
+                QTest.mouseClick(buttons.button(QDialogButtonBox.Ok), Qt.LeftButton)
         finally:
             if dialog.isVisible():
                 dialog.reject()
@@ -274,6 +287,9 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 assert types.count(case["type"]) == case["count"], (name, types)
             if "text" in case:
                 assert any(e.get("text") == case["text"] for e in sketch.entities.values())
+                if style := case.get("textStyle"):
+                    entity = next(e for e in sketch.entities.values() if e.get("text") == case["text"])
+                    assert all(entity[k] == value for k, value in style.items()), entity
             if "closed" in case:
                 assert any(e["type"] == "spline" and e["closed"] == case["closed"] for e in sketch.entities.values())
             if case.get("poles"):

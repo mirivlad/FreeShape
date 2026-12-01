@@ -938,6 +938,13 @@ try {
  await beginSketch();
  await sketchTool("text");
  await conAt(-18,-6,true);
+ await page.locator("#sk-text-modal:modal").waitFor();
+ await page.locator("#sk-op-cancel").focus();
+ await page.keyboard.press("Shift+E");
+ assert(await page.locator("#sk-text-modal:modal").isVisible()&&!(await page.locator("#solid-dialog").isVisible()));
+ await page.keyboard.press("Escape");
+ await page.locator("#sk-text-modal").waitFor({state:"hidden"});
+ await conAt(-18,-6,true);
  await page.locator("#sk-op-text").fill("#ma");
  await page.locator("#variable-completion [data-variable-name=mark]").click();
  await page.locator("#sk-op-expression").check();
