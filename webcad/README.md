@@ -514,3 +514,10 @@ inward and outward offsets of a closed rectangle and an open two-edge chain.
 Window and crossing selection use the modifier keys held when the mouse button
 is released. The paired audit covers keeping Shift pressed and releasing Shift
 before completing the drag.
+
+## 0.4.1-preview.33 — sketch dimensions and spline guides
+
+Selected sketch dimensions use the Desktop accent color for the label and
+its lines. Control-point splines show the dashed control polygon, including
+while dragging a pole. The paired audit covers angle editing, spline dragging
+with undo and redo, and clearing and reselecting a Revolve axis.

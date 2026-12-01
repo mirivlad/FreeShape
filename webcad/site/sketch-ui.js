@@ -947,7 +947,7 @@ export class SketchEditor {
    const c=this.labelPreview?.id===constraint.id?{...constraint,pos:this.labelPreview.pos}:constraint;
    if(typeof c.value!=="number")continue;
    const g=this.dimensionGeometry(c);if(!g)continue;
-   const color=this.state.bad.includes(c.id)?"#d93025":"#1f2937";
+   const color=this.state.bad.includes(c.id)?"#d93025":this.selection.has(c.id)?"#d98a1e":"#1f2937";
    ctx.strokeStyle=color;ctx.lineWidth=1;ctx.setLineDash(g.dashed?[4,3]:[]);
    for(const [p,q] of g.lines){ctx.beginPath();ctx.moveTo(...p);ctx.lineTo(...q);ctx.stroke();}
    ctx.setLineDash([]);
@@ -1045,12 +1045,21 @@ export class SketchEditor {
   if($("sk-show-regions").checked){c.fillStyle="rgba(102,158,242,.42)";for(const region of regions||[]){c.beginPath();for(const tri of region.triangles){c.moveTo(...this.screen(region.vertices[tri[0]]));c.lineTo(...this.screen(region.vertices[tri[1]]));c.lineTo(...this.screen(region.vertices[tri[2]]));c.closePath();}c.fill();}}
   for(const m of this.state.model_edges||[]){const color=this.mouse?.ref?.id===m.id||this.dimensionMode&&this.dimensionPicks.some(r=>r.id===m.id)?"#dca527":"#b0b6bd";for(let i=1;i<m.path.length;i++)this.line(m.path[i-1],m.path[i],color,1.4);}
   const {entities,points}=this.state.draft;
-  const badgeRefs=this.state.draft.constraints.filter(c=>this.selection.has(c.id)||this.badgeHover===c.id).flatMap(c=>c.refs);
+  const badgeRefs=this.state.draft.constraints.filter(c=>constraintGlyphs[c.type]&&(this.selection.has(c.id)||this.badgeHover===c.id)).flatMap(c=>c.refs);
   const highlighted=new Set([...(this.mouse?.ref?.ids||[this.mouse?.ref?.id]),...(this.constraintHover||[]),...badgeRefs,this.mouse?.relation?.id]);
   const free=new Set(this.state.free),bad=new Set(this.state.bad);
   for(const constraint of this.state.draft.constraints)if(bad.has(constraint.id))for(const ref of constraint.refs)bad.add(ref);
   const geometryColor=(id,construction=false)=>this.selection.has(id)?"#ffc740":
    highlighted.has(id)?(this.tool==="trim"?"#e76c61":"#ff9e33"):bad.has(id)?"#d9261f":construction?"#738094":free.has(id)?"#1f6bd9":"#14141a";
+  c.strokeStyle="#738094";c.lineWidth=1;c.setLineDash([4,4]);
+  for(const entity of Object.values(entities)){
+   if(entity.type!=="spline"||!entity.poles||!entity.pts.length)continue;
+   c.beginPath();c.moveTo(...this.screen(points[entity.pts[0]]));
+   for(const id of entity.pts.slice(1))c.lineTo(...this.screen(points[id]));
+   if(entity.closed)c.closePath();
+   c.stroke();
+  }
+  c.setLineDash([]);
   for(const [id,paths] of Object.entries(this.state.curves)){const e=entities[id];c.strokeStyle=geometryColor(id,e.construction);c.lineWidth=this.selection.has(id)||highlighted.has(id)?3:2;c.setLineDash(e.construction?[6,4]:[]);
    for(const path of paths){if(!path.length)continue;c.beginPath();c.moveTo(...this.screen(path[0]));for(const p of path.slice(1))c.lineTo(...this.screen(p));c.stroke();}c.setLineDash([]);
   }

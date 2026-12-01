@@ -571,6 +571,15 @@ try{
    return Number(await page.locator("body").getAttribute("data-preview-volume"));
   }
   const full=await preview(3000*Math.PI,"E-revolve-axis-line");
+  const axisField=page.locator("#solid-axis");
+  await axisField.focus();
+  await page.mouse.click(...await modelPixel([0,0,3],"front"));
+  assert.equal(await axisField.inputValue(),"");
+  await page.locator("#preview-error").waitFor({state:"visible"});
+  await capture("E-revolve-axis-cleared");
+  await page.mouse.click(...await modelPixel([0,0,3],"front"));
+  assert.deepEqual(JSON.parse(await axisField.inputValue()),axis);
+  await preview(full,"E-revolve-axis-repicked");
   await page.locator("#solid-end").selectOption("up_to_face");
   await page.locator('[data-plane="Right"]').click();
   const quarter=await preview(full/4,"E-revolve-axis-plane");
@@ -1319,6 +1328,28 @@ try{
    await editor.press("Enter");await waitSketchRevision(before);
    await capture(`C-${kind}-result`);
   }
+  await activateTool("select");
+  const angleRow=page.locator('#sk-constraints [data-constraint-type="angle"]');
+  const angleId=await angleRow.getAttribute("data-constraint-id");
+  const angleLabel=page.locator(`#dimension-overlay button[data-constraint-id="${angleId}"]`);
+  const angleEditor=page.locator("#dimension-overlay input");
+  await angleLabel.click();
+  await page.waitForFunction(id=>{
+   const label=document.querySelector(`#dimension-overlay button[data-constraint-id="${id}"]`);
+   return label?.getAttribute("aria-pressed")==="true"&&getComputedStyle(label).color==="rgb(217, 138, 30)";
+  },angleId,{timeout:3000});
+  await capture("C-angle-selected");
+  await angleLabel.dblclick();
+  await angleEditor.fill("60 + 10");
+  const beforeAngle=await page.locator("#sk-info").getAttribute("data-revision");
+  await angleEditor.press("Enter");await waitSketchRevision(beforeAngle);
+  assert.equal(await angleLabel.textContent(),"70°");
+  await capture("C-angle-edited");
+  for(const [action,value] of [["undo","45°"],["redo","70°"]]){
+   const before=await page.locator("#sk-info").getAttribute("data-revision");
+   await page.locator("#sk-"+action).click();await waitSketchRevision(before);
+   assert.equal(await angleLabel.textContent(),value);
+  }
   await activateTool("dimension");
   const revision=await page.locator("#sk-info").getAttribute("data-revision");
   await page.mouse.click(...await pixel(-32,10));
@@ -1356,7 +1387,7 @@ try{
   for(const c of features.at(-1).params.sketch.constraints){
    if(["diameter","radius","angle"].includes(c.type)&&!(c.type in manual_dimensions))manual_dimensions[c.type]=c.value;
   }
-  assert.deepEqual(manual_dimensions,{diameter:14,radius:7,angle:45});
+  assert.deepEqual(manual_dimensions,{diameter:14,radius:7,angle:70});
   return manual_dimensions;
  }
  async function drawingCases(editOnly){
@@ -1485,6 +1516,24 @@ try{
    if(test.boxes)assert.equal(await page.locator("#sk-info").getAttribute("data-revision"),revision);
    else await waitSketchRevision(revision);
    if(await offer.isVisible()){await capture(`${prefix}-offer`);await offer.press("Escape");}
+   if(test.editPoint){
+    const {index,target}=test.editPoint;
+    await activateTool("select");
+    const previous=await cv.getAttribute("data-drag-preview");
+    const original=await page.locator("#sk-info").getAttribute("data-revision");
+    await page.mouse.move(...await pixel(...test.points[index]));await page.mouse.down();
+    await page.mouse.move(...await pixel(...target),{steps:6});
+    await page.waitForFunction(value=>document.querySelector("#sketch-canvas").getAttribute("data-drag-preview")!==value,previous);
+    const guide=[];
+    for(const delta of [0,.25,.5,.75])guide.push(await viewportPixel(-15+delta,-3+delta));
+    assert(guide.some(([red,,blue])=>red<215&&blue-red<50),`Missing dashed spline guide: ${JSON.stringify(guide)}`);
+    await capture(`${prefix}-control-preview`);
+    await page.mouse.up();await waitSketchRevision(original);
+    for(const action of ["undo","redo"]){
+     const before=await page.locator("#sk-info").getAttribute("data-revision");
+     await page.locator("#sk-"+action).click();await waitSketchRevision(before);
+    }
+   }
    if(test.textEdit){
     const edit=test.textEdit,at=await pixel(...edit.point),field=page.locator("#sk-op-text");
     await activateTool("select");await page.mouse.dblclick(...at);
@@ -1521,6 +1570,11 @@ try{
    }
    if(Object.hasOwn(test,"closed"))assert(Object.values(sketch.entities).some(entity=>entity.type==="spline"&&entity.closed===test.closed));
    if(test.poles)assert(Object.values(sketch.entities).some(entity=>entity.type==="spline"&&entity.poles));
+   if(test.editPoint){
+    const spline=Object.values(sketch.entities).find(entity=>entity.type==="spline");
+    const pt=sketch.points[spline.pts[test.editPoint.index]],target=test.editPoint.target;
+    assert(Math.hypot(pt[0]-target[0],pt[1]-target[1])<.3,pt);
+   }
    drawing[id]={...drawing[id],types,constraints:sketch.constraints.map(c=>c.type)};
    if(test.stage==="D"||test.poles||test.drawDrag)drawing[id].sketch=sketch;
    if(test.selection)drawing[id].selection=selection;

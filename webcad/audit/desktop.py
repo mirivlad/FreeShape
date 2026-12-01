@@ -301,6 +301,25 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             if window.sketcher._editor:
                 capture(f"{prefix}-offer")
                 QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
+            if control := case.get("editPoint"):
+                activate_tool("select")
+                index = control["index"]
+                source, target = case["points"][index], control["target"]
+                def control_point():
+                    sketch = window.sketcher.sk
+                    info = next(e for e in sketch.entities.values() if e["type"] == "spline")
+                    return sketch.points[info["pts"][index]]
+
+                start, end = pixel(source), pixel(target)
+                QTest.mousePress(view, Qt.LeftButton, pos=start)
+                QTest.mouseMove(view, end)
+                capture(f"{prefix}-control-preview")
+                QTest.mouseRelease(view, Qt.LeftButton, pos=end)
+                assert math.dist(control_point(), target) < .3
+                QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+                assert math.dist(control_point(), source) < .3
+                QTest.mouseClick(toolbar("redo"), Qt.LeftButton)
+                assert math.dist(control_point(), target) < .3
             if edit := case.get("textEdit"):
                 activate_tool("select")
                 point = pixel(edit["point"])
@@ -937,6 +956,15 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
 
         full = preview_volume()
         assert abs(full - 3000 * math.pi) < .01, full
+        axis = window.dialog.feature["params"]["axis"]
+        QTest.mouseClick(axis_field.clear_btn, Qt.LeftButton)
+        capture("E-revolve-axis-cleared")
+        assert not axis_field.items and window.dialog.err.isVisible()
+        QTest.mouseClick(axis_field, Qt.LeftButton, pos=axis_field.rect().center())
+        QTest.mouseClick(view, Qt.LeftButton, pos=axis_point)
+        capture("E-revolve-axis-repicked")
+        assert window.dialog.feature["params"]["axis"] == axis
+        assert not window.dialog.err.isVisible() and abs(preview_volume() - full) < .01
         ending = window.dialog.widgets["end"]
         QTest.keyClick(ending, Qt.Key_Home)
         for _ in range(next(i for i in range(ending.count()) if ending.itemData(i) == "up_to_face")):
@@ -1687,6 +1715,27 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             constraint = next(c for c in window.sketcher.sk.constraints if c["id"] == constraint["id"])
             assert abs(constraint["value"] - expected) < 1e-5, constraint
             results[kind] = constraint["value"]
+        angle_id = constraint["id"]
+
+        def angle_value():
+            return next(c["value"] for c in window.sketcher.sk.constraints if c["id"] == angle_id)
+
+        activate_tool("select")
+        position = window.sketcher._dim_rects[angle_id].center().toPoint()
+        QTest.mouseClick(view, Qt.LeftButton, pos=position)
+        assert angle_id in window.sketcher.selection
+        capture("C-angle-selected")
+        QTest.mouseDClick(view, Qt.LeftButton, pos=position)
+        editor = window.sketcher._editor
+        assert editor is not None
+        type_value(editor, "60 + 10")
+        QTest.keyClick(editor, Qt.Key_Return)
+        assert abs(angle_value() - 70) < 1e-5
+        capture("C-angle-edited")
+        for action, expected in (("undo", 45), ("redo", 70)):
+            QTest.mouseClick(toolbar(action), Qt.LeftButton)
+            assert abs(angle_value() - expected) < 1e-5
+        results["angle"] = angle_value()
         sk = window.sketcher.sk
         before = sk.to_dict()
         activate_tool("dimension")
