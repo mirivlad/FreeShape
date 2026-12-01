@@ -475,3 +475,9 @@ coordinates of a point placed after an orbit gesture.
 The Chamfer dialog follows the desktop field order. The paired audit verifies
 asymmetric chamfers with and without reversed sides and compares a single-edge
 chamfer with and without tangent propagation on a rounded plate.
+
+## 0.4.1-preview.26 — draw with a mouse drag
+
+Drag to draw a line, circle, corner rectangle, or center rectangle. Releasing
+the button completes the shape and offers the same dimensions as the click
+workflow. The audit compares both the preview and the saved sketch.

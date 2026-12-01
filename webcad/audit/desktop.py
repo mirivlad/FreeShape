@@ -252,13 +252,23 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 capture(f"{prefix}-drag-preview")
                 QTest.mouseRelease(view, Qt.LeftButton, pos=end)
                 assert len(window.sketcher.selection) == selection[-1]
-            for step, point in enumerate(case["points"], 1):
-                QTest.mouseMove(view, pixel(point))
-                capture(f"{prefix}-{step:02}-move")
-                if "text" in case:
-                    QTimer.singleShot(200, lambda: accept_cad_text(case, prefix))
-                click_at(point)
-                capture(f"{prefix}-{step:02}-click")
+            if case.get("drawDrag"):
+                if case.get("drawStart"):
+                    click_at(case["drawStart"])
+                start, end = map(pixel, case["points"])
+                QTest.mousePress(view, Qt.LeftButton, pos=start)
+                QTest.mouseMove(view, end)
+                capture(f"{prefix}-draw-preview")
+                QTest.mouseRelease(view, Qt.LeftButton, pos=end)
+                assert window.sketcher._editor is not None, name
+            else:
+                for step, point in enumerate(case["points"], 1):
+                    QTest.mouseMove(view, pixel(point))
+                    capture(f"{prefix}-{step:02}-move")
+                    if "text" in case:
+                        QTimer.singleShot(200, lambda: accept_cad_text(case, prefix))
+                    click_at(point)
+                    capture(f"{prefix}-{step:02}-click")
             if "qtParameter" in case:
                 editor = window.sketcher._editor
                 assert editor is not None, name
@@ -295,7 +305,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             if case.get("poles"):
                 assert any(e["type"] == "spline" and e.get("poles") for e in sketch.entities.values())
             results[case_id] = {"types": types, "constraints": [c["type"] for c in sketch.constraints]}
-            if case.get("stage") == "D" or case.get("poles"):
+            if case.get("stage") == "D" or case.get("poles") or case.get("drawDrag"):
                 results[case_id]["sketch"] = sketch.to_dict()
             if case.get("selection"):
                 results[case_id]["selection"] = selection

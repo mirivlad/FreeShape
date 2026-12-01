@@ -1305,10 +1305,23 @@ try{
     await waitSketchRevision(revision);
     assert.equal(await selectionCount(),selection.at(-1));
    }
-   for(const [index,point] of test.points.entries()){
-    const step=String(index+1).padStart(2,"0"),position=await pixel(...point);
-    await page.mouse.move(...position);await page.waitForTimeout(180);await capture(`${prefix}-${step}-move`);
-    await page.mouse.click(...position);await page.waitForTimeout(180);await capture(`${prefix}-${step}-click`);
+   if(test.drawDrag){
+    if(test.drawStart)await page.mouse.click(...await pixel(...test.drawStart));
+    const [start,end]=await Promise.all(test.points.map(point=>pixel(...point)));
+    await page.mouse.move(...start);await page.mouse.down();
+    await page.mouse.move(...end,{steps:4});
+    if(!test.drawStart)assert.equal(await page.locator("#sk-info").getAttribute("data-revision"),revision);
+    await capture(`${prefix}-draw-preview`);
+    await page.mouse.up();
+    const expected=Number(revision||0)+1;
+    await page.waitForFunction(count=>Number(document.querySelector("#sk-info").dataset.revision)===count,expected);
+    await offer.waitFor({state:"visible"});
+   }else{
+    for(const [index,point] of test.points.entries()){
+     const step=String(index+1).padStart(2,"0"),position=await pixel(...point);
+     await page.mouse.move(...position);await page.waitForTimeout(180);await capture(`${prefix}-${step}-move`);
+     await page.mouse.click(...position);await page.waitForTimeout(180);await capture(`${prefix}-${step}-click`);
+    }
    }
    if(test.webParameter){
     await page.locator("#sk-op-value").fill(test.webParameter);await page.locator("#sk-op-value").press("Enter");
@@ -1378,7 +1391,7 @@ try{
    if(Object.hasOwn(test,"closed"))assert(Object.values(sketch.entities).some(entity=>entity.type==="spline"&&entity.closed===test.closed));
    if(test.poles)assert(Object.values(sketch.entities).some(entity=>entity.type==="spline"&&entity.poles));
    drawing[id]={types,constraints:sketch.constraints.map(c=>c.type)};
-   if(test.stage==="D"||test.poles)drawing[id].sketch=sketch;
+   if(test.stage==="D"||test.poles||test.drawDrag)drawing[id].sketch=sketch;
    if(test.selection)drawing[id].selection=selection;
   }
   return drawing;
