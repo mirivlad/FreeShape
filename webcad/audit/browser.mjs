@@ -1271,8 +1271,9 @@ try{
    if(test.count)assert.equal(types.filter(type=>type===test.type).length,test.count,name);
    if(test.text)assert(Object.values(sketch.entities).some(entity=>entity.text===test.text));
    if(Object.hasOwn(test,"closed"))assert(Object.values(sketch.entities).some(entity=>entity.type==="spline"&&entity.closed===test.closed));
+   if(test.poles)assert(Object.values(sketch.entities).some(entity=>entity.type==="spline"&&entity.poles));
    drawing[id]={types,constraints:sketch.constraints.map(c=>c.type)};
-   if(test.stage==="D")drawing[id].sketch=sketch;
+   if(test.stage==="D"||test.poles)drawing[id].sketch=sketch;
    if(test.selection)drawing[id].selection=selection;
   }
   return drawing;
@@ -1283,7 +1284,10 @@ try{
  await documentMenu("new");
  await page.waitForFunction(()=>document.body.dataset.status==="Готово");
  await capture("A-01-document");
- if(process.argv.includes("--face-repair-only")){
+ if(process.argv.includes("--drawing-only")){
+  const drawing=await drawingCases(false);
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,drawing},null,2));
+ }else if(process.argv.includes("--face-repair-only")){
   const face_repair=await faceReferenceRepair();
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,face_repair},null,2));
  }else if(process.argv.includes("--blend-faces-only")){

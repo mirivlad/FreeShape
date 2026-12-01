@@ -20,7 +20,7 @@ from freeshape.ui.mainwindow import MainWindow, ROLE_ID
 
 def run(output, reload_web=False, edit_only=False, history_only=False, solids_only=False, dimensions_only=False,
         projects_only=False, toolbar_only=False, navigation_only=False, folders_only=False, reorder_only=False,
-        blend_faces_only=False, face_repair_only=False):
+        blend_faces_only=False, face_repair_only=False, drawing_only=False):
     fmt = QSurfaceFormat()
     fmt.setSamples(4)
     fmt.setDepthBufferSize(24)
@@ -276,8 +276,10 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 assert any(e.get("text") == case["text"] for e in sketch.entities.values())
             if "closed" in case:
                 assert any(e["type"] == "spline" and e["closed"] == case["closed"] for e in sketch.entities.values())
+            if case.get("poles"):
+                assert any(e["type"] == "spline" and e.get("poles") for e in sketch.entities.values())
             results[case_id] = {"types": types, "constraints": [c["type"] for c in sketch.constraints]}
-            if case.get("stage") == "D":
+            if case.get("stage") == "D" or case.get("poles"):
                 results[case_id]["sketch"] = sketch.to_dict()
             if case.get("selection"):
                 results[case_id]["selection"] = selection
@@ -1565,6 +1567,10 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     QTest.qWait(250)
     assert window.doc is not None and view.isVisible()
     capture("A-01-document")
+    if drawing_only:
+        data = {"actions": actions, "drawing": drawing_cases(), "valid_gl": view.isValid(), "platform": app.platformName()}
+        (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+        return
     if face_repair_only:
         data = {"actions": actions, "face_repair": face_reference_repair(),
                 "valid_gl": view.isValid(), "platform": app.platformName()}
@@ -1803,8 +1809,9 @@ if __name__ == "__main__":
     parser.add_argument("--reorder-only", action="store_true")
     parser.add_argument("--blend-faces-only", action="store_true")
     parser.add_argument("--face-repair-only", action="store_true")
+    parser.add_argument("--drawing-only", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     run(args.output, args.reload_web, args.edit_only, args.history_only, args.solids_only, args.dimensions_only,
         args.projects_only, args.toolbar_only, args.navigation_only, args.folders_only, args.reorder_only,
-        args.blend_faces_only, args.face_repair_only)
+        args.blend_faces_only, args.face_repair_only, args.drawing_only)

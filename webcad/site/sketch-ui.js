@@ -169,6 +169,7 @@ export class SketchEditor {
   e.preventDefault();
  }
  show(s){this.active=true;this.state=s;this.anchors=[];this.selection.clear();this.mouse=null;this.center=[0,0];this.scale=8;
+  $("sk-spline-closed").checked=false;
   $("dimension-overlay").hidden=false;$("sketch-canvas").hidden=false;$("sketch-tools").hidden=false;$("sketch-panel").hidden=false;$("model-panel").hidden=true;$("view-controls").classList.add("sketch-view");
   $("sk-title").textContent=s.id?"Эскиз "+s.id:"Новый эскиз";$("sk-plane").textContent=s.plane.kind==="std"?s.plane.name:s.plane.kind==="face"?"Грань":"Плоскость";$("sk-show-regions").checked=true;$("sk-show-constraints").checked=true;$("construction").checked=false;$("sk-constraints").hidden=false;$("sk-constraint-list").open=false;this.setTool(s.id?"select":"line");this.resize();this.fit();this.updateInfo();}
  hide(){this.pendingPointer=null;this.clearPolygon();this.cancelOperation(false);this.closeVariableCompletion();this.active=false;this.drag=null;this.boxDrag=null;this.dragView=null;this.clearOffers();this.clearDrawingPreview();this.clearDimensionPreview();this.dimEditing=null;$("dimension-overlay").replaceChildren();$("dimension-overlay").hidden=true;$("constraint-overlay").replaceChildren();$("constraint-overlay").hidden=true;this.badgeHover=null;this.state=null;this.anchors=[];this.selection.clear();$("sketch-canvas").hidden=true;$("sketch-tools").hidden=true;$("sketch-panel").hidden=true;$("model-panel").hidden=false;$("view-controls").classList.remove("sketch-view");}

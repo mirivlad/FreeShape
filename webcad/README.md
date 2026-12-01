@@ -448,3 +448,9 @@ dialog displays the selected edges and previews the result as the selection chan
 When replacing a single lost target in Extrude or Revolve, the dialog activates
 the affected selection field. A viewport click picks the replacement there.
 The paired audit covers Extrude up to a face with a 4 mm offset and undo/redo.
+
+## 0.4.1-preview.22 — control-point spline completion
+
+A new sketch starts with an open spline setting. The paired audit checks Enter,
+clicking the first point to close the loop, and clicking the last point again to
+finish an open spline. It compares the saved control-point coordinates.

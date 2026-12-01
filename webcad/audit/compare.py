@@ -22,6 +22,10 @@ def sketch_curves(sketch):
             curves.append((key, (points[entity["c"]], (entity["r"],)), None))
         elif kind == "point":
             curves.append((key, (points[entity["p"]],), None))
+        elif kind == "spline":
+            controls = tuple(points[pid] for pid in entity["pts"])
+            key += bool(entity.get("poles")), bool(entity.get("closed")), len(controls)
+            curves.append((key, controls, None))
         else:
             raise ValueError(f"Unsupported editing fixture entity {kind}")
     return curves

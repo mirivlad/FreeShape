@@ -918,7 +918,13 @@ try {
  await page.locator("#sk-spline-closed").check();await page.locator("#sk-spline-done").click();await objects(1);
  const poleSpline=Object.values((await finishDrawing()).entities)[0];assert(poleSpline.poles&&poleSpline.closed);
  assert.equal(poleSpline.pts.length,3);
- console.log("PASS closed control-point spline saves its poles");
+ await startDrawing("spline_cp");
+ assert(!(await page.locator("#sk-spline-closed").isChecked()));
+ await conAt(-16,-5,true);await conAt(-6,10,true);await conAt(7,-4,true);
+ await page.keyboard.press("Enter");await objects(1);
+ const openPoleSpline=Object.values((await finishDrawing()).entities)[0];
+ assert(openPoleSpline.poles&&!openPoleSpline.closed);
+ console.log("PASS closed control-point spline saves its poles and the next sketch starts open");
 
  await startDrawing("ellipse_arc");
  for(const p of [[-11,0],[1,0],[-11,5],[5,0],[-11,8]])await conAt(...p,true);
