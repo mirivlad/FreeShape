@@ -654,7 +654,7 @@ def parse_dimension(value,kind):
     val=parse_number(value,angle=kind=="angle",variables=draft["variables"])
     if val is None:
         raise ValueError("Invalid expression or unknown variable")
-    val=number(val,1e-8)
+    val=number(val,0 if kind=="angle" else 1e-8)
     if kind=="angle" and val>180:
         raise ValueError("Angle must not exceed 180 degrees")
     return val,value

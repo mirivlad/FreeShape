@@ -1511,12 +1511,31 @@ try{
     const name=`C-angle-placement-${angle}-${side}`;
     await capture(name);
     await page.mouse.click(...cursor);
-    await page.locator("#dimension-overlay input").press("Escape");
+    const editor=page.locator("#dimension-overlay input");
+    const initial=Number(await editor.inputValue());
+    assert(Math.abs(initial-angle)<.5,{angle,initial});
+    const limit=angle===45?0:180;
+    if(side==="lower"){
+     await editor.fill(`${limit} deg`);
+     await editor.press("Enter");
+     await page.waitForFunction(value=>document.querySelector("#dimension-overlay button")?.textContent===`${value}°`,limit,{timeout:5000});
+     await capture(`C-angle-limit-${limit}`);
+    }else await editor.press("Escape");
     await page.locator("#sk-finish-toolbar").click();await cv.waitFor({state:"hidden"});
     const sketch=JSON.parse(await saveDocument()).features.at(-1).params.sketch;
     const dimension=sketch.constraints.find(c=>c.type==="angle");
-    assert(Math.abs(dimension.value-angle)<.5,dimension);
-    results[name]={value:dimension.value,pos:dimension.pos};
+    if(side==="lower"){
+     assert.equal(dimension.value,limit);
+     const [a,b]=dimension.refs.map(id=>{
+      const {p1,p2}=sketch.entities[id],start=sketch.points[p1],end=sketch.points[p2];
+      return [end[0]-start[0],end[1]-start[1]];
+     });
+     assert(Math.min(Math.hypot(...a),Math.hypot(...b))>5);
+     const measured=Math.atan2(Math.abs(a[0]*b[1]-a[1]*b[0]),a[0]*b[0]+a[1]*b[1])*180/Math.PI;
+     assert(Math.abs(measured-limit)<.0001,{limit,measured});
+     results[`C-angle-limit-${limit}`]={value:dimension.value,pos:dimension.pos};
+    }else assert(Math.abs(dimension.value-angle)<.5,dimension);
+    results[name]={value:initial,pos:dimension.pos};
    }
   }
   return results;

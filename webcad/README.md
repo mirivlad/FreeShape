@@ -566,3 +566,8 @@ The Dimension tool measures pointer distance in screen pixels when picking
 model points and edges. The paired Qt and Chromium audit selects a corner
 and an edge after tilting the sketch and verifies a 12 mm dimension and its
 separate undo and redo steps.
+
+## 0.4.1-preview.41 — 0° angular dimensions
+
+Angular dimensions accept 0°. The paired Qt and Chromium audit edits angles
+to 0° and 180°, then measures the saved lines to verify their directions.

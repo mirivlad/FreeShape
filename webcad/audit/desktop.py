@@ -1870,12 +1870,34 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 name = f"C-angle-placement-{angle}-{side}"
                 capture(name)
                 click_at(position)
-                QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
+                editor = window.sketcher._editor
+                initial = window.sketcher.sk.constraints[-1]["value"]
+                assert abs(initial - angle) < .5, (angle, initial)
+                limit = 0 if angle == 45 else 180
+                if side == "lower":
+                    type_value(editor, f"{limit} deg")
+                    QTest.keyClick(editor, Qt.Key_Return)
+                    capture(f"C-angle-limit-{limit}")
+                else:
+                    QTest.keyClick(editor, Qt.Key_Escape)
                 dialog_action("ok")
                 sketch = window.doc.features[-1]["params"]["sketch"]
                 dimension = next(c for c in sketch["constraints"] if c["type"] == "angle")
-                assert abs(dimension["value"] - angle) < .5, dimension
-                results[name] = {"value": dimension["value"], "pos": dimension["pos"]}
+                if side == "lower":
+                    assert dimension["value"] == limit, dimension
+                    vectors = []
+                    for ref in dimension["refs"]:
+                        line = sketch["entities"][ref]
+                        start, end = (sketch["points"][line[key]] for key in ("p1", "p2"))
+                        vectors.append([b - a for a, b in zip(start, end)])
+                    a, b = vectors
+                    assert min(math.hypot(*a), math.hypot(*b)) > 5
+                    measured = math.degrees(math.atan2(abs(a[0] * b[1] - a[1] * b[0]), a[0] * b[0] + a[1] * b[1]))
+                    assert abs(measured - limit) < .0001, (limit, measured)
+                    results[f"C-angle-limit-{limit}"] = {"value": dimension["value"], "pos": dimension["pos"]}
+                else:
+                    assert abs(dimension["value"] - angle) < .5, dimension
+                results[name] = {"value": initial, "pos": dimension["pos"]}
         return results
 
     def ellipse_radius():
