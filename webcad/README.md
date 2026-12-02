@@ -618,3 +618,9 @@ Split and Extend pick the nearest sketch curve before checking its type.
 A click on a circle near a line reports that the operation does not support
 the circle and leaves the sketch intact. Directly picking the line still
 splits or extends it.
+
+## 0.4.1-preview.49 — offset curve selection
+
+Offset previews and selects the nearest curve when a standalone sketch point
+is also under the pointer. The paired audit covers this selection and a
+3 mm offset of a chain containing a line and an arc.

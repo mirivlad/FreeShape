@@ -48,6 +48,8 @@
   {"tool":"offset", "id":"offset-closed-outward", "stage":"D", "setup":[{"tool":"rect","points":[[-21,-13],[11,7]]}], "points":[[-8,-13]], "parameters":[["value","3"]], "type":"line", "count":8},
   {"tool":"offset", "id":"offset-closed-inward", "stage":"D", "setup":[{"tool":"rect","points":[[-21,-13],[11,7]]}], "points":[[-8,-13]], "parameters":[["value","-3"]], "type":"line", "count":8},
   {"tool":"offset", "id":"offset-open-chain", "stage":"D", "setup":[{"tool":"line","points":[[-25,-10],[-8,-10]]},{"tool":"line","points":[[-8,-10],[-8,10]]}], "points":[[-16,-10]], "parameters":[["value","3"]], "type":"line", "count":4},
+  {"tool":"offset", "id":"offset-near-point", "stage":"D", "setup":[{"tool":"point","points":[[-4,10]]},{"tool":"line","points":[[-23,10.7],[22,10.7]]}], "points":[[-4,10]], "parameters":[["value","3"]], "type":"line", "count":2},
+  {"tool":"offset", "id":"offset-joined-line-and-arc", "stage":"D", "setup":[{"tool":"line","points":[[-22,-8],[-6,-8]]},{"tool":"arc","qtTool":"arc3","points":[[-6,-8],[10,8],[5.314,-3.314]]}], "points":[[-14,-8]], "parameters":[["value","3"]], "type":"arc", "count":2},
   {"tool":"slot", "stage":"D", "points":[[-17,-8],[13,-8]], "parameters":[["value","4"]], "type":"arc", "count":2},
   {"tool":"sk_mirror", "stage":"D", "setup":[{"tool":"circle","points":[[-20,0],[-15,0]]},{"tool":"line","points":[[0,-20],[0,20]],"construction":true}], "select":[[-15,0]], "points":[[0,10]], "type":"circle", "count":2},
   {"tool":"sk_lpattern", "stage":"D", "setup":[{"tool":"circle","points":[[-20,0],[-15,0]]},{"tool":"line","points":[[0,-20],[0,20]],"construction":true}], "select":[[-15,0]], "points":[[0,10]], "parameters":[["count","3"],["spacing","12"]], "type":"circle", "count":3},

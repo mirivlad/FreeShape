@@ -237,17 +237,20 @@ export class SketchEditor {
  dimensionNumber(v,kind){const factor=kind==="angle"?1:({mm:1,cm:10,m:1000,in:25.4,ft:304.8})[this.state.units]||1;return Number((v/factor).toFixed(8));}
  dimensionText(c,includeUnit=true){const prefix=c.type==="radius"?"R":c.type==="diameter"?"⌀":"",unit=c.type==="angle"?"°":includeUnit?" "+this.state.units:"";return prefix+this.dimensionNumber(c.value,c.type)+unit;}
  opClick(q,e){
-  const tool=this.tool,{entities,points}=this.state.draft,pid=this.pickPoint(q),eid=this.pick(q,x=>!x.helper),ids=[...this.selection].filter(id=>entities[id]);
+  const tool=this.tool,{entities,points}=this.state.draft;
   const length=(key,label,v)=>({key,label:label+" ("+(this.state.units||"mm")+")",value:this.dimensionNumber(v),kind:"length"});
+  if(tool==="offset"){
+   const eid=this.curveTarget(q);
+   if(eid)this.startOperation({tool,id:eid},q,[length("value","Смещение (±)",this.nice())]);
+   return;
+  }
+  const pid=this.pickPoint(q),eid=this.pick(q,x=>!x.helper),ids=[...this.selection].filter(id=>entities[id]);
   const field=(key,label,value,kind="number")=>({key,label,value,kind});
   if(tool==="sk_fillet"||tool==="sk_chamfer"){
    if(!pid)return;
    const ls=Object.values(entities).filter(x=>x.type==="line"&&(x.p1===pid||x.p2===pid));
    const short=Math.min(...ls.map(x=>distance(points[x.p1],points[x.p2])),ls.length?Infinity:10);
    this.startOperation({tool,id:pid},points[pid],[length("value",tool==="sk_fillet"?"Радиус скругления":"Расстояние фаски",Math.min(this.nice(),short*.3))]);return;
-  }
-  if(tool==="offset"){
-   if(eid)this.startOperation({tool,id:eid},q,[length("value","Смещение (±)",this.nice())]);return;
   }
   if(tool==="slot"){
    const h=this.snap(q,e.shiftKey),p={uv:h.uv,ref:h.ref,alignments:h.alignments,relation:h.relation,free:e.shiftKey||!$("sk-snap-enabled").checked};
@@ -390,10 +393,11 @@ export class SketchEditor {
   if(redraw){this.canvas.focus();this.draw();}
  }
  modifying(){return ["trim","split","extend"].includes(this.tool);}
+ curveTarget(q){return this.pick(q,e=>!e.helper&&e.type!=="point");}
  modTarget(q){
   if(this.tool==="trim")return this.pick(q,e=>!e.helper&&["line","arc","circle","ellipse","ellipse_arc","spline"].includes(e.type));
   // Resolve the closest curve before checking whether the operation supports it.
-  return this.pick(q,e=>!e.helper&&e.type!=="point");
+  return this.curveTarget(q);
  }
  startPolygon(args){
   this.pendingPolygon={...args,sides:this.polygonCount};
@@ -864,6 +868,8 @@ export class SketchEditor {
    const hit=this.dimensionHit(q,e);this.mouse={uv:q,ref:typeof hit==="string"?{id:hit}:hit};
   }else if(this.tool==="select"){
    this.mouse={uv:q,ref:{id:this.pickPoint(q)||this.pick(q)}};
+  }else if(this.tool==="offset"){
+   this.mouse={uv:q,ref:{id:this.curveTarget(q)}};
   }else if(editTools.has(this.tool)&&this.tool!=="slot"){
    this.mouse={uv:q,ref:{id:["sk_fillet","sk_chamfer"].includes(this.tool)?this.pickPoint(q):this.pick(q,x=>!x.helper)||this.pickPoint(q)}};
   }else if(this.modifying()){
