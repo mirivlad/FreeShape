@@ -390,7 +390,11 @@ export class SketchEditor {
   if(redraw){this.canvas.focus();this.draw();}
  }
  modifying(){return ["trim","split","extend"].includes(this.tool);}
- modTarget(q){const types=this.tool==="trim"?["line","arc","circle","ellipse","ellipse_arc","spline"]:["line","arc"];return this.pick(q,e=>!e.helper&&types.includes(e.type));}
+ modTarget(q){
+  if(this.tool==="trim")return this.pick(q,e=>!e.helper&&["line","arc","circle","ellipse","ellipse_arc","spline"].includes(e.type));
+  // Resolve the closest curve before checking whether the operation supports it.
+  return this.pick(q,e=>!e.helper&&e.type!=="point");
+ }
  startPolygon(args){
   this.pendingPolygon={...args,sides:this.polygonCount};
   const panel=$("sk-polygon-options"),input=$("sk-sides");
@@ -1177,8 +1181,10 @@ export class SketchEditor {
   for(const [id,p] of Object.entries(points)){const [x,y]=this.screen(p),size=this.selection.has(id)||highlighted.has(id)?9:pointEntities.has(id)?7:5;c.fillStyle=geometryColor(id);c.fillRect(x-size/2,y-size/2,size,size);}
   if(this.modifying()&&this.mouse?.ref?.id){
    const e=entities[this.mouse.ref.id],q=this.mouse.uv;
-   if(this.tool==="split"){const curve=this.curves().find(v=>v.id===this.mouse.ref.id);if(curve){const p=this.screen(project(curve,q));c.strokeStyle="#e89116";c.lineWidth=2;c.beginPath();c.arc(...p,5,0,tau);c.stroke();}}
-   if(this.tool==="extend"){const p=points[e.p1],r=points[e.p2],end=distance(p,q)<distance(r,q)?p:r;c.strokeStyle="#e89116";c.lineWidth=2;c.beginPath();c.arc(...this.screen(end),6,0,tau);c.stroke();}
+   if(e.type==="line"||e.type==="arc"){
+    if(this.tool==="split"){const curve=this.curves().find(v=>v.id===this.mouse.ref.id);if(curve){const p=this.screen(project(curve,q));c.strokeStyle="#e89116";c.lineWidth=2;c.beginPath();c.arc(...p,5,0,tau);c.stroke();}}
+    if(this.tool==="extend"){const p=points[e.p1],r=points[e.p2],end=distance(p,q)<distance(r,q)?p:r;c.strokeStyle="#e89116";c.lineWidth=2;c.beginPath();c.arc(...this.screen(end),6,0,tau);c.stroke();}
+   }
   }
   this.drawDimensions();
   this.drawConstraintBadges();

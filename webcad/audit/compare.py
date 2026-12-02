@@ -165,6 +165,11 @@ def compare(output):
         for key in ("start", "end"):
             assert math.dist(qt[key], web[key]) < .3, (key, qt, web)
         lines += ["", "Both slots use the sketch point and the intersection of its horizontal guide with the model edge. Width is 6 mm."]
+    if "overlapping_sketch_curves" in desktop or "overlapping_sketch_curves" in browser:
+        qt, web = desktop["overlapping_sketch_curves"], browser["overlapping_sketch_curves"]
+        assert geometry_matches(qt, web)
+        assert Counter(c["type"] for c in qt["constraints"]) == Counter(c["type"] for c in web["constraints"])
+        lines += ["", "Split and Extend reject the closer circle and apply to the line when it is clicked directly."]
     for key, label, expected in (("ellipse_radius", "Ellipse", 8), ("ellipse_arc_radius", "Ellipse arc", 10)):
         if key in desktop or key in browser:
             qt, web = desktop[key], browser[key]

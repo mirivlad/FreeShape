@@ -1861,6 +1861,42 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         assert radius == 3 and abs(a[1]-b[1]) < .02 and abs(b[0]-40) < 1e-6
         return {"start": a, "end": b, "width": 2*radius}
 
+    def overlapping_sketch_curves():
+        new_document()
+        sketch_setup()
+        for tool, points in (
+            ("line", ((-23, 10.7), (22, 10.7))),
+            ("circle", ((-4, -2), (8, -2))),
+            ("line", ((29, 3), (29, 18))),
+        ):
+            activate_tool(tool)
+            for point in points:
+                click_at(point)
+            if window.sketcher._editor:
+                QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
+        sk = window.sketcher.sk
+        for tool, point, rejected in (
+            ("split", (-4, 10), True),
+            ("extend", (20, 10.7), False),
+            ("extend", (-4, 10), True),
+            ("split", (14, 10.7), False),
+        ):
+            activate_tool(f"sk_{tool}")
+            target = pixel(point)
+            QTest.mouseMove(view, target)
+            if rejected:
+                before = sk.to_dict()
+                capture(f"D-{tool}-overlapping-circle-hover")
+            QTest.mouseClick(view, Qt.LeftButton, pos=target)
+            if rejected:
+                assert sk.to_dict() == before, tool
+                assert window.sketcher._flashing, tool
+                capture(f"D-{tool}-overlapping-circle-rejected")
+        assert sum(e["type"] == "line" for e in sk.entities.values()) == 3
+        assert sum(c["type"] == "point_on" for c in sk.constraints) == 1
+        dialog_action("ok")
+        return window.doc.features[-1]["params"]["sketch"]
+
     def model_edge_dimension(raised=False):
         stage = "C-raised-model-edge" if raised else "C-model-edge"
         data = json.loads(Path(__file__).with_name("stop_slab.fshape").read_text(encoding="utf-8"))
@@ -2379,6 +2415,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     if edit_only:
         data = {"actions": actions, "drawing": drawing_cases(), "click_away": click_away(),
                 "slot_model_guide": slot_model_guide(),
+                "overlapping_sketch_curves": overlapping_sketch_curves(),
                 "valid_gl": view.isValid(),
                 "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -2536,6 +2573,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     assert not window.doc.features
     data["drawing"] = drawing_cases()
     data["slot_model_guide"] = slot_model_guide()
+    data["overlapping_sketch_curves"] = overlapping_sketch_curves()
     data["click_away"] = click_away()
     data["projects"] = projects()
     data["plate"] = mounting_plate()

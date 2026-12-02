@@ -611,3 +611,10 @@ The first slot center anchors the guide for the second. Snapping to a model
 edge near that guide puts the second center at their intersection. The paired
 audit checks the shared sketch point, width and model attachment through undo
 and redo.
+
+## 0.4.1-preview.48 — curve selection for split and extend
+
+Split and Extend pick the nearest sketch curve before checking its type.
+A click on a circle near a line reports that the operation does not support
+the circle and leaves the sketch intact. Directly picking the line still
+splits or extends it.
