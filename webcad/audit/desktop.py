@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QDialogButtonBox, QDoubl
 
 from freeshape.__main__ import _snapshot
 from freeshape import kernel as K
-from freeshape.i18n import initialize
+from freeshape.i18n import initialize, tr
 from freeshape.ui.mainwindow import MainWindow, ROLE_ID
 
 
@@ -1763,6 +1763,70 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         return {"start": coords[start_id], "end": coords[line["p2"]], "corner": coords[corner_id],
                 "edge": coords[edge_id], "free": coords[free_id], "shift_disables_snap": shift_disables_snap}
 
+    def snap_settings_cases():
+        menu = next((m for m in window.findChildren(QMenu) if m.title() == tr("Smart snapping")), None)
+        if menu is None:
+            return None
+        sensitivity = next(a.menu() for a in menu.actions() if a.menu() and a.text() == tr("Snap sensitivity"))
+        levels = {a.text(): a for a in sensitivity.actions()}
+        special = next(a for a in menu.actions() if a.text() == tr("Special points"))
+
+        def draw_line(start, end, offset=0):
+            activate_tool("line")
+            click_at(start)
+            target = pixel(end) + QPoint(offset, 0)
+            QTest.mouseMove(view, target)
+            QTest.mouseClick(view, Qt.LeftButton, pos=target)
+            QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
+
+        results = {}
+        try:
+            for name, title, point_offset, guide_offset in (("low", "Low", 8, 6), ("medium", "Medium", 8, 6), ("high", "High", 10, 8)):
+                new_document()
+                sketch_setup()
+                levels[tr(title)].trigger()
+                draw_line((-22, -14), (10, -14))
+                activate_tool("point")
+                target = pixel((-6, -14)) - QPoint(0, point_offset)
+                QTest.mouseMove(view, target)
+                QTest.mouseClick(view, Qt.LeftButton, pos=target)
+                draw_line((16, 8), (16, -16), guide_offset)
+                capture(f"A-snap-sensitivity-{name}")
+                dialog_action("ok")
+                sketch = window.doc.features[-1]["params"]["sketch"]
+                point = next(e["p"] for e in sketch["entities"].values() if e["type"] == "point")
+                (source, _), (line_id, line) = ((i, e) for i, e in sketch["entities"].items() if e["type"] == "line")
+                midpoint = any(c["type"] == "midpoint" and c["refs"] == [point, source] for c in sketch["constraints"])
+                vertical = any(c["type"] == "vertical" and c["refs"] == [line_id] for c in sketch["constraints"])
+                assert midpoint == vertical == (name != "low"), sketch["constraints"]
+                if name == "low":
+                    assert all(point not in c["refs"] for c in sketch["constraints"]), sketch["constraints"]
+                results[name] = {"midpoint": midpoint, "vertical": vertical, "point": sketch["points"][point],
+                                 "end": sketch["points"][line["p2"]]}
+            data = json.loads(Path(__file__).with_name("stop_slab.fshape").read_text(encoding="utf-8"))
+            data["features"] = data["features"][:2]
+            filename = output / "snap-settings-box-qt.fshape"
+            filename.write_text(json.dumps(data), encoding="utf-8")
+            window.open_any(str(filename))
+            QTest.qWait(550)
+            assert not window.doc.errors and math.isclose(volume(), 12000)
+            sketch_setup()
+            assert levels[tr("High")].isChecked() and special.isChecked()
+            special.trigger()
+            activate_tool("point")
+            QTest.mouseClick(view, Qt.LeftButton, pos=pixel((40, 30)) + QPoint(5, 0))
+            capture("A-snap-special-points-disabled")
+            dialog_action("ok")
+            sketch = window.doc.features[-1]["params"]["sketch"]
+            point = next(e["p"] for e in sketch["entities"].values() if e["type"] == "point")
+            assert [c["type"] for c in sketch["constraints"]] == ["fix"]
+            results["corner"] = sketch["points"][point]
+            assert math.dist(results["corner"], (40, 30)) < 1e-6
+        finally:
+            levels[tr("Medium")].trigger()
+            special.setChecked(True)
+        return results
+
     def model_edge_dimension(raised=False):
         stage = "C-raised-model-edge" if raised else "C-model-edge"
         data = json.loads(Path(__file__).with_name("stop_slab.fshape").read_text(encoding="utf-8"))
@@ -2245,6 +2309,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 "sloped_face_sketch": sloped_face_sketch(), "sketch_orbit": orbit_in_sketch(),
                 "tilted_sketch_picking": tilted_sketch_picking(),
                 "tilted_sketch_snapping": tilted_sketch_snapping(),
+                "snap_settings": snap_settings_cases(),
                 "valid_gl": view.isValid(), "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
@@ -2458,6 +2523,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["sketch_orbit"] = sketch_orbit
     data["tilted_sketch_picking"] = tilted_sketch_picking()
     data["tilted_sketch_snapping"] = tilted_sketch_snapping()
+    data["snap_settings"] = snap_settings_cases()
     data["variables"] = variable_cases()
     data["manual_constraints"] = manual_constraints()
     data["manual_dimensions"] = dimension_cases()

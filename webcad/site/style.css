@@ -65,6 +65,8 @@
 #sketch-canvas:focus{outline:none}
 #model-origin{position:absolute;top:0;left:0;width:60px;height:60px;z-index:2;pointer-events:none}
 #sketch-panel{width:260px}#sketch-panel .dialog-head{margin-bottom:6px}#sk-title{flex:1}
+#sk-snap-settings .snap-sensitivity{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px}
+#sk-snap-sensitivity{width:auto;margin:0}
 .dialog-icon{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:50%;font-size:17px;font-weight:600}
 .dialog-icon.accept{color:#2e9e44}.dialog-icon.cancel{color:#d93025}
 .dialog-icon.accept:hover:not(:disabled){background:#e6f4e9}.dialog-icon.cancel:hover:not(:disabled){background:#fbe7e5}

@@ -78,6 +78,21 @@ export class SketchEditor {
    this.draw();});
   this.canvas.addEventListener("wheel",e=>this.wheel(e),{passive:false});
   new ResizeObserver(()=>{if(this.active)this.resize();}).observe(this.canvas);
+  const snapOptions=[...$("sk-snap-settings").querySelectorAll('input[type="checkbox"], select')];
+  const snapStorageKey="freeshape.sketch.snap";
+  try{
+   const saved=JSON.parse(localStorage.getItem(snapStorageKey))||{};
+   for(const option of snapOptions){
+    const value=saved[option.id];
+    if(option.type==="checkbox"){
+     if(typeof value==="boolean")option.checked=value;
+    }else if([...option.options].some(item=>item.value===value))option.value=value;
+   }
+  }catch{}
+  $("sk-snap-settings").addEventListener("change",()=>{
+   const values=Object.fromEntries(snapOptions.map(option=>[option.id,option.type==="checkbox"?option.checked:option.value]));
+   try{localStorage.setItem(snapStorageKey,JSON.stringify(values));}catch{}
+  });
   for(const b of document.querySelectorAll("[data-tool],[data-tool-current]"))b.onclick=()=>{
    this.setTool(b.dataset.toolCurrent||b.dataset.tool);this.canvas.focus({preventScroll:true});
   };
@@ -511,18 +526,22 @@ export class SketchEditor {
  }
  snap(q,shift=false,hover=false){
   if(shift||!$("sk-snap-enabled").checked)return {uv:q};
-  const {points,entities}=this.state.draft,tol=9,gt=7,cands=[],curves=this.curves(),near=[],models=this.state.model_edges||[];
+  const {points,entities}=this.state.draft,tol=Number($("sk-snap-sensitivity").value),gt=7;
+  const curveTolerance=7;
+  const cands=[],curves=this.curves(),near=[],models=this.state.model_edges||[];
   const cursor=this.screen(q),screenDistance=p=>distance(cursor,this.screen(p));
   const usePoints=$("sk-snap-points").checked,useGuides=$("sk-snap-guides").checked,useRelations=$("sk-snap-relations").checked;
   const offer=(p,ref,label,rank=1)=>{const d=screenDistance(p);if(d<=tol)cands.push({uv:p,ref,label,rank,d});};
   const acquire=h=>{if(hover)this.rememberSnap(h,curves);return h;};
-  for(const [id,p] of Object.entries(points))offer(p,{kind:"point",id},id==="origin"?"Начало координат":"Точка",0);
-  const direct=cands.filter(c=>c.rank===0).sort((a,b)=>a.d-b.d)[0];if(direct)return acquire(direct);
+  const id=this.pickPoint(q);
+  if(id)return acquire({uv:points[id],ref:{kind:"point",id},label:id==="origin"?"Начало координат":"Точка"});
   for(const c of curves){
    const p=project(c,q);
    if(contains(c,p)){
-    const d=this.projection?this.state.curves[c.id]?.reduce((best,path)=>this.pathHit(cursor,path,best)?.d??best,tol):screenDistance(p);
-    if(d<tol){near.push(c);cands.push({uv:p,ref:{kind:"on",id:c.id},label:"Точка на кривой",rank:6,d});}
+    const paths=this.state.curves[c.id]||[];
+    const d=this.projection?paths.reduce((best,path)=>this.pathHit(cursor,path,best)?.d??best,Math.max(tol,curveTolerance)):screenDistance(p);
+    if(d<tol)near.push(c);
+    if(d<curveTolerance)cands.push({uv:p,ref:{kind:"on",id:c.id},label:"Точка на кривой",rank:6,d});
    }
    if(!usePoints)continue;
    if(c.kind==="line"){if(!entities[c.id].helper)offer(add(c.a,sub(c.b,c.a),.5),{kind:"mid",id:c.id},"Середина",2);}
@@ -534,7 +553,7 @@ export class SketchEditor {
   for(const [id,paths] of Object.entries(this.state.curves)){
    if(!["ellipse","ellipse_arc"].includes(entities[id].type))continue;
    for(const path of paths){
-    const hit=this.pathHit(cursor,path,tol);
+    const hit=this.pathHit(cursor,path,9);
     if(hit){const a=path[hit.index-1],b=path[hit.index];cands.push({uv:add(a,sub(b,a),hit.t),ref:{kind:"on",id},label:"Точка на эллипсе",rank:6,d:hit.d});}
    }
   }
@@ -560,10 +579,8 @@ export class SketchEditor {
    }
   }
   if(exact&&!(exact.ref.kind==="quadrant"&&tang&&tang.d<exact.d))return acquire(exact);
-  if(usePoints){
-   const mp=[];for(const m of models)m.points.forEach((p,i)=>{const d=screenDistance(p.uv);if(d<=tol)mp.push({uv:p.uv,ref:{kind:"model_point",id:m.id,index:i},label:p.label,d});});
-   if(mp.length)return mp.sort((a,b)=>a.d-b.d)[0];
-  }
+  const modelPoint=this.modelPointHit(cursor);
+  if(modelPoint)return modelPoint;
   if(tang)return tang;
   const on=cands.filter(c=>c.rank===6).sort((a,b)=>a.d-b.d)[0];
   if(hover&&on)this.rememberSnap(on,curves);
@@ -579,7 +596,7 @@ export class SketchEditor {
     if(Math.hypot(...delta)<=12)continue;
     const dh=Math.abs(cross(h,delta))/hLen,dv=Math.abs(cross(v,delta))/vLen;
     const axis=dh<=dv?"horizontal":"vertical",k=axis==="horizontal"?1:0,d=Math.min(dh,dv);
-    if(d<=gt&&(!guides[axis]||d<guides[axis].d))guides[axis]={src,uv,k,d};
+    if(d<=gt*tol/9&&(!guides[axis]||d<guides[axis].d))guides[axis]={src,uv,k,d};
    }
   }
   const gs=Object.entries(guides),guided=[...q],alignments=[],guideLines=[];
@@ -630,6 +647,16 @@ export class SketchEditor {
   }
   return best;
  }
+ modelPointHit(cursor){
+  let best,nearest=10;
+  for(const item of this.state.model_edges||[]){
+   for(const [index,p] of item.points.entries()){
+    const d=distance(cursor,this.screen(p.uv));
+    if(d<nearest){best={uv:p.uv,ref:{kind:"model_point",id:item.id,index},label:p.label};nearest=d;}
+   }
+  }
+  return best;
+ }
  pathHit(cursor,path,limit){
   if(path.length<2)return;
   let a=this.screen(path[0]),hit;
@@ -668,15 +695,8 @@ export class SketchEditor {
   if(this.dimensionPicks.length>=2){this.pickModelEdge(null);return;}
   const id=this.pickPoint(q)||this.pick(q,e=>!e.model_snap);
   if(id){this.pickModelEdge(null);return id;}
-  const cursor=this.screen(q);
-  let point,pointDistance=10;
-  for(const item of this.state.model_edges||[]){
-   for(const [index,p] of item.points.entries()){
-    const d=distance(cursor,this.screen(p.uv));
-    if(d<pointDistance){point={kind:"model_point",id:item.id,index};pointDistance=d;}
-   }
-  }
-  if(point){this.pickModelEdge(null);return point;}
+  const point=this.modelPointHit(this.screen(q));
+  if(point){this.pickModelEdge(null);return point.ref;}
   const edge=this.pickModelEdge(event);
   if(edge)return {...edge,uv:q,pixels:(this.projection||[1,0,0,-1]).map(v=>v*this.scale)};
  }

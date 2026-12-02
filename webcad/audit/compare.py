@@ -101,6 +101,22 @@ def compare(output):
             lines.append("Shift leaves the final point free in both workbenches.")
         else:
             lines.append("Chromium leaves the final point free with Shift. The reference Qt revision still snaps it to the edge.")
+    if browser.get("snap_settings"):
+        web = browser["snap_settings"]
+        assert not web["low"]["midpoint"] and not web["low"]["vertical"]
+        assert web["medium"]["midpoint"] and web["medium"]["vertical"]
+        assert web["high"]["midpoint"] and web["high"]["vertical"]
+        assert math.dist(web["corner"], (40, 30)) < 1e-6
+        qt = desktop.get("snap_settings")
+        if qt:
+            for name in ("low", "medium", "high"):
+                assert qt[name]["midpoint"] == web[name]["midpoint"] and qt[name]["vertical"] == web[name]["vertical"]
+                for key in ("point", "end"):
+                    assert math.dist(qt[name][key], web[name][key]) < .3, (name, key, qt, web)
+            assert math.dist(qt["corner"], web["corner"]) < 1e-6
+            lines += ["", "Qt and Chromium match at all three snap sensitivities and retain model corners with special points off."]
+        else:
+            lines += ["", "Chromium retains snap settings after reload. The reference Qt revision predates these settings."]
     if "chamfer_modes" in desktop or "chamfer_modes" in browser:
         lines += ["", "## Chamfer modes", "", "| Mode | Qt, mm³ | Chromium, mm³ | Field order |",
                   "| --- | --- | --- | --- |"]

@@ -598,3 +598,9 @@ audit creates a line from an existing sketch point, follows a vertical guide
 and snaps new points to a model corner and edge after tilting the sketch.
 It also checks which model edge is selected when two projections coincide
 and the front part is hidden or visible.
+
+## 0.4.1-preview.46 — sketch snap sensitivity
+
+Smart snapping offers low, medium and high sensitivity and remembers the
+settings after a page reload. The special-points setting controls targets such
+as midpoints. Model corners remain available when that setting is off.
