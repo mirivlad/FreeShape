@@ -1439,6 +1439,7 @@ try{
   await page.mouse.click(x+5,y);await waitSketchRevision(before);
   await capture("A-snap-special-points-disabled");
   await sensitivity.selectOption("9");await special.check();
+  await panel.locator("summary").click();
   await page.locator("#sk-finish-toolbar").click();await cv.waitFor({state:"hidden"});
   const sketch=JSON.parse(await saveDocument()).features.at(-1).params.sketch;
   const point=Object.values(sketch.entities).find(e=>e.type==="point").p;
