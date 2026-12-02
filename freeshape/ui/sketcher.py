@@ -2607,41 +2607,8 @@ class Sketcher:
             GL.glDisable(GL.GL_TEXTURE_2D)
 
     def _trim(self, eid, uv):
-        """Trim a line segment back to its neighbouring intersections with other curves."""
-        sk = self.sk
-        e = sk.entities[eid]
-        if e["type"] != "line":
-            # whole circle / arc: just delete it
-            self.push_undo()
-            sk.delete([eid])
-            self.changed(True)
-            return
-        a, b = sk.P(e["p1"]), sk.P(e["p2"])
-        d = b - a
-        ts = []
-        for oid, o in sk.entities.items():
-            if oid == eid or o["type"] == "point":
-                continue
-            for t in _intersections_with_line(sk, oid, a, b):
-                if 1e-6 < t < 1 - 1e-6:
-                    ts.append(t)
-        t_click = float(np.clip(((uv - a) @ d) / max(d @ d, 1e-12), 0, 1))
-        lo = max([t for t in ts if t < t_click], default=0.0)
-        hi = min([t for t in ts if t > t_click], default=1.0)
         self.push_undo()
-        p1, p2 = e["p1"], e["p2"]
-        cons = e.get("construction", False)
-        sk.delete([eid])
-        if lo > 1e-6:
-            q = sk.add_point(*(a + lo * d))
-            if p1 not in sk.points:
-                p1 = sk.add_point(*a)
-            sk.add_line(p1, q, cons)
-        if hi < 1 - 1e-6:
-            q = sk.add_point(*(a + hi * d))
-            if p2 not in sk.points:
-                p2 = sk.add_point(*b)
-            sk.add_line(q, p2, cons)
+        OPS.trim(self.sk, eid, uv)
         self.changed(True)
 
     # ================================================================== drawing
@@ -3328,43 +3295,3 @@ def _arc_pts(c, p1, p2, n=64):
         a2 += 2 * math.pi
     a = np.linspace(a1, a2, n)
     return c + r * np.c_[np.cos(a), np.sin(a)]
-
-
-def _intersections_with_line(sk, oid, a, b):
-    """Parameters t in [0,1] along segment a->b where entity oid crosses it."""
-    o = sk.entities[oid]
-    d = b - a
-    out = []
-    if o["type"] == "line":
-        c, e = sk.P(o["p1"]), sk.P(o["p2"])
-        f = e - c
-        den = d[0] * f[1] - d[1] * f[0]
-        if abs(den) < 1e-12:
-            return out
-        w = c - a
-        t = (w[0] * f[1] - w[1] * f[0]) / den
-        s = (w[0] * d[1] - w[1] * d[0]) / den
-        if -1e-9 <= s <= 1 + 1e-9:
-            out.append(t)
-    elif o["type"] in ("circle", "arc"):
-        c = sk.P(o["c"])
-        r = sk.radius(oid)
-        f = a - c
-        A = d @ d
-        B = 2 * f @ d
-        C = f @ f - r * r
-        disc = B * B - 4 * A * C
-        if disc < 0 or A < 1e-12:
-            return out
-        for sgn in (-1, 1):
-            t = (-B + sgn * math.sqrt(disc)) / (2 * A)
-            pt = a + t * d
-            if o["type"] == "arc":
-                a1, a2 = sk.arc_angles(oid)
-                ang = math.atan2(pt[1] - c[1], pt[0] - c[0])
-                while ang < a1:
-                    ang += 2 * math.pi
-                if ang > a2:
-                    continue
-            out.append(t)
-    return out

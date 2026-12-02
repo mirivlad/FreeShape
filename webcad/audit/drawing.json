@@ -40,6 +40,8 @@
   {"tool":"split", "qtTool":"sk_split", "stage":"D", "line":[[-20,-6],[20,-6]], "points":[[4,-6]], "type":"line", "count":2},
   {"id":"split-arc", "tool":"split", "qtTool":"sk_split", "stage":"D", "setup":[{"tool":"arc","qtTool":"arc3","points":[[-12,-8],[12,-8],[0,4]]}], "points":[[0,4]], "type":"arc", "count":2},
   {"tool":"trim", "stage":"D", "setup":[{"tool":"line","points":[[-25,-6],[16,-6]]},{"tool":"line","points":[[-8,-16],[-8,7]]}], "points":[[-19,-6]], "type":"line", "count":2},
+  {"tool":"trim", "id":"trim-nearer-circle", "stage":"D", "setup":[{"tool":"line","points":[[-23,10.7],[22,10.7]]},{"tool":"circle","points":[[-4,-2],[8,-2]]}], "points":[[-4,10]], "type":"line", "count":1},
+  {"tool":"trim", "id":"trim-between-ring-crossings", "stage":"D", "setup":[{"tool":"circle","points":[[-4,-2],[8,-2]]},{"tool":"line","points":[[-23,-2],[22,-2]]}], "points":[[-4,-2]], "type":"line", "count":2},
   {"tool":"extend", "qtTool":"sk_extend", "stage":"D", "setup":[{"tool":"line","points":[[-25,-6],[-14,-6]]},{"tool":"line","points":[[-8,-16],[-8,7]]}], "points":[[-15,-6]], "type":"line", "count":2},
   {"id":"extend-arc", "tool":"extend", "qtTool":"sk_extend", "stage":"D", "setup":[{"tool":"arc","qtTool":"arc3","points":[[-12,-8],[12,-8],[0,4]]},{"tool":"line","points":[[4,-16],[18,-16]]}], "points":[[12,-8]], "type":"arc", "count":1},
   {"tool":"sk_fillet", "stage":"D", "setup":[{"tool":"rect","points":[[-24,-12],[-4,8]]}], "points":[[-24,-12]], "parameters":[["value","3"]], "type":"arc", "count":1},

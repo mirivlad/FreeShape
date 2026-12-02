@@ -624,3 +624,12 @@ splits or extends it.
 Offset previews and selects the nearest curve when a standalone sketch point
 is also under the pointer. The paired audit covers this selection and a
 3 mm offset of a chain containing a line and an arc.
+
+## 0.4.1-preview.50 — trim and inline rejection
+
+The desktop and browser use the same trim operation. Surviving segments keep
+shared outer endpoints and the constraints that still refer to existing
+geometry. New cut endpoints remain free, as they do in the desktop editor.
+Trim also picks CAD text under the pointer when a line is nearby.
+Enter discards a rejected inline preview and closes the field, including when
+the calculation is still pending.

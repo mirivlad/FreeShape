@@ -170,6 +170,13 @@ def compare(output):
         assert geometry_matches(qt, web)
         assert Counter(c["type"] for c in qt["constraints"]) == Counter(c["type"] for c in web["constraints"])
         lines += ["", "Split and Extend reject the closer circle and apply to the line when it is clicked directly."]
+    if "offset_rejection" in desktop or "offset_rejection" in browser:
+        qt, web = desktop["offset_rejection"], browser["offset_rejection"]
+        assert geometry_matches(qt, web)
+        lines += ["", "Enter discards the rejected offset. Reselecting the circle and entering −2 mm commits one new circle."]
+    if "trim_text" in desktop or "trim_text" in browser:
+        assert geometry_matches(desktop["trim_text"], browser["trim_text"])
+        lines += ["", "Trim deletes the text under the pointer and leaves the nearby line intact through undo and redo."]
     for key, label, expected in (("ellipse_radius", "Ellipse", 8), ("ellipse_arc_radius", "Ellipse arc", 10)):
         if key in desktop or key in browser:
             qt, web = desktop[key], browser[key]
@@ -210,6 +217,8 @@ def compare(output):
         types = "Yes" if qt["types"] == web["types"] else f"Qt {dict(qt['types'])}, Web {dict(web['types'])}"
         constraints = ("Yes" if qt["constraints"] == web["constraints"]
                        else f"Qt {dict(qt['constraints'])}, Web {dict(web['constraints'])}")
+        if name.startswith("trim"):
+            assert constraints == "Yes", (name, constraints)
         geometry = "—"
         if "sketch" in qt and "sketch" in web:
             geometry = "Yes" if geometry_matches(qt["sketch"], web["sketch"]) else "Different"

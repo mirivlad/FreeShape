@@ -1,0 +1,33 @@
+{
+  "format": "freeshape",
+  "version": 2,
+  "name": "Text above sketch line",
+  "features": [
+    {
+      "id": "F1",
+      "type": "sketch",
+      "name": "Sketch 1",
+      "params": {
+        "plane": {"kind": "std", "name": "Top"},
+        "sketch": {
+          "points": {"origin": [0, 0], "p1": [10, 0], "p2": [0, 4], "p3": [30, 4]},
+          "entities": {
+            "l4": {"type": "line", "p1": "p2", "p2": "p3", "construction": false},
+            "t5": {
+              "type": "text",
+              "p": "p1",
+              "text": "HH",
+              "font": "Liberation Sans",
+              "size": 12,
+              "angle": 0,
+              "bold": false,
+              "italic": false,
+              "construction": false
+            }
+          },
+          "constraints": []
+        }
+      }
+    }
+  ]
+}

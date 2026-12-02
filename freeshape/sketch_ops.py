@@ -211,6 +211,81 @@ def polygon_angle(d, sides: int, inscribed=True, snap_deg=4.0):
     return math.radians(deg), None
 
 
+# --------------------------------------------------------------------------- trim
+
+def trim(sk: Sketch, eid: str, at) -> None:
+    """Remove a line interval bounded by its neighbouring crossings, or a whole curve."""
+    entity = sk.entities[eid]
+    if entity["type"] != "line":
+        sk.delete([eid])
+        return
+
+    p1, p2 = entity["p1"], entity["p2"]
+    start, end = sk.P(p1), sk.P(p2)
+    direction = end - start
+    crossings = []
+    for other in sk.entities:
+        if other != eid:
+            crossings.extend(t for t in _intersections_with_line(sk, other, start, end)
+                             if 1e-6 < t < 1 - 1e-6)
+    clicked = float(np.clip((np.asarray(at) - start) @ direction / max(direction @ direction, 1e-12), 0, 1))
+    before = max((t for t in crossings if t < clicked), default=0.0)
+    after = min((t for t in crossings if t > clicked), default=1.0)
+
+    construction = entity.get("construction", False)
+    sk.delete([eid])
+    if before > 1e-6:
+        cut = sk.add_point(*(start + before * direction))
+        if p1 not in sk.points:
+            p1 = sk.add_point(*start)
+        sk.add_line(p1, cut, construction)
+    if after < 1 - 1e-6:
+        cut = sk.add_point(*(start + after * direction))
+        if p2 not in sk.points:
+            p2 = sk.add_point(*end)
+        sk.add_line(cut, p2, construction)
+
+
+def _intersections_with_line(sk, oid, a, b):
+    """Parameters along the line a->b where entity oid crosses it."""
+    o = sk.entities[oid]
+    d = b - a
+    out = []
+    if o["type"] == "line":
+        c, e = sk.P(o["p1"]), sk.P(o["p2"])
+        f = e - c
+        den = d[0] * f[1] - d[1] * f[0]
+        if abs(den) < 1e-12:
+            return out
+        w = c - a
+        t = (w[0] * f[1] - w[1] * f[0]) / den
+        s = (w[0] * d[1] - w[1] * d[0]) / den
+        if -1e-9 <= s <= 1 + 1e-9:
+            out.append(t)
+    elif o["type"] in ("circle", "arc"):
+        c = sk.P(o["c"])
+        r = sk.radius(oid)
+        f = a - c
+        A = d @ d
+        B = 2 * f @ d
+        C = f @ f - r * r
+        disc = B * B - 4 * A * C
+        if disc < 0 or A < 1e-12:
+            return out
+        for sgn in (-1, 1):
+            t = (-B + sgn * math.sqrt(disc)) / (2 * A)
+            pt = a + t * d
+            if o["type"] == "arc":
+                a1, a2 = sk.arc_angles(oid)
+                ang = math.atan2(pt[1] - c[1], pt[0] - c[0])
+                while ang < a1:
+                    ang += 2 * math.pi
+                if ang > a2:
+                    continue
+            out.append(t)
+    return out
+
+
 # --------------------------------------------------------------------------- split
 
 def split(sk: Sketch, eid: str, at) -> list:

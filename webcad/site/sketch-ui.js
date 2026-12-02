@@ -356,7 +356,7 @@ export class SketchEditor {
    const r=await this.preview("sketch_operation_preview",args);
    if(this.opSession===s&&version===s.version){this.opView=r;s.valid=true;$("sk-op-error").textContent="";$("sk-op-apply").disabled=false;this.canvas.dataset.opPreview=String(Number(this.canvas.dataset.opPreview||0)+1);this.canvas.dataset.opEntities=String(Object.keys(r.draft.entities).length);this.draw();if(s.confirmation)this.confirmOperation(...s.confirmation);}
   }catch(e){if(this.opSession===s&&version===s.version){
-   if(s.confirmation?.[0]===false){this.cancelOperation();s.confirmation[1]?.(true);}
+   if(s.confirmation&&(s.inline||!s.confirmation[0])){this.cancelOperation();s.confirmation[1]?.(true);}
    else{this.opView=null;s.valid=false;$("sk-op-error").textContent=String(e);$("sk-op-apply").disabled=true;this.draw();}
   }}
   finally{this.opFlight=false;if(this.opSession&&this.opQueued)this.previewOperation();}
@@ -368,7 +368,7 @@ export class SketchEditor {
   const s=this.opSession;if(!s||this.busy)return;
   if(!s.valid){
    if(this.opFlight||this.opQueued)s.confirmation=[advance,after];
-   else if(!advance){this.cancelOperation();after?.(true);}
+   else if(s.inline||!advance){this.cancelOperation();after?.(true);}
    return;
   }
   s.confirmation=null;
@@ -395,7 +395,7 @@ export class SketchEditor {
  modifying(){return ["trim","split","extend"].includes(this.tool);}
  curveTarget(q){return this.pick(q,e=>!e.helper&&e.type!=="point");}
  modTarget(q){
-  if(this.tool==="trim")return this.pick(q,e=>!e.helper&&["line","arc","circle","ellipse","ellipse_arc","spline"].includes(e.type));
+  if(this.tool==="trim")return this.pick(q,e=>!e.helper&&["line","arc","circle","ellipse","ellipse_arc","spline","text"].includes(e.type));
   // Resolve the closest curve before checking whether the operation supports it.
   return this.curveTarget(q);
  }

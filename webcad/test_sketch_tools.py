@@ -243,8 +243,11 @@ class SketchTools(unittest.TestCase):
     def test_trim_between_intersections(self):
         result = self.draw("line", [(0, 0), (30, 0)])
         eid = next(iter(result["draft"]["entities"]))
+        bridge.call({"op": "sketch_constraint", "kind": "horizontal", "refs": [eid]})
         self.draw("line", [(10, -5), (10, 5)])
-        self.draw("line", [(20, -5), (20, 5)])
+        second = self.draw("line", [(20, -5), (20, 5)])["draft"]
+        cutter = next(reversed(second["entities"]))
+        before = bridge.call({"op": "sketch_constraint", "kind": "vertical", "refs": [cutter]})["draft"]
         result = self.modify("trim", eid, (15, 0))
         ents, pts = result["draft"]["entities"], result["draft"]["points"]
         self.assertEqual(len(ents), 4)
@@ -252,9 +255,10 @@ class SketchTools(unittest.TestCase):
         horizontal = sorted(tuple(sorted([pts[e["p1"]][0], pts[e["p2"]][0]]))
                             for e in ents.values() if abs(pts[e["p1"]][1]-pts[e["p2"]][1]) < 1e-6)
         self.assertEqual(horizontal, [(0, 10), (20, 30)])
-        self.assertEqual(sum(c["type"] == "point_on" for c in result["draft"]["constraints"]), 2)
-        self.assertEqual(len(bridge.call({"op": "sketch_undo"})["draft"]["entities"]), 3)
-        self.assertEqual(len(bridge.call({"op": "sketch_redo"})["draft"]["entities"]), 4)
+        expected = [c for c in before["constraints"] if eid not in c["refs"]]
+        self.assertEqual(result["draft"]["constraints"], expected)
+        self.assertEqual(bridge.call({"op": "sketch_undo"})["draft"], before)
+        self.assertEqual(bridge.call({"op": "sketch_redo"})["draft"], result["draft"])
 
     def test_trim_line_against_circle(self):
         result = self.draw("line", [(0, 0), (30, 0)])
@@ -265,6 +269,7 @@ class SketchTools(unittest.TestCase):
         intervals = sorted(tuple(sorted([pts[e["p1"]][0], pts[e["p2"]][0]]))
                            for e in result["draft"]["entities"].values() if e["type"] == "line")
         self.assertEqual(intervals, [(0, 10), (20, 30)])
+        self.assertEqual(result["draft"]["constraints"], [])
 
     def test_split_and_extend(self):
         result = self.draw("line", [(0, 0), (10, 0)])

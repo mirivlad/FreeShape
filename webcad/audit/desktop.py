@@ -727,6 +727,56 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             dialog_action("cancel")
         return results
 
+    def offset_rejection():
+        new_document()
+        sketch_setup()
+        activate_tool("circle")
+        click_at((-18, 0))
+        click_at((-12, 0))
+        if window.sketcher._editor:
+            QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
+        activate_tool("offset")
+        sketcher = window.sketcher
+        initial = sketcher.sk.to_dict()
+        undo_count = len(sketcher.undo_stack)
+        click_at((-12, 0))
+        editor = sketcher._editor
+        type_value(editor, -7)
+        assert "larger than the circle" in sketcher._prompt_label
+        capture("D-offset-limit-rejected")
+        QTest.keyClick(editor, Qt.Key_Return)
+        assert sketcher._editor is None
+        assert sketcher.sk.to_dict() == initial and len(sketcher.undo_stack) == undo_count
+        click_at((-12, 0))
+        editor = sketcher._editor
+        type_value(editor, -2)
+        QTest.keyClick(editor, Qt.Key_Return)
+        capture("D-offset-limit-recovered")
+        dialog_action("ok")
+        sketch = window.doc.features[-1]["params"]["sketch"]
+        radii = sorted(e["r"] for e in sketch["entities"].values() if e["type"] == "circle")
+        assert len(radii) == 2 and math.isclose(radii[1] - radii[0], 2)
+        return sketch
+
+    def trim_overlapping_text():
+        window.open_any(str(Path(__file__).with_name("trim_overlapping_text.fshape")))
+        choose_feature("F1", edit=True)
+        view.cam.scale = 1 / 7.5
+        view.update()
+        QTest.qWait(250)
+        activate_tool("trim")
+        target = pixel((15, 4.6))
+        QTest.mouseMove(view, target)
+        capture("D-trim-overlapping-text-hover")
+        QTest.mouseClick(view, Qt.LeftButton, pos=target)
+        assert list(window.sketcher.sk.entities) == ["l4"]
+        capture("D-trim-overlapping-text-result")
+        for action, expected in (("undo", {"l4", "t5"}), ("redo", {"l4"})):
+            QTest.mouseClick(toolbar(action), Qt.LeftButton)
+            assert window.sketcher.sk.entities.keys() == expected
+        dialog_action("ok")
+        return window.doc.features[-1]["params"]["sketch"]
+
     def extrude_targets():
         window.open_any(str(Path(__file__).with_name("stop_slab.fshape")))
         assert not window.doc.errors
@@ -2416,6 +2466,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         data = {"actions": actions, "drawing": drawing_cases(), "click_away": click_away(),
                 "slot_model_guide": slot_model_guide(),
                 "overlapping_sketch_curves": overlapping_sketch_curves(),
+                "offset_rejection": offset_rejection(), "trim_text": trim_overlapping_text(),
                 "valid_gl": view.isValid(),
                 "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -2575,6 +2626,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["slot_model_guide"] = slot_model_guide()
     data["overlapping_sketch_curves"] = overlapping_sketch_curves()
     data["click_away"] = click_away()
+    data["offset_rejection"] = offset_rejection()
+    data["trim_text"] = trim_overlapping_text()
     data["projects"] = projects()
     data["plate"] = mounting_plate()
     data["fillet_modes"] = fillet_modes()

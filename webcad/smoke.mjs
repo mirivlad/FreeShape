@@ -270,7 +270,7 @@ try {
  await sketchTool("line");
  await modAt(-20,-15);await modAt(-20,5);await objects(3);
  await sketchTool("trim");const rev=await page.locator("#sk-info").getAttribute("data-revision");await modAt(-12,-5);await page.waitForFunction(rev=>document.querySelector("#sk-info").dataset.revision!==rev,rev);await objects(3);
- await page.waitForFunction(()=>document.querySelector("#sk-constraints").textContent.includes("point_on"));
+ assert.equal(await page.locator('#sk-constraints [data-constraint-type="point_on"]').count(),0);
  await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
  await noError();
  const edited=JSON.parse((await save()).toString()).features[0].params.sketch;

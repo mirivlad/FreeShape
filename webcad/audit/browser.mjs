@@ -1242,6 +1242,63 @@ try{
   }
   return results;
  }
+ async function offsetRejection(){
+  await documentMenu("new");await volume(0);await startSketch();
+  const revision=()=>page.locator("#sk-info").getAttribute("data-revision");
+  await activateTool("circle");
+  let before=await revision();
+  await page.mouse.click(...await pixel(-18,0));await page.mouse.click(...await pixel(-12,0));
+  await waitSketchRevision(before);
+  if(await offer.isVisible())await offer.press("Escape");
+  await activateTool("offset");
+  const position=await pixel(-12,0),input=page.locator("#sk-op-value"),prompt=page.locator("#sk-op-prompt");
+  before=await revision();
+  await page.mouse.click(...position);
+  await input.fill("-7");
+  await page.waitForFunction(()=>document.querySelector("#sk-op-error").textContent.includes("larger than the circle"));
+  assert(await page.locator("#sk-op-apply").isDisabled());
+  await capture("D-offset-limit-rejected");
+  await input.press("Enter");
+  await prompt.waitFor({state:"hidden"});
+  assert.equal(await revision(),before);
+  await page.mouse.click(...position);
+  await input.evaluate(field=>{
+   field.value="-7";
+   field.dispatchEvent(new Event("input",{bubbles:true}));
+   field.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));
+  });
+  await prompt.waitFor({state:"hidden"});
+  assert.equal(await revision(),before);
+  await page.mouse.click(...position);
+  await input.fill("-2");await input.press("Enter");await waitSketchRevision(before);
+  await capture("D-offset-limit-recovered");
+  await page.locator("#sk-finish-toolbar").click();await cv.waitFor({state:"hidden"});
+  const sketch=JSON.parse(await saveDocument()).features.at(-1).params.sketch;
+  const radii=Object.values(sketch.entities).filter(e=>e.type==="circle").map(e=>e.r).sort((a,b)=>a-b);
+  assert.equal(radii.length,2);
+  assert(Math.abs(radii[1]-radii[0]-2)<1e-6);
+  return sketch;
+ }
+ async function trimOverlappingText(){
+  await openDocument(fileURLToPath(new URL("./trim_overlapping_text.fshape",import.meta.url)));
+  await page.locator('#features [data-feature="F1"]').dblclick();await cv.waitFor({state:"visible"});
+  await zoomForModelDimensions(15,4.6);
+  await activateTool("trim");
+  const at=await pixel(15,4.6),info=page.locator("#sk-info");
+  let before=await info.getAttribute("data-revision");
+  await page.mouse.move(...at);await capture("D-trim-overlapping-text-hover");
+  await page.mouse.click(...at);await waitSketchRevision(before);
+  await capture("D-trim-overlapping-text-result");
+  for(const [action,count] of [["undo",2],["redo",1]]){
+   before=await info.getAttribute("data-revision");
+   await page.locator("#sk-"+action).click();await waitSketchRevision(before);
+   assert((await info.textContent()).startsWith(count+" объектов"));
+  }
+  await page.locator("#sk-finish-toolbar").click();await cv.waitFor({state:"hidden"});
+  const sketch=JSON.parse(await saveDocument()).features[0].params.sketch;
+  assert.deepEqual(Object.keys(sketch.entities),["l4"]);
+  return sketch;
+ }
  async function manualConstraints(){
   const results={};
   const cases=JSON.parse(await fs.readFile(new URL("./manual-constraints.json",import.meta.url),"utf8"));
@@ -2145,8 +2202,8 @@ try{
   const history=await historyCases();
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,history},null,2));
  }else if(process.argv.includes("--edit-only")){
-  const drawing=await drawingCases(true),slot_model_guide=await slotModelGuide(),overlapping_sketch_curves=await overlappingSketchCurves(),click_away=await clickAway();
-  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,drawing,slot_model_guide,overlapping_sketch_curves,click_away},null,2));
+  const drawing=await drawingCases(true),slot_model_guide=await slotModelGuide(),overlapping_sketch_curves=await overlappingSketchCurves(),click_away=await clickAway(),offset_rejection=await offsetRejection(),trim_text=await trimOverlappingText();
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,drawing,slot_model_guide,overlapping_sketch_curves,click_away,offset_rejection,trim_text},null,2));
  }else await auditAll();
 
  async function auditAll(){
@@ -2359,7 +2416,7 @@ try{
  const rebuilt=Number(await page.locator("body").getAttribute("data-volume"));
  await capture("F-05-early-sketch-rebuilt");
  assert(Math.abs(area-600)<1e-4);
- const drawing=await drawingCases(false),slot_model_guide=await slotModelGuide(),overlapping_sketch_curves=await overlappingSketchCurves(),click_away=await clickAway();
+ const drawing=await drawingCases(false),slot_model_guide=await slotModelGuide(),overlapping_sketch_curves=await overlappingSketchCurves(),click_away=await clickAway(),offset_rejection=await offsetRejection(),trim_text=await trimOverlappingText();
  const projects={};
  if(process.env.CAD_EXAMPLES){
   const settings={bracket:{before:22426.812073,edited:23621.542165,operations:[["F3","fillet"],["F8","chamfer"],["F2","extrude",42,24948]]},
@@ -2405,7 +2462,7 @@ try{
  const variables=await variableCases(),manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases(),model_edge_dimension=await modelEdgeDimension(),ellipse_radius=await ellipseRadius(),ellipse_arc_radius=await ellipseRadius(true);
  const raised_model_edge_dimension=await modelEdgeDimension(true),raised_rim_dimension=await raisedRimDimension(),edge_on_rim_dimension=await raisedRimDimension(true),adjacent_model_edges=await adjacentModelEdges(),coincident_model_edges=await coincidentModelEdges(),angle_placement=await anglePlacementCases();
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
-  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,tilted_sketch_picking,tilted_sketch_snapping,snap_settings,drawing,slot_model_guide,overlapping_sketch_curves,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,blend_preview_edges,face_repair,variables,manual_constraints,manual_dimensions,model_edge_dimension,raised_model_edge_dimension,raised_rim_dimension,edge_on_rim_dimension,adjacent_model_edges,coincident_model_edges,ellipse_radius,ellipse_arc_radius,angle_placement,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
+  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,tilted_sketch_picking,tilted_sketch_snapping,snap_settings,drawing,slot_model_guide,overlapping_sketch_curves,click_away,offset_rejection,trim_text,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,blend_preview_edges,face_repair,variables,manual_constraints,manual_dimensions,model_edge_dimension,raised_model_edge_dimension,raised_rim_dimension,edge_on_rim_dimension,adjacent_model_edges,coincident_model_edges,ellipse_radius,ellipse_arc_radius,angle_placement,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
  }
 }finally{
  await browser.close();
