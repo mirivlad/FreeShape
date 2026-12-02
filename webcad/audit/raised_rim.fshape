@@ -1,0 +1,108 @@
+{
+ "format": "freeshape",
+ "version": 2,
+ "name": "Part Studio 1",
+ "uid": "5552f01eb7f74dd88ebc21b1393d167a",
+ "derived_copies": {},
+ "plugin_copies": {},
+ "features": [
+  {
+   "id": "F1",
+   "type": "sketch",
+   "name": "Sketch 1",
+   "suppressed": false,
+   "params": {
+    "plane": {
+     "kind": "std",
+     "name": "Top"
+    },
+    "sketch": {
+     "points": {
+      "origin": [
+       0.0,
+       0.0
+      ],
+      "p1": [
+       0.0,
+       0.0
+      ]
+     },
+     "entities": {
+      "c2": {
+       "type": "circle",
+       "c": "p1",
+       "r": 12.0,
+       "construction": false
+      }
+     },
+     "constraints": []
+    }
+   }
+  },
+  {
+   "id": "F2",
+   "type": "extrude",
+   "name": "Extrude 1",
+   "suppressed": false,
+   "params": {
+    "creation": "solid",
+    "regions": [
+     {
+      "sketch": "F1",
+      "c": [
+       5.329070518200751e-15,
+       -8.172475042379623e-16,
+       0.0
+      ],
+      "area": 452.3893421169303,
+      "loops": 1,
+      "edges": 1,
+      "bb": [
+       [
+        -12.0000001,
+        -12.0000001,
+        -1e-07
+       ],
+       [
+        12.0000001,
+        12.0000001,
+        1e-07
+       ]
+      ]
+     }
+    ],
+    "faces": [],
+    "curves": [],
+    "thickness": 2.0,
+    "thickness2": 1.0,
+    "thin_side": "mid",
+    "end": "blind",
+    "depth": 10,
+    "depth2": 10.0,
+    "second": false,
+    "end2": "blind",
+    "flip": false,
+    "draft": false,
+    "draft_angle": 3.0,
+    "draft2": false,
+    "draft_angle2": 3.0,
+    "op": "new"
+   }
+  }
+ ],
+ "rollback": null,
+ "overrides": {},
+ "hidden": [],
+ "hidden_features": [],
+ "folders": {},
+ "configs": {
+  "rows": [],
+  "active": 0
+ },
+ "versions": [],
+ "plane_sizes": {},
+ "named_views": {},
+ "units": "mm",
+ "version_blobs": {},
+ "part_aliases": {}
+}

@@ -102,12 +102,20 @@ def compare(output):
             lines.append(f"| {name} | {qt['volume_mm3']:.3f} | {web['volume_mm3']:.3f} | {', '.join(qt['order'])} |")
         for mode in ("two", "angle"):
             assert math.dist(qt_modes[mode]["centroid"], qt_modes[mode + "-flip"]["centroid"]) > .0001
-    if "model_edge_dimension" in desktop or "model_edge_dimension" in browser:
-        qt, web = desktop["model_edge_dimension"], browser["model_edge_dimension"]
-        assert qt["length"] == web["length"] == 12 and qt["constraints"] == web["constraints"]
+    for key, selection in (
+        ("model_edge_dimension", "The coplanar model corner and edge can be selected 5 pixels away."),
+        ("raised_model_edge_dimension", "The visible model edge 10 mm above the sketch plane is projected into the sketch."),
+    ):
+        if key in desktop or key in browser:
+            qt, web = desktop[key], browser[key]
+            assert qt["length"] == web["length"] == 12 and qt["constraints"] == web["constraints"]
+            assert math.dist(qt["point"], web["point"]) < .3, (qt, web)
+            lines += ["", f"{selection} Both workbenches solve the 12 mm dimension and undo the reference, placement and value separately."]
+    if "raised_rim_dimension" in desktop or "raised_rim_dimension" in browser:
+        qt, web = desktop["raised_rim_dimension"], browser["raised_rim_dimension"]
+        assert qt["length"] == web["length"] == 18 and qt["radius"] == web["radius"] == 12
         assert math.dist(qt["point"], web["point"]) < .3, (qt, web)
-        lines += ["", "Tilted sketch: the model corner and edge can be selected 5 pixels away. "
-                  "The 12 mm dimension has a matching solved point and separate reference, placement and value undo steps."]
+        lines += ["", "Both workbenches project the raised cylinder rim and place the sketch point 18 mm from its center."]
     for key, label, expected in (("ellipse_radius", "Ellipse", 8), ("ellipse_arc_radius", "Ellipse arc", 10)):
         if key in desktop or key in browser:
             qt, web = desktop[key], browser[key]

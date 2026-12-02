@@ -1705,47 +1705,66 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         assert len(window.doc.features) == 2 and math.isclose(volume(), shaped)
         return {"normal": normal, "volume_mm3": shaped}
 
-    def model_edge_dimension():
-        data = json.loads(Path(__file__).with_name("stop_slab.fshape").read_text(encoding="utf-8"))
-        data["features"] = data["features"][:2]
-        filename = output / "dimension-box-qt.fshape"
-        filename.write_text(json.dumps(data), encoding="utf-8")
-        window.open_any(str(filename))
-        QTest.qWait(550)
-        assert not window.doc.errors and math.isclose(volume(), 12000)
-        sketch_setup()
-        assert len(view.parts) == 1
-        capture("A-sketch-model-context")
-        activate_tool("point")
-        click_at((32, 15))
+    def tilt_sketch_horizontally():
         center = QPoint(view.width() // 2, view.height() // 2)
         QTest.mousePress(view, Qt.RightButton, pos=center)
         QTest.mouseMove(view, center - QPoint(145, 0))
         QTest.mouseRelease(view, Qt.RightButton, pos=center - QPoint(145, 0))
         assert view.cam.back[0] > 0 and .3 < view.cam.back[2] < .5, view.cam.back
-        activate_tool("dimension")
-        QTest.mouseClick(view, Qt.LeftButton, pos=pixel((40, 30)) + QPoint(5, 0))
-        sk = window.sketcher.sk
-        [fixed] = sk.constraints
-        assert fixed["type"] == "fix" and math.dist(sk.points[fixed["refs"][0]], (40, 30)) < 1e-6
-        capture("C-tilted-model-corner-picked")
-        activate_tool("select")
-        QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
-        assert not window.sketcher.sk.constraints
+
+    def model_edge_dimension(raised=False):
+        stage = "C-raised-model-edge" if raised else "C-model-edge"
+        data = json.loads(Path(__file__).with_name("stop_slab.fshape").read_text(encoding="utf-8"))
+        data["features"] = data["features"][:2]
+        filename = output / ("raised-dimension-box-qt.fshape" if raised else "dimension-box-qt.fshape")
+        filename.write_text(json.dumps(data), encoding="utf-8")
+        window.open_any(str(filename))
+        QTest.qWait(550)
+        assert not window.doc.errors and len(window.doc.features) == 2 and math.isclose(volume(), 12000)
+        sketch_setup()
+        assert len(view.parts) == 1
+        if not raised:
+            capture("A-sketch-model-context")
+        activate_tool("point")
+        click_at((32, 15))
+        tilt_sketch_horizontally()
+        if not raised:
+            activate_tool("dimension")
+            QTest.mouseClick(view, Qt.LeftButton, pos=pixel((40, 30)) + QPoint(5, 0))
+            sk = window.sketcher.sk
+            [fixed] = sk.constraints
+            assert fixed["type"] == "fix" and math.dist(sk.points[fixed["refs"][0]], (40, 30)) < 1e-6
+            capture("C-tilted-model-corner-picked")
+            activate_tool("select")
+            QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+            assert not window.sketcher.sk.constraints
         activate_tool("dimension")
         click_at((32, 15))
-        QTest.mouseClick(view, Qt.LeftButton, pos=pixel((40, 18)) + QPoint(5, 0))
+        target = pixel((40, 18)) + QPoint(5, 0)
+        if raised:
+            x, y = view.cam.to_screen((40, 18, 10))[:2]
+            target = QPoint(round(x), round(y))
+            assert abs(target.x() - pixel((40, 18)).x()) > 30
+            hit = view.pick(target.x(), target.y(), kinds={"edge"})
+            assert hit is not None, target
+            part, index = hit.key
+            samples = K.discretize_edge(K.edges(view.part_shapes[part])[index])
+            assert all(abs(q[0] - 40) < 1e-6 and abs(q[2] - 10) < 1e-6 for q in samples), samples
+            QTest.mouseMove(view, target)
+            capture(f"{stage}-hovered")
+            assert view.hover == hit, (view.hover, hit)
+        QTest.mouseClick(view, Qt.LeftButton, pos=target)
         sk = window.sketcher.sk
         assert [c["type"] for c in sk.constraints] == ["fix", "fix"]
-        capture("C-model-edge-picked")
+        capture(f"{stage}-picked")
         QTest.mouseMove(view, pixel((35, 23)))
-        capture("C-model-edge-dim-preview")
+        capture(f"{stage}-dim-preview")
         click_at((35, 23))
         editor = window.sketcher._editor
         assert editor is not None
         type_value(editor, 12)
         QTest.keyClick(editor, Qt.Key_Return)
-        capture("C-model-edge-dim-result")
+        capture(f"{stage}-dim-result")
 
         def counts():
             return [c["type"] for c in window.sketcher.sk.constraints]
@@ -1763,6 +1782,43 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         assert dimension["value"] == 12 and math.dist(point, (28, 15)) < .3
         return {"length": dimension["value"], "point": point,
                 "constraints": [c["type"] for c in sketch["constraints"]]}
+
+    def raised_rim_dimension():
+        window.open_any(str(Path(__file__).with_name("raised_rim.fshape")))
+        QTest.qWait(550)
+        assert not window.doc.errors and math.isclose(volume(), 1440*math.pi)
+        sketch_setup()
+        activate_tool("point")
+        click_at((22, 0))
+        tilt_sketch_horizontally()
+        activate_tool("dimension")
+        click_at((22, 0))
+        q = 12/math.sqrt(2)
+        x, y = view.cam.to_screen((q, q, 10))[:2]
+        target = QPoint(round(x), round(y))
+        hit = view.pick(target.x(), target.y(), kinds={"edge"})
+        assert hit is not None, target
+        part, index = hit.key
+        info = K.edge_info(K.edges(view.part_shapes[part])[index])
+        assert info.get("r") == 12 and math.dist(info["center"], (0, 0, 10)) < 1e-6, info
+        QTest.mouseMove(view, target)
+        capture("C-raised-rim-hover")
+        QTest.mouseClick(view, Qt.LeftButton, pos=target)
+        assert [c["type"] for c in window.sketcher.sk.constraints] == ["fix", "radius"]
+        click_at((12, -10))
+        editor = window.sketcher._editor
+        assert editor is not None
+        type_value(editor, 18)
+        QTest.keyClick(editor, Qt.Key_Return)
+        capture("C-raised-rim-dimension")
+        dialog_action("ok")
+        sketch = window.doc.features[-1]["params"]["sketch"]
+        dimension = next(c for c in sketch["constraints"] if c["type"] == "distance")
+        circle = next(e for e in sketch["entities"].values() if e["type"] == "circle" and e["construction"])
+        point = sketch["points"][dimension["refs"][0]]
+        assert circle["r"] == 12 and dimension["value"] == 18 and dimension["refs"][1] == circle["c"]
+        assert math.dist(point, (18, 0)) < .3, point
+        return {"length": dimension["value"], "radius": circle["r"], "point": point}
 
     def dimension_cases():
         new_document()
@@ -2062,6 +2118,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     if dimensions_only:
         data = {"actions": actions, "variables": variable_cases(), "manual_constraints": manual_constraints(),
                 "manual_dimensions": dimension_cases(), "model_edge_dimension": model_edge_dimension(),
+                "raised_model_edge_dimension": model_edge_dimension(raised=True), "raised_rim_dimension": raised_rim_dimension(),
                 "ellipse_radius": ellipse_radius(), "ellipse_arc_radius": ellipse_radius(arc=True),
                 "angle_placement": angle_placement_cases(),
                 "valid_gl": view.isValid(), "platform": app.platformName()}
@@ -2264,6 +2321,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["manual_constraints"] = manual_constraints()
     data["manual_dimensions"] = dimension_cases()
     data["model_edge_dimension"] = model_edge_dimension()
+    data["raised_model_edge_dimension"] = model_edge_dimension(raised=True)
+    data["raised_rim_dimension"] = raised_rim_dimension()
     data["ellipse_radius"] = ellipse_radius()
     data["ellipse_arc_radius"] = ellipse_radius(arc=True)
     data["angle_placement"] = angle_placement_cases()

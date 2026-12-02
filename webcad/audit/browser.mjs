@@ -1332,7 +1332,26 @@ try{
   await page.locator("#variable-cancel").click();
   return values;
  }
- async function modelEdgeDimension(){
+ async function tiltSketchHorizontally(){
+  const box=await cv.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
+  await page.mouse.move(x,y);await page.mouse.down({button:"right"});
+  await page.mouse.move(x-145,y);await page.mouse.up({button:"right"});
+  const tilt=await page.waitForFunction(()=>{
+   const {position,target}=JSON.parse(document.body.dataset.camera);
+   const ray=position.map((coordinate,i)=>coordinate-target[i]);
+   const cosine=ray[2]/Math.hypot(...ray);
+   return ray[0]>0&&cosine>.3&&cosine<.5&&cosine;
+  });
+  const cosine=await tilt.jsonValue();
+  await tilt.dispose();
+  const {scale}=JSON.parse(await cv.getAttribute("data-transform"));
+  return async(u,v,z=0)=>{
+   const [px,py]=await pixel(u,v);
+   return [x+(px-x)*cosine-z*scale*Math.sqrt(1-cosine*cosine),py];
+  };
+ }
+ async function modelEdgeDimension(raised=false){
+  const stage=raised?"C-raised-model-edge":"C-model-edge";
   await documentMenu("demo");await volume(12000);await startSketch();
   const center=await pixel(20,15),{scale}=JSON.parse(await cv.getAttribute("data-transform"));
   await page.mouse.move(...center);await page.mouse.wheel(0,Math.log(scale/7.5)/.0015);
@@ -1345,43 +1364,43 @@ try{
    return Array.from(ctx.getImageData(0,0,1,1).data);
   },pixelImage.toString("base64"));
   assert(material[0]<230&&material[2]>material[0]+10,`Expected model material below the sketch, got ${material}`);
-  await capture("A-sketch-model-context");
+  if(!raised)await capture("A-sketch-model-context");
   await activateTool("point");
   let revision=await page.locator("#sk-info").getAttribute("data-revision");
   await page.mouse.click(...await pixel(32,15));await waitSketchRevision(revision);
-  const box=await cv.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
-  await page.mouse.move(x,y);await page.mouse.down({button:"right"});
-  await page.mouse.move(x-145,y);await page.mouse.up({button:"right"});
-  const tilt=await page.waitForFunction(()=>{
-   const {position,target}=JSON.parse(document.body.dataset.camera);
-   const ray=position.map((coordinate,i)=>coordinate-target[i]);
-   const cosine=ray[2]/Math.hypot(...ray);
-   return ray[0]>0&&cosine>.3&&cosine<.5&&cosine;
-  });
-  const cosine=await tilt.jsonValue();
-  await tilt.dispose();
-  async function projected(u,v,offset=0){
-   const [px,py]=await pixel(u,v);
-   return [x+(px-x)*cosine+offset,py];
-  }
+  const projected=await tiltSketchHorizontally();
   const count=async(kind,n)=>page.waitForFunction(([k,n])=>document.querySelectorAll(`#sk-constraints [data-constraint-type=${k}]`).length===n,[kind,n],{timeout:5000});
+  if(!raised){
+   await activateTool("dimension");
+   const [px,py]=await projected(40,30);
+   await page.mouse.click(px+5,py);
+   await count("fix",1);await capture("C-tilted-model-corner-picked");
+   await activateTool("select");
+   revision=await page.locator("#sk-info").getAttribute("data-revision");
+   await page.locator("#sk-undo").click();await waitSketchRevision(revision);
+   await count("fix",0);
+  }
   await activateTool("dimension");
-  await page.mouse.click(...await projected(40,30,5));
-  await count("fix",1);await capture("C-tilted-model-corner-picked");
-  await activateTool("select");
-  revision=await page.locator("#sk-info").getAttribute("data-revision");
-  await page.locator("#sk-undo").click();await waitSketchRevision(revision);
-  await count("fix",0);
-  await activateTool("dimension");
-  await page.mouse.click(...await projected(32,15));await page.mouse.click(...await projected(40,18,5));
+  await page.mouse.click(...await projected(32,15));
+  const [baseX,baseY]=await projected(40,18);
+  const target=raised?await projected(40,18,10):[baseX+5,baseY];
+  if(raised){
+   assert(Math.abs(target[0]-baseX)>30,target);
+   const clip={x:Math.floor(target[0])-3,y:Math.floor(target[1])-3,width:7,height:7};
+   const before=await page.screenshot({clip});
+   await page.mouse.move(...target);
+   await capture(`${stage}-hovered`);
+   assert(!(await page.screenshot({clip})).equals(before),"The model edge highlights before projection");
+  }
+  await page.mouse.click(...target);
   await count("fix",2);await count("distance",0);
   await page.locator("#sk-dimension-preview").waitFor();
-  await capture("C-model-edge-picked");
+  await capture(`${stage}-picked`);
   await page.mouse.move(...await projected(35,23));
-  await page.locator("#sk-dimension-preview").waitFor();await capture("C-model-edge-dim-preview");
+  await page.locator("#sk-dimension-preview").waitFor();await capture(`${stage}-dim-preview`);
   await page.mouse.click(...await projected(35,23));
   const editor=page.locator("#dimension-overlay .dimension-input");await editor.fill("12");await editor.press("Enter");
-  await count("distance",1);await capture("C-model-edge-dim-result");
+  await count("distance",1);await capture(`${stage}-dim-result`);
   for(const [selector,states] of [["#sk-undo",[[2,1],[2,0],[0,0]]],["#sk-redo",[[2,0],[2,1],[2,1]]]]){
    for(const [fix,distance] of states){
     revision=await page.locator("#sk-info").getAttribute("data-revision");
@@ -1390,12 +1409,45 @@ try{
    }
   }
   await page.locator("#sk-finish-toolbar").click();await cv.waitFor({state:"hidden"});
-  const sketch=JSON.parse(await saveDocument()).features.at(-1).params.sketch;
+  const file=await saveDocument();
+  if(raised)await fs.writeFile(path.join(output,"raised-model-edge-web.fshape"),file);
+  const sketch=JSON.parse(file).features.at(-1).params.sketch;
   const dimension=sketch.constraints.find(c=>c.type==="distance"),point=sketch.points[dimension.refs[0]];
   assert.equal(dimension.value,12);
   assert(sketch.entities[dimension.refs[1]].model_snap);
   assert(Math.hypot(point[0]-28,point[1]-15)<.3,point);
   return {length:dimension.value,point,constraints:sketch.constraints.map(c=>c.type)};
+ }
+ async function raisedRimDimension(){
+  await openDocument(new URL("./raised_rim.fshape",import.meta.url).pathname);
+  await volume(1440*Math.PI);await startSketch();
+  const origin=await pixel(0,0),{scale}=JSON.parse(await cv.getAttribute("data-transform"));
+  await page.mouse.move(...origin);await page.mouse.wheel(0,Math.log(scale/7.5)/.0015);
+  await page.waitForFunction(()=>Math.abs(JSON.parse(document.querySelector("#sketch-canvas").dataset.transform).scale-7.5)<.05);
+  await activateTool("point");
+  let revision=await page.locator("#sk-info").getAttribute("data-revision");
+  await page.mouse.click(...await pixel(22,0));await waitSketchRevision(revision);
+  const projected=await tiltSketchHorizontally();
+  await activateTool("dimension");
+  await page.mouse.click(...await projected(22,0));
+  const q=12/Math.sqrt(2),pick=await projected(q,q,10);
+  await page.mouse.move(...pick);await capture("C-raised-rim-hover");
+  revision=await page.locator("#sk-info").getAttribute("data-revision");
+  await page.mouse.click(...pick);await waitSketchRevision(revision);
+  await page.locator('#sk-constraints [data-constraint-type="radius"]').waitFor({state:"attached"});
+  const position=await projected(12,-10);
+  await page.mouse.move(...position);
+  await page.locator("#sk-dimension-preview").waitFor();await page.mouse.click(...position);
+  const editor=page.locator("#dimension-overlay .dimension-input");await editor.fill("18");await editor.press("Enter");
+  await page.locator('#sk-constraints [data-constraint-type="distance"]').waitFor({state:"attached"});
+  await capture("C-raised-rim-dimension");
+  await page.locator("#sk-finish-toolbar").click();await cv.waitFor({state:"hidden"});
+  const sketch=JSON.parse(await saveDocument()).features.at(-1).params.sketch;
+  const circle=Object.values(sketch.entities).find(e=>e.type==="circle"&&e.construction&&e.helper);
+  const dimension=sketch.constraints.find(c=>c.type==="distance"),point=sketch.points[dimension.refs[0]];
+  assert.equal(circle.r,12);assert.equal(dimension.value,18);assert.equal(dimension.refs[1],circle.c);
+  assert(Math.hypot(point[0]-18,point[1])<.3,point);
+  return {length:dimension.value,radius:circle.r,point};
  }
  async function dimensionCases(){
   await documentMenu("new");await volume(0);await startSketch();
@@ -1854,8 +1906,8 @@ try{
  }else if(process.argv.includes("--dimensions-only")){
   const variables=await variableCases(),manual_constraints=await manualConstraints();
   const manual_dimensions=await dimensionCases(),model_edge_dimension=await modelEdgeDimension(),ellipse_radius=await ellipseRadius(),ellipse_arc_radius=await ellipseRadius(true);
-  const angle_placement=await anglePlacementCases();
-  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,variables,manual_constraints,manual_dimensions,model_edge_dimension,ellipse_radius,ellipse_arc_radius,angle_placement},null,2));
+  const raised_model_edge_dimension=await modelEdgeDimension(true),raised_rim_dimension=await raisedRimDimension(),angle_placement=await anglePlacementCases();
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,variables,manual_constraints,manual_dimensions,model_edge_dimension,raised_model_edge_dimension,raised_rim_dimension,ellipse_radius,ellipse_arc_radius,angle_placement},null,2));
  }else if(process.argv.includes("--solids-only")){
   const revolve=await revolveCases(),extrude_targets={...await extrudeTargets(),...await extrudeScope()},open_profile=await openProfileCases();
   const open_revolve=await openProfileCases("revolve"),revolve_references={...await revolveReferences(),edge_axis_mm3:await revolveEdgeAxis()};
@@ -2122,9 +2174,9 @@ try{
  const open_revolve=await openProfileCases("revolve");
  const revolve_references={...await revolveReferences(),edge_axis_mm3:await revolveEdgeAxis()};
  const variables=await variableCases(),manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases(),model_edge_dimension=await modelEdgeDimension(),ellipse_radius=await ellipseRadius(),ellipse_arc_radius=await ellipseRadius(true);
- const angle_placement=await anglePlacementCases();
+ const raised_model_edge_dimension=await modelEdgeDimension(true),raised_rim_dimension=await raisedRimDimension(),angle_placement=await anglePlacementCases();
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
-  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,tilted_sketch_picking,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,blend_preview_edges,face_repair,variables,manual_constraints,manual_dimensions,model_edge_dimension,ellipse_radius,ellipse_arc_radius,angle_placement,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
+  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,tilted_sketch_picking,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,blend_preview_edges,face_repair,variables,manual_constraints,manual_dimensions,model_edge_dimension,raised_model_edge_dimension,raised_rim_dimension,ellipse_radius,ellipse_arc_radius,angle_placement,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
  }
 }finally{
  await browser.close();

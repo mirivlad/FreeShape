@@ -179,6 +179,24 @@ def text_fonts():
     return ["Liberation Sans","Liberation Serif","Liberation Mono"]
 
 
+def circular_model_geometry(info, plane, uv, closed):
+    if "r" not in info or abs(abs(np.asarray(info["axis"]) @ plane.normal)-1) >= 1e-6:
+        return None
+    c = np.array(plane.to_local(info["center"]))
+    item = {"kind": "circle", "c": c.tolist(), "r": info["r"]}
+    if not closed:
+        a, b, m = uv[0], uv[-1], uv[len(uv)//2]
+
+        def angle(q):
+            return math.atan2(q[1]-c[1], q[0]-c[0])
+
+        start, end = angle(a), angle(b)
+        if (angle(m)-start)%(2*math.pi) > (end-start)%(2*math.pi):
+            a, b, start, end = b, a, end, start
+        item.update(arc=[start, (end-start)%(2*math.pi)], a=a.tolist(), b=b.tolist())
+    return item
+
+
 def model_snap_geometry(state, plane, hidden=()):
     """Cache exact in-plane model edges; never snap to edges behind the sketch."""
     out = []
@@ -198,18 +216,10 @@ def model_snap_geometry(state, plane, hidden=()):
                 pts = [] if closed else [{"uv": uv[0].tolist(), "label":"Вершина модели"},
                                          {"uv": uv[-1].tolist(), "label":"Вершина модели"}]
                 item = {"id": f"{part.id}:{i}", "path": uv.tolist(), "points": pts}
-                if "r" in info and abs(abs(np.asarray(info["axis"]) @ plane.normal)-1) < 1e-6:
-                    c = np.array(plane.to_local(info["center"]))
-                    item.update(kind="circle", c=c.tolist(), r=info["r"])
-                    pts.append({"uv": c.tolist(), "label":"Центр ребра модели"})
-                    if not closed:
-                        a,b,m = uv[0],uv[-1],uv[len(uv)//2]
-                        angle = lambda q: math.atan2(q[1]-c[1],q[0]-c[0])
-                        start,end = angle(a),angle(b)
-                        if (angle(m)-start)%(2*math.pi) > (end-start)%(2*math.pi):
-                            a,b=b,a
-                            start,end=end,start
-                        item.update(arc=[start,(end-start)%(2*math.pi)], a=a.tolist(), b=b.tolist())
+                circle = circular_model_geometry(info, plane, uv, closed)
+                if circle:
+                    item.update(circle)
+                    pts.append({"uv": circle["c"], "label":"Центр ребра модели"})
                 elif not closed:
                     a,b=uv[0],uv[-1]
                     d=b-a
@@ -261,7 +271,7 @@ def begin_sketch(req):
     s.solve()
     frame = F.resolve_plane(state, plane)
     model_edges = model_snap_geometry(state, frame, doc.hidden_parts)
-    draft = {"id": fid, "plane": plane, "frame": frame.to_dict(), "sketch": s, "undo": [], "redo": [], "model_edges": model_edges, "variables": dict(state.vars), "variable_kinds": dict(state.var_kinds), "pending_variables": [], "index": index}
+    draft = {"id": fid, "plane": plane, "frame": frame.to_dict(), "sketch": s, "undo": [], "redo": [], "model_edges": model_edges, "model_parts": state.parts, "variables": dict(state.vars), "variable_kinds": dict(state.var_kinds), "pending_variables": [], "index": index}
     view = sketch_view()
     if fid:
         view["model"] = {
@@ -321,11 +331,59 @@ def model_ref(s, ref, uv):
     return pid
 
 
+def projected_dimension_ref(s, ref):
+    part = draft["model_parts"].get(ref["part"])
+    index = ref["index"]
+    if part is None or part.id in doc.hidden_parts or type(index) is not int:
+        raise ValueError("Выберите видимое ребро модели")
+    edges = K.edges(part.shape)
+    if not 0 <= index < len(edges):
+        raise ValueError("Выберите видимое ребро модели")
+    edge = edges[index]
+    plane = K.Plane.from_dict(draft["frame"])
+    poly = np.asarray(K.discretize_edge(edge), float)
+    if len(poly) < 2:
+        raise ValueError("Не удалось спроецировать ребро модели")
+    uv = np.array([plane.to_local(q) for q in poly])
+    key = f"{part.id}:{index}"
+    closed = np.linalg.norm(poly[0]-poly[-1]) <= 1e-6
+    info = K.edge_info(edge)
+    circle = circular_model_geometry(info, plane, uv, closed)
+    if circle:
+        return model_curve(s, {"id": key, **circle})
+
+    if "p0" in info:
+        a, b = uv[0], uv[-1]
+    else:
+        # Use the desktop Edge projection tolerance for curves seen edge-on.
+        center = uv.mean(axis=0)
+        _, _, directions = np.linalg.svd(uv-center, full_matrices=False)
+        axis = directions[0]
+        off = np.abs((uv-center) @ np.array([-axis[1], axis[0]]))
+        if off.max() > 1e-4 * max(float(np.ptp(uv, axis=0).max()), 1.) + 1e-7:
+            raise ValueError("Проекция ребра должна быть прямой или круговой")
+        t = (uv-center) @ axis
+        a, b = center + axis*t.min(), center + axis*t.max()
+    if np.linalg.norm(b-a) < 1e-7:
+        return fixed_point(s, a.tolist())
+
+    cursor = np.array([number(q) for q in ref["uv"]])
+    pixels = np.array([number(v) for v in ref["pixels"]]).reshape(2, 2)
+    eid = model_curve(s, {"id": key, "kind": "line", "a": a.tolist(), "b": b.tolist()})
+    line = s.entities[eid]
+    for pid in (line["p2"], line["p1"]):
+        if np.linalg.norm(pixels @ (s.P(pid)-cursor)) < 10:
+            return pid
+    return eid
+
+
 def dimension_ref(s, ref):
     if isinstance(ref,str):
         return ref
     if ref["kind"]=="model_point":
         return model_ref(s,ref,None)
+    if ref["kind"]=="projected_model_edge":
+        return projected_dimension_ref(s,ref)
     if ref["kind"]=="model_edge":
         eid=model_curve(s,model_item(ref))
         if eid is not None:

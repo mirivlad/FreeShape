@@ -577,3 +577,10 @@ to 0° and 180°, then measures the saved lines to verify their directions.
 Hovering over a dimension label in Select highlights the label, arrows and
 lines together. The paired Qt and Chromium audit edits the minor radius of
 an elliptical arc to 10 mm and checks its saved label position after dragging.
+
+## 0.4.1-preview.43 — model edge projections for sketch dimensions
+
+Dimension highlights visible model edges and projects them into the sketch
+as fixed construction geometry. The audit measures 12 mm to an edge 10 mm
+above the sketch plane and 18 mm to the center of the upper rim of a cylinder.
+It also verifies separate undo steps and native file data.

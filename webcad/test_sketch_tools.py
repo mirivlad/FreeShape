@@ -648,6 +648,73 @@ class SketchTools(unittest.TestCase):
         self.assertAlmostEqual(saved["points"][point][0],-12)
         self.assertTrue(saved["entities"][helper]["construction"])
 
+    def test_projected_model_dimension_references(self):
+        bridge.call({"op":"sketch_cancel"})
+        bridge.call({"op":"demo"})
+        context=bridge.call({"op":"begin_sketch","plane":"Top"})
+        part=next(iter(bridge.draft["model_parts"].values()))
+
+        def find(shape, predicate):
+            return next(i for i,edge in enumerate(bridge.K.edges(shape))
+                        if predicate(bridge.K.edge_info(edge)))
+
+        def pick(part_id, index, uv):
+            return bridge.call({"op":"sketch_dimension_ref","ref":{
+                "kind":"projected_model_edge","part":part_id,"index":index,
+                "uv":uv,"pixels":[8,0,0,-8]}})
+
+        upper=find(part.shape, lambda info: "p0" in info and
+                   all(point[0]==40 and point[2]==10 for point in (info["p0"],info["p1"])))
+        self.assertNotIn(f"{part.id}:{upper}", [e["id"] for e in context["model_edges"]])
+        r=pick(part.id,upper,[40,0])
+        self.assertEqual(r["draft"]["points"][r["dimension_ref"]],[40,0])
+        self.assertEqual([c["type"] for c in r["draft"]["constraints"]],["fix","fix"])
+        r=pick(part.id,upper,[40,15])
+        eid=r["dimension_ref"]
+        self.assertEqual(r["draft"]["entities"][eid]["type"],"line")
+        self.assertEqual(len(bridge.draft["undo"]),1)
+        bridge.call({"op":"sketch_undo"})
+        vertical=find(part.shape, lambda info: "p0" in info and info["p0"][:2]==[40,0]
+                      and info["p1"][:2]==[40,0])
+        r=pick(part.id,vertical,[40,0])
+        self.assertEqual(r["draft"]["points"][r["dimension_ref"]],[40,0])
+        self.assertFalse(r["draft"]["entities"])
+
+        for axis, expected in (((0,0,1),"circle"),((0,1,0),"line"),((0,1,1),None)):
+            with self.subTest(axis=axis):
+                shape=bridge.K.cylinder((5,7,10),axis,4,8)
+                bridge.draft["model_parts"]["test-cylinder"]=bridge.F.Part("test-cylinder","Cylinder",shape)
+                index=find(shape, lambda info: "r" in info and math.dist(info["center"],(5,7,10))<1e-6)
+                before=bridge.sketch_snapshot(),len(bridge.draft["undo"])
+                if expected is None:
+                    with self.assertRaisesRegex(ValueError, "Проекция ребра"):
+                        pick("test-cylinder",index,[5,7])
+                    self.assertEqual((bridge.sketch_snapshot(),len(bridge.draft["undo"])),before)
+                    continue
+                r=pick("test-cylinder",index,[5,7])
+                entity=r["draft"]["entities"][r["dimension_ref"]]
+                self.assertEqual(entity["type"],expected)
+                if expected=="circle":
+                    self.assertEqual(r["draft"]["points"][entity["c"]],[5,7])
+                    self.assertEqual(entity["r"],4)
+                else:
+                    a,b=(r["draft"]["points"][entity[p]] for p in ("p1","p2"))
+                    self.assertAlmostEqual(math.dist(a,b),8,delta=.1)
+                bridge.call({"op":"sketch_undo"})
+                self.assertEqual((bridge.sketch_snapshot(),len(bridge.draft["undo"])),before)
+
+        plane=bridge.K.std_plane("Top").offset(10)
+        arc,=bridge.K.make_sketch_edges(plane,[{
+            "type":"arc","p1":[9,7],"pm":[5,11],"p2":[1,7]}])
+        bridge.draft["model_parts"]["test-arc"]=bridge.F.Part("test-arc","Arc",arc)
+        r=pick("test-arc",0,[5,11])
+        eid=r["dimension_ref"]
+        self.assertEqual(r["draft"]["entities"][eid]["type"],"arc")
+        sketch=bridge.draft["sketch"]
+        start,end=sketch.arc_angles(eid)
+        self.assertAlmostEqual(end-start,math.pi)
+        self.assertAlmostEqual(sketch.radius(eid),4)
+
     def test_variable_driven_dimension_rebuild_and_invalid_expression(self):
         bridge.call({"op":"new"})
         bridge.call({"op":"variable","name":"width","expr":"20"})

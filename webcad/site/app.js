@@ -289,8 +289,8 @@ function visibleDepth(r,meshes=pickables){
 function sortByVisibility(a,b){
  return Number(b.visible)-Number(a.visible)||Math.round(a.d)-Math.round(b.d)||a.z-b.z||a.d-b.d;
 }
-function modelEdgeHits(x,y,r,{includeHidden=false,geometry=null}={}){
- const qx=x-r.left,qy=y-r.top,limit=8,mode=solidKind?$("solid-pick").value:"edge";
+function modelEdgeHits(x,y,r,{includeHidden=false,geometry=null,limit=8}={}){
+ const qx=x-r.left,qy=y-r.top,mode=solidKind?$("solid-pick").value:"edge";
  const faceDepth=visibleDepth(r,geometry?.meshes);
  const axes=mode==="axis"?new Set(solidContext.catalog.parts.flatMap(p=>p.edges.filter(e=>e.axis).map(e=>p.id+":"+e.index))):null;
  const hits=[];
@@ -448,6 +448,11 @@ function showHoverEdge(item){
  hoverKey=key;dispose(hoverGroup);
  if(edge)outline(edge.v,hoverGroup,0xffe2a5);
  invalidate();
+}
+function dimensionModelEdge(event){
+ const hit=event&&renderer&&modelEdgeHits(event.clientX,event.clientY,modelRay(event.clientX,event.clientY),{limit:7})[0];
+ showHoverEdge(hit);
+ if(hit){const {part,index}=hit.edge;return {kind:"projected_model_edge",part,index};}
 }
 function markPoint(point,layer=highlight,color=0xffbd54){
  const marker=new THREE.Points(lineGeometry(point),new THREE.PointsMaterial({color,size:9,sizeAttenuation:false,depthTest:false}));
@@ -951,7 +956,7 @@ async function run(op,args={},refit=false){try{const r=await request(op,args);if
 const diagnosticsPanel=$("errors").parentElement;
 const sketchEditor=new SketchEditor(request,(result,sketchView)=>{
  diagnosticsPanel.append($("errors"));renderModel(result);restoreSketchCamera(sketchView,sketchRotation);sketchRotation=null;buttons();
-},error,call,updateScaleBar,orbitSketch,()=>restoreSketchCamera(currentSketchView(),sketchRotation),drawSketchOrigin);
+},error,call,updateScaleBar,orbitSketch,()=>restoreSketchCamera(currentSketchView(),sketchRotation),drawSketchOrigin,dimensionModelEdge);
 $("sk-normal").onclick=()=>{
  if(sketchEditor.active)orientSketch(null);
 };

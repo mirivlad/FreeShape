@@ -33,6 +33,7 @@
 | Тип тела и результат в Extrude | [Выпадающие списки](evidence/solid-options-before.png) | [Переключатели и заголовок](evidence/solid-options-after.png) |
 | Выбор ребра модели для размера | [Qt и Web до создания размера](evidence/model-edge-dimension-before.png) | [Фиксированная ссылка и подсветка в обеих версиях](evidence/model-edge-dimension-after.png) |
 | Размер до ребра при наклоне эскиза | — | [12 мм в Qt и Chromium](evidence/tilted-model-dimension.png) |
+| Размер до проекции ребра над плоскостью | — | [Подсветка исходного ребра и размер 12 мм в Qt и Chromium](evidence/raised-model-edge-dimension.png) |
 | Наведение на размер эллиптической дуги | — | [Надпись R10, стрелка и линия в Qt и Chromium](evidence/ellipse-arc-dimension-hover.png) |
 | Ввод выражения для углового размера | — | [Редактор на геометрии](evidence/manual-angle.png) |
 | Размещение углового размера | — | [Угол 135° с надписью по обе стороны геометрии](evidence/angle-placement.png) |
