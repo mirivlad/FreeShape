@@ -32,6 +32,7 @@
 | Стрелки навигационного куба | — | [Qt и Web после поворота экрана](evidence/navigation-cube-turn.png) |
 | Тип тела и результат в Extrude | [Выпадающие списки](evidence/solid-options-before.png) | [Переключатели и заголовок](evidence/solid-options-after.png) |
 | Выбор ребра модели для размера | [Qt и Web до создания размера](evidence/model-edge-dimension-before.png) | [Фиксированная ссылка и подсветка в обеих версиях](evidence/model-edge-dimension-after.png) |
+| Размер до ребра при наклоне эскиза | — | [12 мм в Qt и Chromium](evidence/tilted-model-dimension.png) |
 | Ввод выражения для углового размера | — | [Редактор на геометрии](evidence/manual-angle.png) |
 | Размещение углового размера | — | [Угол 135° с надписью по обе стороны геометрии](evidence/angle-placement.png) |
 | Выбор углового размера | — | [Подсветка надписи и выносных линий](evidence/angle-selection.png) |

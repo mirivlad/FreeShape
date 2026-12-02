@@ -106,7 +106,8 @@ def compare(output):
         qt, web = desktop["model_edge_dimension"], browser["model_edge_dimension"]
         assert qt["length"] == web["length"] == 12 and qt["constraints"] == web["constraints"]
         assert math.dist(qt["point"], web["point"]) < .3, (qt, web)
-        lines += ["", "Model edge dimension: 12 mm, matching point and separate reference, placement and value undo steps."]
+        lines += ["", "Tilted sketch: the model corner and edge can be selected 5 pixels away. "
+                  "The 12 mm dimension has a matching solved point and separate reference, placement and value undo steps."]
     if "ellipse_radius" in desktop or "ellipse_radius" in browser:
         qt, web = desktop["ellipse_radius"], browser["ellipse_radius"]
         assert qt["value"] == web["value"] == 8

@@ -612,21 +612,25 @@ export class SketchEditor {
   }
   return best;
  }
+ pathDistance(cursor,path,limit){
+  if(path.length<2)return limit;
+  let a=this.screen(path[0]),nearest=limit;
+  for(let i=1;i<path.length;i++){
+   const b=this.screen(path[i]),segment=sub(b,a);
+   const t=dot(sub(cursor,a),segment)/Math.max(dot(segment,segment),1e-12);
+   nearest=Math.min(nearest,distance(cursor,add(a,segment,Math.max(0,Math.min(1,t)))));
+   a=b;
+  }
+  return nearest;
+ }
  pick(q,filter=()=>true){
   const cursor=this.screen(q),{entities,points}=this.state.draft;
   let best,nearest=7;
   for(const [id,paths] of Object.entries(this.state.curves)){
    if(!filter(entities[id]))continue;
    for(const path of paths){
-    if(path.length<2)continue;
-    let a=this.screen(path[0]);
-    for(let i=1;i<path.length;i++){
-     const b=this.screen(path[i]),segment=sub(b,a);
-     const t=dot(sub(cursor,a),segment)/Math.max(dot(segment,segment),1e-12);
-     const dist=distance(cursor,add(a,segment,Math.max(0,Math.min(1,t))));
-     if(dist<nearest){best=id;nearest=dist;}
-     a=b;
-    }
+    const dist=this.pathDistance(cursor,path,nearest);
+    if(dist<nearest){best=id;nearest=dist;}
    }
   }
   for(const [id,box] of Object.entries(this.state.text_boxes||{})){
@@ -644,19 +648,19 @@ export class SketchEditor {
  dimensionHit(q){
   const id=this.pickPoint(q)||this.pick(q,e=>!e.model_snap);
   if(id)return id;
-  const limit=7/this.scale,edges=this.state.model_edges||[];
-  let point=null,edge=null;
-  for(const item of edges){
+  const cursor=this.screen(q);
+  let point,edge,pointDistance=10,edgeDistance=7;
+  for(const item of this.state.model_edges||[]){
    for(const [index,p] of item.points.entries()){
-    const d=distance(q,p.uv);
-    if(d<limit&&(!point||d<point.d))point={d,ref:{kind:"model_point",id:item.id,index}};
+    const d=distance(cursor,this.screen(p.uv));
+    if(d<pointDistance){point={kind:"model_point",id:item.id,index};pointDistance=d;}
    }
    if(item.kind){
-    const p=project(item,q),d=distance(q,p);
-    if(d<limit&&contains(item,p)&&(!edge||d<edge.d))edge={d,ref:{kind:"model_edge",id:item.id}};
+    const d=this.pathDistance(cursor,item.path,edgeDistance);
+    if(d<edgeDistance){edge={kind:"model_edge",id:item.id};edgeDistance=d;}
    }
   }
-  return (point||edge)?.ref;
+  return point||edge;
  }
  down(e,released=false){
   if(!this.active||this.pendingPointer)return;

@@ -559,3 +559,10 @@ radius fell from 62.3 to 14.1 ms on a sketch with 150 horizontal segments.
 Sketch dimension previews use dark text and a matching border. The paired
 audit covers acute and obtuse angle labels and tangent arcs started at the
 ends of an elliptical arc and both kinds of open splines.
+
+## 0.4.1-preview.40 — model references in tilted sketches
+
+The Dimension tool measures pointer distance in screen pixels when picking
+model points and edges. The paired Qt and Chromium audit selects a corner
+and an edge after tilting the sketch and verifies a 12 mm dimension and its
+separate undo and redo steps.

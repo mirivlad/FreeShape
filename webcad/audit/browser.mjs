@@ -1349,15 +1349,37 @@ try{
   await activateTool("point");
   let revision=await page.locator("#sk-info").getAttribute("data-revision");
   await page.mouse.click(...await pixel(32,15));await waitSketchRevision(revision);
+  const box=await cv.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
+  await page.mouse.move(x,y);await page.mouse.down({button:"right"});
+  await page.mouse.move(x-145,y);await page.mouse.up({button:"right"});
+  const tilt=await page.waitForFunction(()=>{
+   const {position,target}=JSON.parse(document.body.dataset.camera);
+   const ray=position.map((coordinate,i)=>coordinate-target[i]);
+   const cosine=ray[2]/Math.hypot(...ray);
+   return ray[0]>0&&cosine>.3&&cosine<.5&&cosine;
+  });
+  const cosine=await tilt.jsonValue();
+  await tilt.dispose();
+  async function projected(u,v,offset=0){
+   const [px,py]=await pixel(u,v);
+   return [x+(px-x)*cosine+offset,py];
+  }
+  const count=async(kind,n)=>page.waitForFunction(([k,n])=>document.querySelectorAll(`#sk-constraints [data-constraint-type=${k}]`).length===n,[kind,n],{timeout:5000});
   await activateTool("dimension");
-  await page.mouse.click(...await pixel(32,15));await page.mouse.click(...await pixel(40,18));
-  const count=async(kind,n)=>page.waitForFunction(([k,n])=>document.querySelectorAll(`#sk-constraints [data-constraint-type=${k}]`).length===n,[kind,n]);
+  await page.mouse.click(...await projected(40,30,5));
+  await count("fix",1);await capture("C-tilted-model-corner-picked");
+  await activateTool("select");
+  revision=await page.locator("#sk-info").getAttribute("data-revision");
+  await page.locator("#sk-undo").click();await waitSketchRevision(revision);
+  await count("fix",0);
+  await activateTool("dimension");
+  await page.mouse.click(...await projected(32,15));await page.mouse.click(...await projected(40,18,5));
   await count("fix",2);await count("distance",0);
   await page.locator("#sk-dimension-preview").waitFor();
   await capture("C-model-edge-picked");
-  await page.mouse.move(...await pixel(35,23));
+  await page.mouse.move(...await projected(35,23));
   await page.locator("#sk-dimension-preview").waitFor();await capture("C-model-edge-dim-preview");
-  await page.mouse.click(...await pixel(35,23));
+  await page.mouse.click(...await projected(35,23));
   const editor=page.locator("#dimension-overlay .dimension-input");await editor.fill("12");await editor.press("Enter");
   await count("distance",1);await capture("C-model-edge-dim-result");
   for(const [selector,states] of [["#sk-undo",[[2,1],[2,0],[0,0]]],["#sk-redo",[[2,0],[2,1],[2,1]]]]){

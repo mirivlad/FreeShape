@@ -1718,9 +1718,23 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         capture("A-sketch-model-context")
         activate_tool("point")
         click_at((32, 15))
+        center = QPoint(view.width() // 2, view.height() // 2)
+        QTest.mousePress(view, Qt.RightButton, pos=center)
+        QTest.mouseMove(view, center - QPoint(145, 0))
+        QTest.mouseRelease(view, Qt.RightButton, pos=center - QPoint(145, 0))
+        assert view.cam.back[0] > 0 and .3 < view.cam.back[2] < .5, view.cam.back
+        activate_tool("dimension")
+        QTest.mouseClick(view, Qt.LeftButton, pos=pixel((40, 30)) + QPoint(5, 0))
+        sk = window.sketcher.sk
+        [fixed] = sk.constraints
+        assert fixed["type"] == "fix" and math.dist(sk.points[fixed["refs"][0]], (40, 30)) < 1e-6
+        capture("C-tilted-model-corner-picked")
+        activate_tool("select")
+        QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+        assert not window.sketcher.sk.constraints
         activate_tool("dimension")
         click_at((32, 15))
-        click_at((40, 18))
+        QTest.mouseClick(view, Qt.LeftButton, pos=pixel((40, 18)) + QPoint(5, 0))
         sk = window.sketcher.sk
         assert [c["type"] for c in sk.constraints] == ["fix", "fix"]
         capture("C-model-edge-picked")
