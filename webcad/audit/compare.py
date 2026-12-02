@@ -18,6 +18,9 @@ def sketch_curves(sketch):
             curves.append((key, (a, b), (b, a)))
         elif kind == "arc":
             curves.append((key, tuple(points[entity[k]] for k in ("c", "p1", "p2")), None))
+        elif kind == "ellipse_arc":
+            outline = tuple(points[entity[k]] for k in ("c", "a", "p1", "p2"))
+            curves.append((key, (*outline, (entity["r"],)), None))
         elif kind == "circle":
             curves.append((key, (points[entity["c"]], (entity["r"],)), None))
         elif kind == "point":
@@ -251,6 +254,18 @@ def compare(output):
             web = browser["manual_dimensions"][name]
             assert math.isclose(value, web, abs_tol=1e-5), (name, value, web)
             lines.append(f"| {name} | {value:g} | {web:g} |")
+
+    if "angle_placement" in desktop or "angle_placement" in browser:
+        qt_angles, web_angles = desktop["angle_placement"], browser["angle_placement"]
+        assert qt_angles.keys() == web_angles.keys()
+        lines += ["", "## Angular dimension placement", "",
+                  "| Case | Qt, ° | Chromium, ° | Label difference, mm |",
+                  "| --- | --- | --- | --- |"]
+        for name, qt in qt_angles.items():
+            web = web_angles[name]
+            offset = math.dist(qt["pos"], web["pos"])
+            assert abs(qt["value"] - web["value"]) < .5 and offset < .3, (name, qt, web)
+            lines.append(f"| {name} | {qt['value']:.2f} | {web['value']:.2f} | {offset:.3f} |")
 
     if desktop.get("extrude_targets") and browser.get("extrude_targets"):
         lines += ["", "## Extrude end conditions and manipulator", "", "| Step | Qt, mm³ | Chromium, mm³ |", "| --- | --- | --- |"]

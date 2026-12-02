@@ -553,3 +553,9 @@ the common radius and the browser preview draws the solved arc.
 The preview calls the solver when the arc endpoints have different radii.
 In Chromium, the median worker round trip for a point already on the
 radius fell from 62.3 to 14.1 ms on a sketch with 150 horizontal segments.
+
+## 0.4.1-preview.39 — readable dimension previews
+
+Sketch dimension previews use dark text and a matching border. The paired
+audit covers acute and obtuse angle labels and tangent arcs started at the
+ends of an elliptical arc and both kinds of open splines.

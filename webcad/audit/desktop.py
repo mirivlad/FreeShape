@@ -229,6 +229,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                     QTest.mouseClick(toolbar("construction"), Qt.LeftButton)
                 for point in shape["points"]:
                     click_at(point)
+                if shape.get("enter"):
+                    QTest.keyClick(view, Qt.Key_Return)
                 if window.sketcher._editor:
                     QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
                 if construction:
@@ -355,6 +357,11 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 assert any(e["type"] == "spline" and e["closed"] == case["closed"] for e in sketch.entities.values())
             if case.get("poles"):
                 assert any(e["type"] == "spline" and e.get("poles") for e in sketch.entities.values())
+            if source_type := case.get("tangentSource"):
+                source = next(e for e in sketch.entities.values() if e["type"] == source_type)
+                arc = next(e for e in sketch.entities.values() if e["type"] == "arc")
+                ends = (source["pts"][0], source["pts"][-1]) if source_type == "spline" else (source["p1"], source["p2"])
+                assert set(ends).intersection((arc["p1"], arc["p2"])), (case_id, arc, source)
             if "arcSweep" in case:
                 aid = next(eid for eid, entity in sketch.entities.items() if entity["type"] == "arc")
                 start, end = sketch.arc_angles(aid)
@@ -1831,6 +1838,32 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         capture("C-manual-conflict-removed")
         return results
 
+    def angle_placement_cases():
+        results = {}
+        for angle, direction in ((45, ((4, 0), (16, 12))), (135, ((16, 12), (4, 0)))):
+            for side, position in (("upper", (0, 18)), ("lower", (0, -22))):
+                new_document()
+                sketch_setup()
+                for points in (((-22, -12), (-8, -12)), direction):
+                    activate_tool("line")
+                    for point in points:
+                        click_at(point)
+                    QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
+                activate_tool("dimension")
+                for pick in ((-15, -12), (10, 6)):
+                    click_at(pick)
+                QTest.mouseMove(view, pixel(position))
+                name = f"C-angle-placement-{angle}-{side}"
+                capture(name)
+                click_at(position)
+                QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
+                dialog_action("ok")
+                sketch = window.doc.features[-1]["params"]["sketch"]
+                dimension = next(c for c in sketch["constraints"] if c["type"] == "angle")
+                assert abs(dimension["value"] - angle) < .5, dimension
+                results[name] = {"value": dimension["value"], "pos": dimension["pos"]}
+        return results
+
     def ellipse_radius():
         new_document()
         sketch_setup()
@@ -1970,7 +2003,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     if dimensions_only:
         data = {"actions": actions, "variables": variable_cases(), "manual_constraints": manual_constraints(),
                 "manual_dimensions": dimension_cases(), "model_edge_dimension": model_edge_dimension(),
-                "ellipse_radius": ellipse_radius(), "valid_gl": view.isValid(), "platform": app.platformName()}
+                "ellipse_radius": ellipse_radius(), "angle_placement": angle_placement_cases(),
+                "valid_gl": view.isValid(), "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
     if solids_only:
@@ -2171,6 +2205,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["manual_dimensions"] = dimension_cases()
     data["model_edge_dimension"] = model_edge_dimension()
     data["ellipse_radius"] = ellipse_radius()
+    data["angle_placement"] = angle_placement_cases()
     (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
     print(json.dumps(data))
 

@@ -1467,6 +1467,38 @@ try{
   assert.deepEqual(manual_dimensions,{diameter:14,radius:7,angle:70});
   return manual_dimensions;
  }
+ async function anglePlacementCases(){
+  const results={};
+  for(const [angle,direction] of [[45,[[4,0],[16,12]]],[135,[[16,12],[4,0]]]]){
+   for(const [side,position] of [['upper',[0,18]],['lower',[0,-22]]]){
+    await documentMenu("new");await volume(0);await startSketch();
+    for(const points of [[[-22,-12],[-8,-12]],direction]){
+     await activateTool("line");
+     const before=await page.locator("#sk-info").getAttribute("data-revision");
+     for(const point of points)await page.mouse.click(...await pixel(...point));
+     await waitSketchRevision(before);
+     await offer.press("Escape");
+    }
+    await activateTool("dimension");
+    for(const pick of [[-15,-12],[10,6]])await page.mouse.click(...await pixel(...pick));
+    const cursor=await pixel(...position);
+    await page.mouse.move(...cursor);
+    const preview=page.locator("#sk-dimension-preview");
+    await preview.waitFor({state:"visible"});
+    assert.equal(await preview.evaluate(label=>getComputedStyle(label).color),"rgb(31, 41, 55)");
+    const name=`C-angle-placement-${angle}-${side}`;
+    await capture(name);
+    await page.mouse.click(...cursor);
+    await page.locator("#dimension-overlay input").press("Escape");
+    await page.locator("#sk-finish-toolbar").click();await cv.waitFor({state:"hidden"});
+    const sketch=JSON.parse(await saveDocument()).features.at(-1).params.sketch;
+    const dimension=sketch.constraints.find(c=>c.type==="angle");
+    assert(Math.abs(dimension.value-angle)<.5,dimension);
+    results[name]={value:dimension.value,pos:dimension.pos};
+   }
+  }
+  return results;
+ }
  async function ellipseRadius(){
   await documentMenu("new");await volume(0);await startSketch();await activateTool("ellipse");
   let before=await page.locator("#sk-info").getAttribute("data-revision");
@@ -1523,6 +1555,7 @@ try{
     if(shape.construction)await page.locator("#construction").check();
     const before=await page.locator("#sk-info").getAttribute("data-revision");
     for(const point of shape.points)await page.mouse.click(...await pixel(...point));
+    if(shape.enter)await page.keyboard.press("Enter");
     await waitSketchRevision(before);
     if(await offer.isVisible())await offer.press("Escape");
     if(shape.construction)await page.locator("#construction").uncheck();
@@ -1694,6 +1727,13 @@ try{
    }
    if(Object.hasOwn(test,"closed"))assert(Object.values(sketch.entities).some(entity=>entity.type==="spline"&&entity.closed===test.closed));
    if(test.poles)assert(Object.values(sketch.entities).some(entity=>entity.type==="spline"&&entity.poles));
+   if(test.tangentSource){
+    const entities=Object.values(sketch.entities);
+    const source=entities.find(entity=>entity.type===test.tangentSource);
+    const arc=entities.find(entity=>entity.type==="arc");
+    const ends=source.type==="spline"?[source.pts[0],source.pts.at(-1)]:[source.p1,source.p2];
+    assert(ends.some(point=>[arc.p1,arc.p2].includes(point)),`${id}: tangent arc shares a source endpoint`);
+   }
    if(Object.hasOwn(test,"arcSweep")){
     const arc=Object.values(sketch.entities).find(entity=>entity.type==="arc");
     const [cx,cy]=sketch.points[arc.c];
@@ -1749,7 +1789,8 @@ try{
  }else if(process.argv.includes("--dimensions-only")){
   const variables=await variableCases(),manual_constraints=await manualConstraints();
   const manual_dimensions=await dimensionCases(),model_edge_dimension=await modelEdgeDimension(),ellipse_radius=await ellipseRadius();
-  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,variables,manual_constraints,manual_dimensions,model_edge_dimension,ellipse_radius},null,2));
+  const angle_placement=await anglePlacementCases();
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,variables,manual_constraints,manual_dimensions,model_edge_dimension,ellipse_radius,angle_placement},null,2));
  }else if(process.argv.includes("--solids-only")){
   const revolve=await revolveCases(),extrude_targets={...await extrudeTargets(),...await extrudeScope()},open_profile=await openProfileCases();
   const open_revolve=await openProfileCases("revolve"),revolve_references={...await revolveReferences(),edge_axis_mm3:await revolveEdgeAxis()};
@@ -2016,8 +2057,9 @@ try{
  const open_revolve=await openProfileCases("revolve");
  const revolve_references={...await revolveReferences(),edge_axis_mm3:await revolveEdgeAxis()};
  const variables=await variableCases(),manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases(),model_edge_dimension=await modelEdgeDimension(),ellipse_radius=await ellipseRadius();
+ const angle_placement=await anglePlacementCases();
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
-  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,tilted_sketch_picking,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,blend_preview_edges,face_repair,variables,manual_constraints,manual_dimensions,model_edge_dimension,ellipse_radius,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
+  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,tilted_sketch_picking,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,blend_preview_edges,face_repair,variables,manual_constraints,manual_dimensions,model_edge_dimension,ellipse_radius,angle_placement,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
  }
 }finally{
  await browser.close();
