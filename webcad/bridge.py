@@ -988,10 +988,12 @@ def construction_preview(req):
         if tool=="conic":
             sketch_operation(trial,{**req,"value":0.5})
         else:
-            construction_geometry(trial,req)
+            offers=construction_geometry(trial,req)
             if tool=="arc_center":
-                ref=req["points"][2].get("ref") or {}
-                if ref.get("kind")=="point" and ref.get("id") in original.points:
+                arc_id=offers[0][1][0]
+                arc=trial.entities[arc_id]
+                end_radius=math.dist(trial.P(arc["c"]),trial.P(arc["p2"]))
+                if abs(trial.radius(arc_id)-end_radius)>1e-8:
                     old_bad=set(original.status.get("bad",[]))
                     if not trial.solve(ignore=old_bad) and set(trial.status.get("bad",[]))-old_bad:
                         return {"paths":[]}

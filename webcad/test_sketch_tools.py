@@ -133,6 +133,24 @@ class SketchTools(unittest.TestCase):
         undone = bridge.call({"op": "sketch_undo"})
         self.assertEqual(len(undone["draft"]["constraints"]), 1)
 
+    def test_center_arc_preview_on_radius_skips_solver(self):
+        state = self.draw("point", [(0, 10)])
+        point = next(iter(state["draft"]["entities"].values()))["p"]
+        args = {
+            "tool": "arc_center",
+            "points": [
+                {"uv": [0, 0], "ref": {"kind": "point", "id": "origin"}},
+                {"uv": [10, 0]},
+                {"uv": [0, 10], "ref": {"kind": "point", "id": point}},
+            ],
+        }
+        before = bridge.sketch_snapshot()
+        with patch.object(bridge.Sketch, "solve", side_effect=AssertionError("Arc already has equal radii")):
+            path = bridge.call({"op": "sketch_construction_preview", **args})["paths"][0]
+        self.assertEqual(bridge.sketch_snapshot(), before)
+        self.assertLess(math.dist(path[0], (10, 0)), 1e-8)
+        self.assertLess(math.dist(path[-1], (0, 10)), 1e-8)
+
     def test_native_cad_text_expression_and_extrusion(self):
         bridge.call({"op":"sketch_cancel"})
         bridge.call({"op":"variable","name":"mark","expr":'"Ф8"'})
