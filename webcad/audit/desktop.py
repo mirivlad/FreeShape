@@ -1900,21 +1900,27 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 results[name] = {"value": initial, "pos": dimension["pos"]}
         return results
 
-    def ellipse_radius():
+    def ellipse_radius(arc=False):
+        tool = "ellipse_arc" if arc else "ellipse"
+        stage = "C-ellipse-arc-radius" if arc else "C-ellipse-radius"
+        definition = [(0, 0), (12, 9), (-4.8, 6.4)]
+        if arc:
+            definition.extend(((12, 9), (-12, -9)))
         new_document()
         sketch_setup()
-        activate_tool("ellipse")
-        for point in ((0, 0), (12, 9), (-4.8, 6.4)):
+        activate_tool(tool)
+        for point in definition:
             click_at(point)
         QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
         activate_tool("dimension")
         click_at((-4.8, 6.4))
         QTest.mouseMove(view, pixel((12, -9)))
-        capture("C-ellipse-radius-preview")
+        capture(f"{stage}-preview")
         click_at((12, -9))
         editor = window.sketcher._editor
         assert editor is not None
-        type_value(editor, "4 + 4")
+        expected = 10 if arc else 8
+        type_value(editor, "4 + 6" if arc else "4 + 4")
         QTest.keyClick(editor, Qt.Key_Return)
         activate_tool("select")
         sketch = window.sketcher.sk
@@ -1924,8 +1930,25 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         QTest.mousePress(view, Qt.LeftButton, pos=start)
         QTest.mouseMove(view, end)
         QTest.mouseRelease(view, Qt.LeftButton, pos=end)
-        capture("C-ellipse-radius-moved")
-        assert radius["value"] == 8 and sketch.entities[radius["refs"][0]]["type"] == "ellipse", radius
+        QTest.keyClick(view, Qt.Key_Space)
+        clear = pixel((17, -13))
+        QTest.mouseMove(view, clear)
+        capture(f"{stage}-moved")
+        if arc:
+            assert window.sketcher.hover != radius["id"]
+            QTest.mouseMove(view, window.sketcher._dim_rects[radius["id"]].center().toPoint())
+            capture(f"{stage}-hovered")
+            assert window.sketcher.hover == radius["id"] and radius["id"] not in window.sketcher.selection, (
+                window.sketcher.hover, window.sketcher.selection, radius["id"])
+            QTest.mouseMove(view, clear)
+            QTest.qWait(50)
+            assert window.sketcher.hover != radius["id"]
+        dialog_action("ok")
+        saved = window.doc.features[-1]["params"]["sketch"]
+        radius = next(c for c in saved["constraints"] if c["type"] == "radius")
+        curve = saved["entities"][radius["refs"][0]]
+        assert radius["value"] == expected and curve["type"] == tool, radius
+        assert abs(curve["r"] - expected) < 1e-6, curve
         assert math.dist(radius["pos"], (12, 16)) < .3, radius
         return {"value": radius["value"], "pos": radius["pos"]}
 
@@ -2039,7 +2062,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     if dimensions_only:
         data = {"actions": actions, "variables": variable_cases(), "manual_constraints": manual_constraints(),
                 "manual_dimensions": dimension_cases(), "model_edge_dimension": model_edge_dimension(),
-                "ellipse_radius": ellipse_radius(), "angle_placement": angle_placement_cases(),
+                "ellipse_radius": ellipse_radius(), "ellipse_arc_radius": ellipse_radius(arc=True),
+                "angle_placement": angle_placement_cases(),
                 "valid_gl": view.isValid(), "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
@@ -2241,6 +2265,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["manual_dimensions"] = dimension_cases()
     data["model_edge_dimension"] = model_edge_dimension()
     data["ellipse_radius"] = ellipse_radius()
+    data["ellipse_arc_radius"] = ellipse_radius(arc=True)
     data["angle_placement"] = angle_placement_cases()
     (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
     print(json.dumps(data))

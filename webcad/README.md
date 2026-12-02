@@ -571,3 +571,9 @@ separate undo and redo steps.
 
 Angular dimensions accept 0°. The paired Qt and Chromium audit edits angles
 to 0° and 180°, then measures the saved lines to verify their directions.
+
+## 0.4.1-preview.42 — sketch dimension hover
+
+Hovering over a dimension label in Select highlights the label, arrows and
+lines together. The paired Qt and Chromium audit edits the minor radius of
+an elliptical arc to 10 mm and checks its saved label position after dragging.

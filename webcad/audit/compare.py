@@ -108,11 +108,13 @@ def compare(output):
         assert math.dist(qt["point"], web["point"]) < .3, (qt, web)
         lines += ["", "Tilted sketch: the model corner and edge can be selected 5 pixels away. "
                   "The 12 mm dimension has a matching solved point and separate reference, placement and value undo steps."]
-    if "ellipse_radius" in desktop or "ellipse_radius" in browser:
-        qt, web = desktop["ellipse_radius"], browser["ellipse_radius"]
-        assert qt["value"] == web["value"] == 8
-        assert math.dist(qt["pos"], web["pos"]) < .3, (qt, web)
-        lines += ["", "Ellipse radius: matching 8 mm value and annotation positions within 0.3 mm after dragging."]
+    for key, label, expected in (("ellipse_radius", "Ellipse", 8), ("ellipse_arc_radius", "Ellipse arc", 10)):
+        if key in desktop or key in browser:
+            qt, web = desktop[key], browser[key]
+            assert qt["value"] == web["value"] == expected
+            offset = math.dist(qt["pos"], web["pos"])
+            assert offset < .3, (qt, web)
+            lines += ["", f"{label} radius matches at {expected} mm. Dragged labels differ by {offset:.3f} mm."]
     if "blend_preview_edges" in desktop or "blend_preview_edges" in browser:
         lines += ["", "## Blend preview edges", "", "| Tool | Selected edges | Volume, mm³ | Edited volume, mm³ |",
                   "| --- | --- | --- | --- |"]

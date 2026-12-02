@@ -1008,7 +1008,10 @@ export class SketchEditor {
    const c=this.labelPreview?.id===constraint.id?{...constraint,pos:this.labelPreview.pos}:constraint;
    if(typeof c.value!=="number")continue;
    const g=this.dimensionGeometry(c);if(!g)continue;
-   const color=this.state.bad.includes(c.id)?"#d93025":this.selection.has(c.id)?"#d98a1e":"#1f2937";
+   let el=[...overlay.children].find(n=>n.dataset.constraintId===c.id);
+   const hovered=this.tool==="select"&&!this.constraintTool&&el?.matches("button:hover");
+   const active=this.selection.has(c.id)||hovered;
+   const color=this.state.bad.includes(c.id)?"#d93025":active?"#d98a1e":"#1f2937";
    ctx.strokeStyle=color;ctx.lineWidth=1;ctx.setLineDash(g.dashed?[4,3]:[]);
    for(const [p,q] of g.lines){ctx.beginPath();ctx.moveTo(...p);ctx.lineTo(...q);ctx.stroke();}
    ctx.setLineDash([]);
@@ -1024,8 +1027,9 @@ export class SketchEditor {
     if(!label){label=document.createElement("span");label.id="sk-dimension-preview";label.dataset.constraintId=c.id;label.className="dimension-label";label.setAttribute("aria-hidden","true");overlay.append(label);}
     label.style.left=g.label[0]+"px";label.style.top=g.label[1]+"px";label.textContent=this.dimensionText(c);continue;
    }
-   let el=[...overlay.children].find(n=>n.dataset.constraintId===c.id);
    if(!el){el=document.createElement("button");el.type="button";el.className="dimension-label";el.dataset.constraintId=c.id;el.addEventListener("pointerdown",ev=>{if(ev.button!==0||this.busy)return;ev.stopPropagation();this.labelDrag={id:c.id,start:this.eventPos(ev),moved:false};el.setPointerCapture(ev.pointerId);});
+    el.addEventListener("pointerenter",()=>this.draw());
+    el.addEventListener("pointerleave",()=>this.draw());
     el.addEventListener("pointermove",ev=>{const d=this.labelDrag;if(!d||d.id!==c.id)return;const p=this.eventPos(ev);d.moved ||= distance(p,d.start)>4;const uv=this.uv(p);if(d.moved&&uv){this.labelPreview={id:c.id,pos:uv};this.draw();}});
     el.addEventListener("pointerup",ev=>{const d=this.labelDrag;this.labelDrag=null;this.labelPreview=null;if(d?.moved){this.skipLabelClick=true;const uv=this.uv(this.eventPos(ev));if(uv)this.change("sketch_dimension_pos",{id:c.id,uv});else this.draw();}});
     el.addEventListener("pointercancel",()=>{this.labelDrag=null;this.labelPreview=null;this.draw();});
