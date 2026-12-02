@@ -1,0 +1,251 @@
+{
+ "format": "freeshape",
+ "version": 2,
+ "name": "Part Studio 1",
+ "uid": "32faeb42f99349c28e53956ac43c021e",
+ "derived_copies": {},
+ "plugin_copies": {},
+ "features": [
+  {
+   "id": "F1",
+   "type": "sketch",
+   "name": "Sketch 1",
+   "suppressed": false,
+   "params": {
+    "plane": {
+     "kind": "std",
+     "name": "Top"
+    },
+    "sketch": {
+     "points": {
+      "origin": [
+       0.0,
+       0.0
+      ],
+      "p1": [
+       0.0,
+       0.0
+      ],
+      "p2": [
+       10.0,
+       0.0
+      ],
+      "p3": [
+       10.0,
+       30.0
+      ],
+      "p4": [
+       0.0,
+       30.0
+      ]
+     },
+     "entities": {
+      "l5": {
+       "type": "line",
+       "p1": "p1",
+       "p2": "p2",
+       "construction": false
+      },
+      "l6": {
+       "type": "line",
+       "p1": "p2",
+       "p2": "p3",
+       "construction": false
+      },
+      "l7": {
+       "type": "line",
+       "p1": "p3",
+       "p2": "p4",
+       "construction": false
+      },
+      "l8": {
+       "type": "line",
+       "p1": "p4",
+       "p2": "p1",
+       "construction": false
+      }
+     },
+     "constraints": []
+    }
+   }
+  },
+  {
+   "id": "F2",
+   "type": "extrude",
+   "name": "Extrude 1",
+   "suppressed": false,
+   "params": {
+    "creation": "solid",
+    "regions": [
+     {
+      "sketch": "F1",
+      "c": [
+       5.0,
+       14.999999999999996,
+       0.0
+      ],
+      "area": 299.99999999999994,
+      "loops": 1,
+      "edges": 4,
+      "bb": [
+       [
+        -1e-07,
+        -1e-07,
+        -1e-07
+       ],
+       [
+        10.0000001,
+        30.0000001,
+        1e-07
+       ]
+      ]
+     }
+    ],
+    "faces": [],
+    "curves": [],
+    "thickness": 2.0,
+    "thickness2": 1.0,
+    "thin_side": "mid",
+    "end": "blind",
+    "depth": 10,
+    "depth2": 10.0,
+    "second": false,
+    "end2": "blind",
+    "flip": false,
+    "draft": false,
+    "draft_angle": 3.0,
+    "draft2": false,
+    "draft_angle2": 3.0,
+    "op": "new"
+   }
+  },
+  {
+   "id": "F3",
+   "type": "sketch",
+   "name": "Sketch 2",
+   "suppressed": false,
+   "params": {
+    "plane": {
+     "kind": "std",
+     "name": "Top"
+    },
+    "sketch": {
+     "points": {
+      "origin": [
+       0.0,
+       0.0
+      ],
+      "p1": [
+       10.1,
+       0.0
+      ],
+      "p2": [
+       20.1,
+       0.0
+      ],
+      "p3": [
+       20.1,
+       30.0
+      ],
+      "p4": [
+       10.1,
+       30.0
+      ]
+     },
+     "entities": {
+      "l5": {
+       "type": "line",
+       "p1": "p1",
+       "p2": "p2",
+       "construction": false
+      },
+      "l6": {
+       "type": "line",
+       "p1": "p2",
+       "p2": "p3",
+       "construction": false
+      },
+      "l7": {
+       "type": "line",
+       "p1": "p3",
+       "p2": "p4",
+       "construction": false
+      },
+      "l8": {
+       "type": "line",
+       "p1": "p4",
+       "p2": "p1",
+       "construction": false
+      }
+     },
+     "constraints": []
+    }
+   }
+  },
+  {
+   "id": "F4",
+   "type": "extrude",
+   "name": "Extrude 2",
+   "suppressed": false,
+   "params": {
+    "creation": "solid",
+    "regions": [
+     {
+      "sketch": "F3",
+      "c": [
+       15.1,
+       15.0,
+       0.0
+      ],
+      "area": 300.0,
+      "loops": 1,
+      "edges": 4,
+      "bb": [
+       [
+        10.0999999,
+        -1e-07,
+        -1e-07
+       ],
+       [
+        20.100000100000003,
+        30.0000001,
+        1e-07
+       ]
+      ]
+     }
+    ],
+    "faces": [],
+    "curves": [],
+    "thickness": 2.0,
+    "thickness2": 1.0,
+    "thin_side": "mid",
+    "end": "blind",
+    "depth": 35,
+    "depth2": 10.0,
+    "second": false,
+    "end2": "blind",
+    "flip": false,
+    "draft": false,
+    "draft_angle": 3.0,
+    "draft2": false,
+    "draft_angle2": 3.0,
+    "op": "new"
+   }
+  }
+ ],
+ "rollback": null,
+ "overrides": {},
+ "hidden": [],
+ "hidden_features": [],
+ "folders": {},
+ "configs": {
+  "rows": [],
+  "active": 0
+ },
+ "versions": [],
+ "plane_sizes": {},
+ "named_views": {},
+ "units": "mm",
+ "version_blobs": {},
+ "part_aliases": {}
+}

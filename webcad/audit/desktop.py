@@ -1783,18 +1783,26 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         return {"length": dimension["value"], "point": point,
                 "constraints": [c["type"] for c in sketch["constraints"]]}
 
-    def raised_rim_dimension():
-        window.open_any(str(Path(__file__).with_name("raised_rim.fshape")))
+    def raised_rim_dimension(edge_on=False):
+        stage = "C-edge-on-rim" if edge_on else "C-raised-rim"
+        start, label, value = ((6, 16), (16, 14), 8) if edge_on else ((22, 0), (12, -10), 18)
+        filename = Path(__file__).with_name("raised_rim.fshape")
+        if edge_on:
+            copy = output / "edge-on-rim-qt.fshape"
+            shutil.copyfile(filename, copy)
+            filename = copy
+        window.open_any(str(filename))
         QTest.qWait(550)
         assert not window.doc.errors and math.isclose(volume(), 1440*math.pi)
-        sketch_setup()
+        sketch_setup("Front" if edge_on else "Top")
         activate_tool("point")
-        click_at((22, 0))
-        tilt_sketch_horizontally()
+        click_at(start)
+        if not edge_on:
+            tilt_sketch_horizontally()
         activate_tool("dimension")
-        click_at((22, 0))
+        click_at(start)
         q = 12/math.sqrt(2)
-        x, y = view.cam.to_screen((q, q, 10))[:2]
+        x, y = view.cam.to_screen((6, 0, 10) if edge_on else (q, q, 10))[:2]
         target = QPoint(round(x), round(y))
         hit = view.pick(target.x(), target.y(), kinds={"edge"})
         assert hit is not None, target
@@ -1802,23 +1810,69 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         info = K.edge_info(K.edges(view.part_shapes[part])[index])
         assert info.get("r") == 12 and math.dist(info["center"], (0, 0, 10)) < 1e-6, info
         QTest.mouseMove(view, target)
-        capture("C-raised-rim-hover")
+        capture(f"{stage}-hover")
         QTest.mouseClick(view, Qt.LeftButton, pos=target)
-        assert [c["type"] for c in window.sketcher.sk.constraints] == ["fix", "radius"]
-        click_at((12, -10))
+        assert [c["type"] for c in window.sketcher.sk.constraints] == ["fix", "fix" if edge_on else "radius"]
+        click_at(label)
         editor = window.sketcher._editor
         assert editor is not None
-        type_value(editor, 18)
+        type_value(editor, value)
         QTest.keyClick(editor, Qt.Key_Return)
-        capture("C-raised-rim-dimension")
+        capture(f"{stage}-dimension")
         dialog_action("ok")
         sketch = window.doc.features[-1]["params"]["sketch"]
         dimension = next(c for c in sketch["constraints"] if c["type"] == "distance")
-        circle = next(e for e in sketch["entities"].values() if e["type"] == "circle" and e["construction"])
         point = sketch["points"][dimension["refs"][0]]
-        assert circle["r"] == 12 and dimension["value"] == 18 and dimension["refs"][1] == circle["c"]
+        assert dimension["value"] == value
+        if edge_on:
+            line = sketch["entities"][dimension["refs"][1]]
+            a, b = (sketch["points"][line[key]] for key in ("p1", "p2"))
+            assert line["construction"] and line["type"] == "line"
+            assert abs(a[1]-10) < 1e-6 and abs(b[1]-10) < 1e-6 and abs(abs(a[0]-b[0])-24) < .1
+            assert math.dist(point, (6, 18)) < .3, point
+            return {"length": dimension["value"], "span": abs(a[0]-b[0]), "point": point}
+        circle = next(e for e in sketch["entities"].values() if e["type"] == "circle" and e["construction"])
+        assert circle["r"] == 12 and dimension["refs"][1] == circle["c"]
         assert math.dist(point, (18, 0)) < .3, point
         return {"length": dimension["value"], "radius": circle["r"], "point": point}
+
+    def adjacent_model_edges():
+        window.open_any(str(Path(__file__).with_name("adjacent_edges.fshape")))
+        QTest.qWait(550)
+        assert not window.doc.errors and math.isclose(volume(), 13500)
+        sketch_setup()
+        activate_tool("point")
+        click_at((5, 18))
+        activate_tool("dimension")
+        click_at((5, 18))
+        a, y = view.cam.to_screen((10, 18, 10))[:2]
+        target = QPoint(round(a), round(y))
+        view.cam.pan(target.x()-.3-a, 0)
+        view.update()
+        QTest.qWait(100)
+        a = view.cam.to_screen((10, 18, 10))[0]
+        b = view.cam.to_screen((10.1, 18, 35))[0]
+        assert .05 < target.x()-a < b-target.x() < .5, (a, b, target)
+        hit = view.pick(target.x(), target.y(), kinds={"edge"})
+        assert hit is not None, target
+        part, index = hit.key
+        samples = K.discretize_edge(K.edges(view.part_shapes[part])[index])
+        assert all(abs(q[0]-10) < 1e-6 for q in samples), (part, samples)
+        QTest.mouseMove(view, target)
+        capture("C-adjacent-edge-hovered")
+        QTest.mouseClick(view, Qt.LeftButton, pos=target)
+        click_at((15, 24))
+        editor = window.sketcher._editor
+        assert editor is not None
+        QTest.keyClick(editor, Qt.Key_Escape)
+        capture("C-adjacent-edge-dimension")
+        dialog_action("ok")
+        sketch = window.doc.features[-1]["params"]["sketch"]
+        dimension = next(c for c in sketch["constraints"] if c["type"] == "distance")
+        line = sketch["entities"][dimension["refs"][1]]
+        edge_x = sketch["points"][line["p1"]][0]
+        assert abs(edge_x-10) < 1e-6, edge_x
+        return {"edgeX": edge_x, "length": dimension["value"]}
 
     def dimension_cases():
         new_document()
@@ -2119,6 +2173,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         data = {"actions": actions, "variables": variable_cases(), "manual_constraints": manual_constraints(),
                 "manual_dimensions": dimension_cases(), "model_edge_dimension": model_edge_dimension(),
                 "raised_model_edge_dimension": model_edge_dimension(raised=True), "raised_rim_dimension": raised_rim_dimension(),
+                "edge_on_rim_dimension": raised_rim_dimension(edge_on=True), "adjacent_model_edges": adjacent_model_edges(),
                 "ellipse_radius": ellipse_radius(), "ellipse_arc_radius": ellipse_radius(arc=True),
                 "angle_placement": angle_placement_cases(),
                 "valid_gl": view.isValid(), "platform": app.platformName()}
@@ -2323,6 +2378,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["model_edge_dimension"] = model_edge_dimension()
     data["raised_model_edge_dimension"] = model_edge_dimension(raised=True)
     data["raised_rim_dimension"] = raised_rim_dimension()
+    data["edge_on_rim_dimension"] = raised_rim_dimension(edge_on=True)
+    data["adjacent_model_edges"] = adjacent_model_edges()
     data["ellipse_radius"] = ellipse_radius()
     data["ellipse_arc_radius"] = ellipse_radius(arc=True)
     data["angle_placement"] = angle_placement_cases()

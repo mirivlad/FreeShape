@@ -584,3 +584,9 @@ Dimension highlights visible model edges and projects them into the sketch
 as fixed construction geometry. The audit measures 12 mm to an edge 10 mm
 above the sketch plane and 18 mm to the center of the upper rim of a cylinder.
 It also verifies separate undo steps and native file data.
+
+## 0.4.1-preview.44 — closest edge for sketch dimensions
+
+Dimension chooses between visible model edges using their exact screen
+distance. The paired audit covers a gap smaller than one pixel and an 8 mm
+dimension to a cylinder rim projected as a line in the Front sketch plane.

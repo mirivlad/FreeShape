@@ -289,7 +289,7 @@ function visibleDepth(r,meshes=pickables){
 function sortByVisibility(a,b){
  return Number(b.visible)-Number(a.visible)||Math.round(a.d)-Math.round(b.d)||a.z-b.z||a.d-b.d;
 }
-function modelEdgeHits(x,y,r,{includeHidden=false,geometry=null,limit=8}={}){
+function modelEdgeHits(x,y,r,{includeHidden=false,geometry=null,limit=8,compare=sortByVisibility}={}){
  const qx=x-r.left,qy=y-r.top,mode=solidKind?$("solid-pick").value:"edge";
  const faceDepth=visibleDepth(r,geometry?.meshes);
  const axes=mode==="axis"?new Set(solidContext.catalog.parts.flatMap(p=>p.edges.filter(e=>e.axis).map(e=>p.id+":"+e.index))):null;
@@ -307,7 +307,7 @@ function modelEdgeHits(x,y,r,{includeHidden=false,geometry=null,limit=8}={}){
   }
   if(closestSegment)hits.push(closestSegment);
  }
- return hits.sort(sortByVisibility);
+ return hits.sort(compare);
 }
 function modelPointHits(x,y,r,{includeHidden=false}={}){
  const faceDepth=visibleDepth(r),hits=[],vector=new THREE.Vector3();
@@ -450,7 +450,11 @@ function showHoverEdge(item){
  invalidate();
 }
 function dimensionModelEdge(event){
- const hit=event&&renderer&&modelEdgeHits(event.clientX,event.clientY,modelRay(event.clientX,event.clientY),{limit:7})[0];
+ let hit;
+ if(event&&renderer){
+  const {clientX:x,clientY:y}=event;
+  hit=modelEdgeHits(x,y,modelRay(x,y),{limit:7,compare:(a,b)=>a.d-b.d||a.z-b.z})[0];
+ }
  showHoverEdge(hit);
  if(hit){const {part,index}=hit.edge;return {kind:"projected_model_edge",part,index};}
 }

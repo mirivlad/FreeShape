@@ -116,6 +116,16 @@ def compare(output):
         assert qt["length"] == web["length"] == 18 and qt["radius"] == web["radius"] == 12
         assert math.dist(qt["point"], web["point"]) < .3, (qt, web)
         lines += ["", "Both workbenches project the raised cylinder rim and place the sketch point 18 mm from its center."]
+    if "edge_on_rim_dimension" in desktop or "edge_on_rim_dimension" in browser:
+        qt, web = desktop["edge_on_rim_dimension"], browser["edge_on_rim_dimension"]
+        assert qt["length"] == web["length"] == 8 and math.isclose(qt["span"], web["span"], abs_tol=.02)
+        assert math.dist(qt["point"], web["point"]) < .3, (qt, web)
+        lines += ["", "Both workbenches project the edge-on cylinder rim to a line and solve the 8 mm dimension."]
+    if "adjacent_model_edges" in desktop or "adjacent_model_edges" in browser:
+        qt, web = desktop["adjacent_model_edges"], browser["adjacent_model_edges"]
+        assert math.isclose(qt["edgeX"], web["edgeX"], abs_tol=1e-6)
+        assert math.isclose(qt["length"], web["length"], abs_tol=.3), (qt, web)
+        lines += ["", "Both workbenches use the closest edge when two visible edges are less than one pixel apart."]
     for key, label, expected in (("ellipse_radius", "Ellipse", 8), ("ellipse_arc_radius", "Ellipse arc", 10)):
         if key in desktop or key in browser:
             qt, web = desktop[key], browser[key]
