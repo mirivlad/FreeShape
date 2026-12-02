@@ -936,16 +936,17 @@ def construction_geometry(s,req):
     if tool=="arc_center":
         b=point_at(s,ps[1])
         r=np.linalg.norm(s.P(b)-start)
-        direction=xy(2)-start
+        ref=ps[2].get("ref") or {}
+        c=ref.get("id") if ref.get("kind")=="point" else None
+        target=s.P(c) if c in s.points else xy(2)
+        direction=target-start
         length=np.linalg.norm(direction)
         if min(r,length)<1e-8:
             raise ValueError("Arc needs a centre and two distinct ends")
         end=start+direction*(r/length)
         if math.dist(s.P(b),end)<1e-8:
             raise ValueError("Arc ends must differ")
-        ref=ps[2].get("ref") or {}
-        c=ref.get("id") if ref.get("kind")=="point" else None
-        if c not in s.points or math.dist(s.P(c),end)>1e-7:
+        if c not in s.points:
             c=s.add_point(*end)
         if req.get("clockwise"):
             b,c=c,b
@@ -982,11 +983,18 @@ def construction_geometry(s,req):
 def construction_preview(req):
     original=draft["sketch"]
     trial=original.copy()
+    tool=req["tool"]
     try:
-        if req["tool"]=="conic":
+        if tool=="conic":
             sketch_operation(trial,{**req,"value":0.5})
         else:
             construction_geometry(trial,req)
+            if tool=="arc_center":
+                ref=req["points"][2].get("ref") or {}
+                if ref.get("kind")=="point" and ref.get("id") in original.points:
+                    old_bad=set(original.status.get("bad",[]))
+                    if not trial.solve(ignore=old_bad) and set(trial.status.get("bad",[]))-old_bad:
+                        return {"paths":[]}
         return {"paths":[p.tolist() for eid in trial.entities if eid not in original.entities
                          for p in trial.polylines(eid,64)]}
     except (ValueError,K.KernelError):

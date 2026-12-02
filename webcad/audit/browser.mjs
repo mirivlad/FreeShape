@@ -1700,6 +1700,10 @@ try{
     const [start,end]=[arc.p1,arc.p2].map(pid=>Math.atan2(sketch.points[pid][1]-cy,sketch.points[pid][0]-cx));
     const sweep=((end-start)*180/Math.PI+360)%360;
     assert(Math.abs(sweep-test.arcSweep)<2,`${id}: sweep ${sweep}`);
+    if(test.sharedEnd){
+     const point=Object.values(sketch.entities).find(entity=>entity.type==="point");
+     assert([arc.p1,arc.p2].includes(point.p),`${id}: expected the existing point ID at an arc end`);
+    }
    }
    if(test.editPoint){
     const spline=Object.values(sketch.entities).find(entity=>entity.type==="spline");

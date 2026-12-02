@@ -541,3 +541,9 @@ Point and curve hit tolerances are measured in screen pixels. Hover and
 selection agree on the closest projected curve. The paired audit selects and
 deletes one of two close projected lines, then moves an endpoint of the
 remaining line.
+
+## 0.4.1-preview.37 — center arc on an existing point
+
+The center-arc tool preserves the selected endpoint when its distance from
+the center differs from the starting radius. The sketch solver establishes
+the common radius and the browser preview draws the solved arc.

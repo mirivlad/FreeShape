@@ -85,6 +85,54 @@ class SketchTools(unittest.TestCase):
         bridge.call({"op":"sketch_finish"})
         self.assertFalse(bridge.doc.errors)
 
+    def test_center_arc_keeps_snapped_point_and_previews_solved_radius(self):
+        for fixed, expected_radius in ((False, 13), (True, 16)):
+            with self.subTest(fixed=fixed):
+                self.setUp()
+                state = self.draw("point", [(0, 16)])
+                point = next(iter(state["draft"]["entities"].values()))["p"]
+                if fixed:
+                    bridge.call({"op": "sketch_constraint", "kind": "fix", "refs": [point]})
+                args = {
+                    "tool": "arc_center",
+                    "points": [
+                        {"uv": [0, 0], "ref": {"kind": "point", "id": "origin"}},
+                        {"uv": [10, 0]},
+                        {"uv": [0, 16], "ref": {"kind": "point", "id": point}},
+                    ],
+                }
+                before = bridge.sketch_snapshot()
+                preview = bridge.call({"op": "sketch_construction_preview", **args})["paths"][0]
+                self.assertEqual(bridge.sketch_snapshot(), before)
+                state = bridge.call({"op": "sketch_draw", **args})
+                arc_id, arc = next((eid, entity) for eid, entity in state["draft"]["entities"].items()
+                                   if entity["type"] == "arc")
+                self.assertEqual(arc["p2"], point)
+                self.assertAlmostEqual(state["offers"][0]["value"], expected_radius, places=6)
+                points = state["draft"]["points"]
+                for actual, expected in ((preview[0], points[arc["p1"]]), (preview[-1], points[point])):
+                    self.assertLess(math.dist(actual, expected), 1e-6)
+                bridge.call({"op": "sketch_undo"})
+                self.assertEqual(bridge.sketch_snapshot(), before)
+                restored = bridge.call({"op": "sketch_redo"})
+                self.assertEqual(restored["draft"]["entities"][arc_id]["p2"], point)
+
+    def test_center_arc_rejects_incompatible_fixed_endpoints(self):
+        points = [{"uv": [0, 0], "ref": {"kind": "point", "id": "origin"}}]
+        for coords in ((10, 0), (0, 16)):
+            state = self.draw("point", [coords])
+            point = list(state["draft"]["entities"].values())[-1]["p"]
+            points.append({"uv": coords, "ref": {"kind": "point", "id": point}})
+            bridge.call({"op": "sketch_constraint", "kind": "fix", "refs": [point]})
+        args = {"tool": "arc_center", "points": points}
+        before = bridge.sketch_snapshot()
+        self.assertEqual(bridge.call({"op": "sketch_construction_preview", **args})["paths"], [])
+        with self.assertRaisesRegex(ValueError, "Constraint cannot be solved"):
+            bridge.call({"op": "sketch_draw", **args})
+        self.assertEqual(bridge.sketch_snapshot(), before)
+        undone = bridge.call({"op": "sketch_undo"})
+        self.assertEqual(len(undone["draft"]["constraints"]), 1)
+
     def test_native_cad_text_expression_and_extrusion(self):
         bridge.call({"op":"sketch_cancel"})
         bridge.call({"op":"variable","name":"mark","expr":'"Ф8"'})

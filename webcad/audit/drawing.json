@@ -17,6 +17,8 @@
   {"tool":"arc_center", "points":[[-5,-5],[5,-5],[-5,10]], "type":"arc", "arcSweep":90},
   {"tool":"arc_center", "id":"arc-center-major-clockwise", "points":[[-5,-5],[5,-5],[-5,10]], "movesBeforeLast":[[-5,-15],[-15,-5]], "type":"arc", "arcSweep":270},
   {"tool":"arc_center", "id":"arc-center-major-counterclockwise", "points":[[-5,-5],[5,-5],[-5,-20]], "movesBeforeLast":[[-5,5],[-15,-5]], "type":"arc", "arcSweep":270},
+  {"tool":"arc_center", "id":"arc-center-snap-on-radius", "setup":[{"tool":"point","points":[[0,10]]}], "points":[[0,0],[10,0],[0,10]], "type":"arc", "arcSweep":90, "sharedEnd":true},
+  {"tool":"arc_center", "id":"arc-center-snap-off-radius", "setup":[{"tool":"point","points":[[0,16]]}], "points":[[0,0],[10,0],[0,16]], "type":"arc", "arcSweep":90, "sharedEnd":true},
   {"tool":"arc_tan", "line":[[-19,-4],[-5,-4]], "points":[[-5,-4],[7,8]], "type":"arc", "arcSweep":90},
   {"tool":"arc_tan", "id":"arc-tangent-repeat-start", "line":[[-19,-4],[-5,-4]], "points":[[-5,-4],[-5,-4],[7,8]], "type":"arc", "arcSweep":90},
   {"tool":"arc_tan", "id":"arc-tangent-from-arc", "setup":[{"tool":"arc","qtTool":"arc3","points":[[-15,-5],[-5,5],[-5,-5]]}], "points":[[-5,5],[5,15]], "type":"arc", "count":2},

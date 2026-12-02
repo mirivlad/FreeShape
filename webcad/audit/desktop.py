@@ -359,6 +359,10 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 aid = next(eid for eid, entity in sketch.entities.items() if entity["type"] == "arc")
                 start, end = sketch.arc_angles(aid)
                 assert abs(math.degrees(end - start) - case["arcSweep"]) < 2, (case_id, start, end)
+                if case.get("sharedEnd"):
+                    point = next(e for e in sketch.entities.values() if e["type"] == "point")
+                    arc = sketch.entities[aid]
+                    assert point["p"] in (arc["p1"], arc["p2"]), (case_id, arc, point)
             results.setdefault(case_id, {}).update(types=types, constraints=[c["type"] for c in sketch.constraints])
             if case.get("stage") == "D" or any(key in case for key in ("poles", "drawDrag", "arcSweep")) or name == "arc_tan":
                 results[case_id]["sketch"] = sketch.to_dict()
