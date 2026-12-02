@@ -1356,6 +1356,46 @@ try{
   await page.waitForFunction(()=>Math.abs(JSON.parse(document.querySelector("#sketch-canvas").dataset.transform).scale-7.5)<.05);
   return center;
  }
+ async function tiltedSketchSnapping(){
+  await documentMenu("demo");await volume(12000);await startSketch();
+  await zoomForModelDimensions(20,15);
+  await activateTool("point");
+  const revision=()=>page.locator("#sk-info").getAttribute("data-revision");
+  let before=await revision();
+  await page.mouse.click(...await pixel(32,22));await waitSketchRevision(before);
+  const projected=await tiltSketchHorizontally();
+  async function offset(u,v,dx){const [x,y]=await projected(u,v);return [x+dx,y];}
+  for(const [u,v,dx,name] of [[40,30,6,"corner"],[40,18,5,"edge"]]){
+   const at=await offset(u,v,dx);
+   await page.mouse.move(...at);await capture(`A-tilted-snap-${name}`);
+   before=await revision();await page.mouse.click(...at);await waitSketchRevision(before);
+  }
+  await activateTool("line");
+  const start=await offset(32,22,5),end=await offset(32,7,5);
+  await page.mouse.move(...start);await capture("A-tilted-snap-sketch-point");
+  await page.mouse.click(...start);
+  await page.mouse.move(...end);await capture("A-tilted-snap-guide");
+  before=await revision();await page.mouse.click(...end);await waitSketchRevision(before);
+  await offer.press("Escape");await activateTool("point");
+  before=await revision();await page.keyboard.down("Shift");
+  await page.mouse.click(...await offset(40,6,5));await page.keyboard.up("Shift");await waitSketchRevision(before);
+  await page.locator("#sk-finish-toolbar").click();await cv.waitFor({state:"hidden"});
+  const sketch=JSON.parse(await saveDocument()).features.at(-1).params.sketch;
+  const points=Object.values(sketch.entities).filter(e=>e.type==="point").map(e=>e.p);
+  assert.equal(points.length,4);
+  const [startId,cornerId,edgeId,freeId]=points,all=sketch.points;
+  const [line]=Object.values(sketch.entities).filter(e=>e.type==="line"&&!e.construction);
+  const constraints=sketch.constraints;
+  assert.equal(line.p1,startId,"The new line shares the existing sketch point");
+  assert(constraints.some(c=>c.type==="vertical"&&sketch.entities[c.refs[0]]===line));
+  assert(constraints.some(c=>c.type==="fix"&&c.refs[0]===cornerId));
+  assert(constraints.some(c=>c.type==="point_on"&&c.refs[0]===edgeId));
+  assert(!constraints.some(c=>c.refs.includes(freeId)),"Shift leaves the new point free");
+  assert(Math.hypot(all[cornerId][0]-40,all[cornerId][1]-30)<.01,all[cornerId]);
+  assert(Math.hypot(all[edgeId][0]-40,all[edgeId][1]-18)<.3,all[edgeId]);
+  assert(all[freeId][0]>41,all[freeId]);
+  return {start:all[startId],end:all[line.p2],corner:all[cornerId],edge:all[edgeId],free:all[freeId],shift_disables_snap:true};
+ }
  async function modelEdgeDimension(raised=false){
   const stage=raised?"C-raised-model-edge":"C-model-edge";
   await documentMenu("demo");await volume(12000);await startSketch();
@@ -1494,6 +1534,35 @@ try{
   const edgeX=sketch.points[line.p1][0];
   assert(Math.abs(edgeX-10)<1e-6,edgeX);
   return {edgeX,length:dimension.value};
+ }
+ async function coincidentModelEdges(){
+  const file=fileURLToPath(new URL("./coincident_edges.fshape",import.meta.url));
+  const hidden=path.join(output,"coincident-edges-front-hidden.fshape");
+  const document=JSON.parse(await fs.readFile(file,"utf8"));
+  await fs.writeFile(hidden,JSON.stringify({...document,hidden:["F2:p1"]}));
+  const results={};
+  for(const [name,source,offset,expected] of [["inside",file,-2,"F2:p1"],["outside",file,2,"F2:p1"],["front-hidden",hidden,-2,"F4:p1"]]){
+   await openDocument(source);await volume(24000);await startSketch();await zoomForModelDimensions(20,15);
+   await activateTool("point");
+   let revision=await page.locator("#sk-info").getAttribute("data-revision");
+   await page.mouse.click(...await pixel(32,15));await waitSketchRevision(revision);
+   await activateTool("dimension");await page.mouse.click(...await pixel(32,15));
+   const [x,y]=await pixel(40,18);
+   await page.mouse.move(x+offset,y);await capture(`C-coincident-edge-${name}-hover`);
+   revision=await page.locator("#sk-info").getAttribute("data-revision");
+   await page.mouse.click(x+offset,y);await waitSketchRevision(revision);
+   const label=await pixel(36,24);await page.mouse.move(...label);
+   await page.locator("#sk-dimension-preview").waitFor();await page.mouse.click(...label);
+   await page.locator("#dimension-overlay .dimension-input").press("Escape");
+   await page.locator("#sk-finish-toolbar").click();await cv.waitFor({state:"hidden"});
+   const sketch=JSON.parse(await saveDocument()).features.at(-1).params.sketch;
+   const dimension=sketch.constraints.find(c=>c.type==="distance"),line=sketch.entities[dimension.refs[1]];
+   const part=line.model_snap.split(":").slice(0,2).join(":");
+   assert.equal(part,expected);
+   assert(Math.abs(dimension.value-8)<.3,dimension);
+   results[name]={part,length:dimension.value};
+  }
+  return results;
  }
  async function dimensionCases(){
   await documentMenu("new");await volume(0);await startSketch();
@@ -1941,8 +2010,8 @@ try{
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,folders,...(reorder?{reorder}:{})},null,2));
  }else if(process.argv.includes("--navigation-only")){
   await modelOriginAxes();
-  const cube_turns=await cubeTurns(),sloped_face_sketch=await slopedFaceSketch(),sketch_orbit=await orbitInSketch(),tilted_sketch_picking=await tiltedSketchPicking();
-  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,cube_turns,sloped_face_sketch,sketch_orbit,tilted_sketch_picking},null,2));
+  const cube_turns=await cubeTurns(),sloped_face_sketch=await slopedFaceSketch(),sketch_orbit=await orbitInSketch(),tilted_sketch_picking=await tiltedSketchPicking(),tilted_sketch_snapping=await tiltedSketchSnapping();
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,cube_turns,sloped_face_sketch,sketch_orbit,tilted_sketch_picking,tilted_sketch_snapping},null,2));
  }else if(process.argv.includes("--toolbar-only")){
   const toolbars=await toolbarCases();
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,toolbars},null,2));
@@ -1952,8 +2021,8 @@ try{
  }else if(process.argv.includes("--dimensions-only")){
   const variables=await variableCases(),manual_constraints=await manualConstraints();
   const manual_dimensions=await dimensionCases(),model_edge_dimension=await modelEdgeDimension(),ellipse_radius=await ellipseRadius(),ellipse_arc_radius=await ellipseRadius(true);
-  const raised_model_edge_dimension=await modelEdgeDimension(true),raised_rim_dimension=await raisedRimDimension(),edge_on_rim_dimension=await raisedRimDimension(true),adjacent_model_edges=await adjacentModelEdges(),angle_placement=await anglePlacementCases();
-  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,variables,manual_constraints,manual_dimensions,model_edge_dimension,raised_model_edge_dimension,raised_rim_dimension,edge_on_rim_dimension,adjacent_model_edges,ellipse_radius,ellipse_arc_radius,angle_placement},null,2));
+  const raised_model_edge_dimension=await modelEdgeDimension(true),raised_rim_dimension=await raisedRimDimension(),edge_on_rim_dimension=await raisedRimDimension(true),adjacent_model_edges=await adjacentModelEdges(),coincident_model_edges=await coincidentModelEdges(),angle_placement=await anglePlacementCases();
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,variables,manual_constraints,manual_dimensions,model_edge_dimension,raised_model_edge_dimension,raised_rim_dimension,edge_on_rim_dimension,adjacent_model_edges,coincident_model_edges,ellipse_radius,ellipse_arc_radius,angle_placement},null,2));
  }else if(process.argv.includes("--solids-only")){
   const revolve=await revolveCases(),extrude_targets={...await extrudeTargets(),...await extrudeScope()},open_profile=await openProfileCases();
   const open_revolve=await openProfileCases("revolve"),revolve_references={...await revolveReferences(),edge_axis_mm3:await revolveEdgeAxis()};
@@ -1969,7 +2038,7 @@ try{
  async function auditAll(){
  const toolbars=await toolbarCases();
  await modelOriginAxes();
- const cube_turns=await cubeTurns(),sloped_face_sketch=await slopedFaceSketch(),sketch_orbit=await orbitInSketch(),tilted_sketch_picking=await tiltedSketchPicking();
+ const cube_turns=await cubeTurns(),sloped_face_sketch=await slopedFaceSketch(),sketch_orbit=await orbitInSketch(),tilted_sketch_picking=await tiltedSketchPicking(),tilted_sketch_snapping=await tiltedSketchSnapping();
  await documentMenu("new");await volume(0);
  await documentMenu("view-iso");
  await cubeFaces("front","right","top");
@@ -2220,9 +2289,9 @@ try{
  const open_revolve=await openProfileCases("revolve");
  const revolve_references={...await revolveReferences(),edge_axis_mm3:await revolveEdgeAxis()};
  const variables=await variableCases(),manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases(),model_edge_dimension=await modelEdgeDimension(),ellipse_radius=await ellipseRadius(),ellipse_arc_radius=await ellipseRadius(true);
- const raised_model_edge_dimension=await modelEdgeDimension(true),raised_rim_dimension=await raisedRimDimension(),edge_on_rim_dimension=await raisedRimDimension(true),adjacent_model_edges=await adjacentModelEdges(),angle_placement=await anglePlacementCases();
+ const raised_model_edge_dimension=await modelEdgeDimension(true),raised_rim_dimension=await raisedRimDimension(),edge_on_rim_dimension=await raisedRimDimension(true),adjacent_model_edges=await adjacentModelEdges(),coincident_model_edges=await coincidentModelEdges(),angle_placement=await anglePlacementCases();
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
-  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,tilted_sketch_picking,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,blend_preview_edges,face_repair,variables,manual_constraints,manual_dimensions,model_edge_dimension,raised_model_edge_dimension,raised_rim_dimension,edge_on_rim_dimension,adjacent_model_edges,ellipse_radius,ellipse_arc_radius,angle_placement,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
+  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,tilted_sketch_picking,tilted_sketch_snapping,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,blend_preview_edges,face_repair,variables,manual_constraints,manual_dimensions,model_edge_dimension,raised_model_edge_dimension,raised_rim_dimension,edge_on_rim_dimension,adjacent_model_edges,coincident_model_edges,ellipse_radius,ellipse_arc_radius,angle_placement,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
  }
 }finally{
  await browser.close();

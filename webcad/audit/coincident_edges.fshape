@@ -1,0 +1,218 @@
+{
+ "format": "freeshape",
+ "version": 2,
+ "name": "Browser test",
+ "uid": "b1f36c14f1a24eb1b1ddf79379082cc2",
+ "derived_copies": {},
+ "plugin_copies": {},
+ "features": [
+  {
+   "id": "F1",
+   "type": "sketch",
+   "name": "Sketch 1",
+   "suppressed": false,
+   "params": {
+    "plane": {
+     "kind": "std",
+     "name": "Top"
+    },
+    "sketch": {
+     "points": {
+      "origin": [
+       0.0,
+       0.0
+      ],
+      "p1": [
+       0.0,
+       0.0
+      ],
+      "p2": [
+       40.0,
+       0.0
+      ],
+      "p3": [
+       40.0,
+       30.0
+      ],
+      "p4": [
+       0.0,
+       30.0
+      ]
+     },
+     "entities": {
+      "l5": {
+       "type": "line",
+       "p1": "p1",
+       "p2": "p2",
+       "construction": false
+      },
+      "l6": {
+       "type": "line",
+       "p1": "p2",
+       "p2": "p3",
+       "construction": false
+      },
+      "l7": {
+       "type": "line",
+       "p1": "p3",
+       "p2": "p4",
+       "construction": false
+      },
+      "l8": {
+       "type": "line",
+       "p1": "p4",
+       "p2": "p1",
+       "construction": false
+      }
+     },
+     "constraints": []
+    }
+   }
+  },
+  {
+   "id": "F2",
+   "type": "extrude",
+   "name": "Extrude 1",
+   "suppressed": false,
+   "params": {
+    "creation": "solid",
+    "regions": [
+     {
+      "sketch": "F1",
+      "c": [
+       20.0,
+       14.999999999999996,
+       0.0
+      ],
+      "area": 1199.9999999999998,
+      "loops": 1,
+      "edges": 4,
+      "bb": [
+       [
+        -1e-07,
+        -1e-07,
+        -1e-07
+       ],
+       [
+        40.0000001,
+        30.0000001,
+        1e-07
+       ]
+      ]
+     }
+    ],
+    "faces": [],
+    "curves": [],
+    "thickness": 2.0,
+    "thickness2": 1.0,
+    "thin_side": "mid",
+    "end": "blind",
+    "depth": 10,
+    "depth2": 10.0,
+    "second": false,
+    "end2": "blind",
+    "flip": false,
+    "draft": false,
+    "draft_angle": 3.0,
+    "draft2": false,
+    "draft_angle2": 3.0,
+    "op": "new"
+   }
+  },
+  {
+   "id": "F3",
+   "type": "move",
+   "name": "Transform 1",
+   "suppressed": false,
+   "params": {
+    "type": "xyz",
+    "parts": [
+     "F2:p1"
+    ],
+    "dx": 0.0,
+    "dy": 0.0,
+    "dz": 35,
+    "axis": {
+     "kind": "std",
+     "name": "Z"
+    },
+    "axis_std": "Z",
+    "rotate": 0.0,
+    "distance": 10.0,
+    "flip": false,
+    "from_point": null,
+    "to_point": null,
+    "from_mc": "",
+    "to_mc": "",
+    "scale": 1.0,
+    "about": null,
+    "copy": false
+   }
+  },
+  {
+   "id": "F4",
+   "type": "extrude",
+   "name": "Extrude 2",
+   "suppressed": false,
+   "params": {
+    "creation": "solid",
+    "regions": [
+     {
+      "sketch": "F1",
+      "c": [
+       20.0,
+       14.999999999999996,
+       0.0
+      ],
+      "area": 1199.9999999999998,
+      "loops": 1,
+      "edges": 4,
+      "bb": [
+       [
+        -1e-07,
+        -1e-07,
+        -1e-07
+       ],
+       [
+        40.0000001,
+        30.0000001,
+        1e-07
+       ]
+      ]
+     }
+    ],
+    "faces": [],
+    "curves": [],
+    "thickness": 2.0,
+    "thickness2": 1.0,
+    "thin_side": "mid",
+    "end": "blind",
+    "depth": 10,
+    "depth2": 10.0,
+    "second": false,
+    "end2": "blind",
+    "flip": false,
+    "draft": false,
+    "draft_angle": 3.0,
+    "draft2": false,
+    "draft_angle2": 3.0,
+    "op": "new"
+   }
+  }
+ ],
+ "rollback": null,
+ "overrides": {},
+ "hidden": [],
+ "hidden_features": [],
+ "folders": {},
+ "configs": {
+  "rows": [],
+  "active": 0
+ },
+ "versions": [],
+ "plane_sizes": {},
+ "named_views": {},
+ "units": "mm",
+ "version_blobs": {},
+ "part_aliases": {}
+}

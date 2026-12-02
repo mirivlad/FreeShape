@@ -590,3 +590,11 @@ It also verifies separate undo steps and native file data.
 Dimension chooses between visible model edges using their exact screen
 distance. The paired audit covers a gap smaller than one pixel and an 8 mm
 dimension to a cylinder rim projected as a line in the Front sketch plane.
+
+## 0.4.1-preview.45 — snapping in tilted sketches
+
+Drawing uses screen-pixel tolerances for snap targets and guides. The paired
+audit creates a line from an existing sketch point, follows a vertical guide
+and snaps new points to a model corner and edge after tilting the sketch.
+It also checks which model edge is selected when two projections coincide
+and the front part is hidden or visible.

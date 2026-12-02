@@ -1712,6 +1712,57 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         QTest.mouseRelease(view, Qt.RightButton, pos=center - QPoint(145, 0))
         assert view.cam.back[0] > 0 and .3 < view.cam.back[2] < .5, view.cam.back
 
+    def tilted_sketch_snapping():
+        data = json.loads(Path(__file__).with_name("stop_slab.fshape").read_text(encoding="utf-8"))
+        data["features"] = data["features"][:2]
+        filename = output / "tilted-snap-box-qt.fshape"
+        filename.write_text(json.dumps(data), encoding="utf-8")
+        window.open_any(str(filename))
+        QTest.qWait(550)
+        assert not window.doc.errors and math.isclose(volume(), 12000)
+        sketch_setup()
+        activate_tool("point")
+        click_at((32, 22))
+        tilt_sketch_horizontally()
+        for u, v, dx, name in ((40, 30, 6, "corner"), (40, 18, 5, "edge")):
+            at = pixel((u, v)) + QPoint(dx, 0)
+            QTest.mouseMove(view, at)
+            capture(f"A-tilted-snap-{name}")
+            QTest.mouseClick(view, Qt.LeftButton, pos=at)
+        activate_tool("line")
+        start, end = (pixel(uv) + QPoint(5, 0) for uv in ((32, 22), (32, 7)))
+        QTest.mouseMove(view, start)
+        capture("A-tilted-snap-sketch-point")
+        QTest.mouseClick(view, Qt.LeftButton, pos=start)
+        QTest.mouseMove(view, end)
+        capture("A-tilted-snap-guide")
+        QTest.mouseClick(view, Qt.LeftButton, pos=end)
+        QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
+        activate_tool("point")
+        shift_disables_snap = hasattr(window.sketcher, "snap_enabled")
+        at = pixel((40, 6)) + QPoint(5, 0)
+        QTest.mouseClick(view, Qt.LeftButton, Qt.ShiftModifier, pos=at)
+        dialog_action("ok")
+        sketch = window.doc.features[-1]["params"]["sketch"]
+        start_id, corner_id, edge_id, free_id = (e["p"] for e in sketch["entities"].values() if e["type"] == "point")
+        (line_id, line), = ((i, e) for i, e in sketch["entities"].items() if e["type"] == "line" and not e["construction"])
+        coords = sketch["points"]
+        constraints = sketch["constraints"]
+        assert line["p1"] == start_id, (line, start_id)
+        assert any(c["type"] == "vertical" and c["refs"] == [line_id] for c in constraints), constraints
+        assert any(c["type"] == "fix" and c["refs"] == [corner_id] for c in constraints), constraints
+        assert any(c["type"] == "point_on" and c["refs"][0] == edge_id for c in constraints), constraints
+        assert math.dist(coords[corner_id], (40, 30)) < .01
+        assert math.dist(coords[edge_id], (40, 18)) < .3
+        if shift_disables_snap:
+            assert all(free_id not in c["refs"] for c in constraints), constraints
+            assert coords[free_id][0] > 41, coords[free_id]
+        else:
+            assert any(c["type"] == "point_on" and c["refs"][0] == free_id for c in constraints), constraints
+            assert abs(coords[free_id][0]-40) < 1e-6, coords[free_id]
+        return {"start": coords[start_id], "end": coords[line["p2"]], "corner": coords[corner_id],
+                "edge": coords[edge_id], "free": coords[free_id], "shift_disables_snap": shift_disables_snap}
+
     def model_edge_dimension(raised=False):
         stage = "C-raised-model-edge" if raised else "C-model-edge"
         data = json.loads(Path(__file__).with_name("stop_slab.fshape").read_text(encoding="utf-8"))
@@ -1873,6 +1924,38 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         edge_x = sketch["points"][line["p1"]][0]
         assert abs(edge_x-10) < 1e-6, edge_x
         return {"edgeX": edge_x, "length": dimension["value"]}
+
+    def coincident_model_edges():
+        source = json.loads(Path(__file__).with_name("coincident_edges.fshape").read_text(encoding="utf-8"))
+        results = {}
+        for name, offset, expected in (("inside", -2, "F2:p1"), ("outside", 2, "F2:p1"), ("front-hidden", -2, "F4:p1")):
+            data = {**source, "hidden": ["F2:p1"]} if name == "front-hidden" else source
+            filename = output / f"coincident-edge-{name}-qt.fshape"
+            filename.write_text(json.dumps(data), encoding="utf-8")
+            window.open_any(str(filename))
+            QTest.qWait(550)
+            assert not window.doc.errors and math.isclose(volume(), 24000)
+            sketch_setup()
+            activate_tool("point")
+            click_at((32, 15))
+            activate_tool("dimension")
+            click_at((32, 15))
+            target = pixel((40, 18)) + QPoint(offset, 0)
+            QTest.mouseMove(view, target)
+            capture(f"C-coincident-edge-{name}-hover")
+            hit = view.hover
+            assert hit is not None and hit.kind == "edge" and hit.key[0] == expected, hit
+            QTest.mouseClick(view, Qt.LeftButton, pos=target)
+            click_at((36, 24))
+            editor = window.sketcher._editor
+            assert editor is not None
+            QTest.keyClick(editor, Qt.Key_Escape)
+            dialog_action("ok")
+            sketch = window.doc.features[-1]["params"]["sketch"]
+            dimension = next(c for c in sketch["constraints"] if c["type"] == "distance")
+            assert abs(dimension["value"]-8) < .3, dimension
+            results[name] = {"part": hit.key[0], "length": dimension["value"]}
+        return results
 
     def dimension_cases():
         new_document()
@@ -2161,6 +2244,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         data = {"actions": actions, "cube_turns": cube_turns(),
                 "sloped_face_sketch": sloped_face_sketch(), "sketch_orbit": orbit_in_sketch(),
                 "tilted_sketch_picking": tilted_sketch_picking(),
+                "tilted_sketch_snapping": tilted_sketch_snapping(),
                 "valid_gl": view.isValid(), "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
@@ -2174,6 +2258,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 "manual_dimensions": dimension_cases(), "model_edge_dimension": model_edge_dimension(),
                 "raised_model_edge_dimension": model_edge_dimension(raised=True), "raised_rim_dimension": raised_rim_dimension(),
                 "edge_on_rim_dimension": raised_rim_dimension(edge_on=True), "adjacent_model_edges": adjacent_model_edges(),
+                "coincident_model_edges": coincident_model_edges(),
                 "ellipse_radius": ellipse_radius(), "ellipse_arc_radius": ellipse_radius(arc=True),
                 "angle_placement": angle_placement_cases(),
                 "valid_gl": view.isValid(), "platform": app.platformName()}
@@ -2372,6 +2457,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["sloped_face_sketch"] = sloped
     data["sketch_orbit"] = sketch_orbit
     data["tilted_sketch_picking"] = tilted_sketch_picking()
+    data["tilted_sketch_snapping"] = tilted_sketch_snapping()
     data["variables"] = variable_cases()
     data["manual_constraints"] = manual_constraints()
     data["manual_dimensions"] = dimension_cases()
@@ -2380,6 +2466,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["raised_rim_dimension"] = raised_rim_dimension()
     data["edge_on_rim_dimension"] = raised_rim_dimension(edge_on=True)
     data["adjacent_model_edges"] = adjacent_model_edges()
+    data["coincident_model_edges"] = coincident_model_edges()
     data["ellipse_radius"] = ellipse_radius()
     data["ellipse_arc_radius"] = ellipse_radius(arc=True)
     data["angle_placement"] = angle_placement_cases()

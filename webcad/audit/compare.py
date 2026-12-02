@@ -90,6 +90,17 @@ def compare(output):
         assert geometry_matches(qt, web)
         assert Counter(c["type"] for c in qt["constraints"]) == Counter(c["type"] for c in web["constraints"])
         lines += ["", "Tilted sketch: the same curve is deleted and the same endpoint moved within 0.3 mm."]
+    if "tilted_sketch_snapping" in desktop or "tilted_sketch_snapping" in browser:
+        qt, web = desktop["tilted_sketch_snapping"], browser["tilted_sketch_snapping"]
+        for key in ("start", "end", "corner", "edge"):
+            assert math.dist(qt[key], web[key]) < .3, (key, qt, web)
+        lines += ["", "Both tilted sketches snap to the same sketch point, vertical guide, model corner and edge."]
+        assert web["shift_disables_snap"]
+        if qt["shift_disables_snap"]:
+            assert math.dist(qt["free"], web["free"]) < .3, (qt, web)
+            lines.append("Shift leaves the final point free in both workbenches.")
+        else:
+            lines.append("Chromium leaves the final point free with Shift. The reference Qt revision still snaps it to the edge.")
     if "chamfer_modes" in desktop or "chamfer_modes" in browser:
         lines += ["", "## Chamfer modes", "", "| Mode | Qt, mm³ | Chromium, mm³ | Field order |",
                   "| --- | --- | --- | --- |"]
@@ -126,6 +137,12 @@ def compare(output):
         assert math.isclose(qt["edgeX"], web["edgeX"], abs_tol=1e-6)
         assert math.isclose(qt["length"], web["length"], abs_tol=.3), (qt, web)
         lines += ["", "Both workbenches use the closest edge when two visible edges are less than one pixel apart."]
+    if "coincident_model_edges" in desktop or "coincident_model_edges" in browser:
+        qt, web = desktop["coincident_model_edges"], browser["coincident_model_edges"]
+        for name, expected in (("inside", "F2:p1"), ("outside", "F2:p1"), ("front-hidden", "F4:p1")):
+            assert qt[name]["part"] == web[name]["part"] == expected, (name, qt, web)
+            assert math.isclose(qt[name]["length"], web[name]["length"], abs_tol=.3), (name, qt, web)
+        lines += ["", "Both workbenches choose the front of two coincident projected edges and choose the rear edge when the front part is hidden."]
     for key, label, expected in (("ellipse_radius", "Ellipse", 8), ("ellipse_arc_radius", "Ellipse arc", 10)):
         if key in desktop or key in browser:
             qt, web = desktop[key], browser[key]

@@ -511,14 +511,19 @@ export class SketchEditor {
  }
  snap(q,shift=false,hover=false){
   if(shift||!$("sk-snap-enabled").checked)return {uv:q};
-  const {points,entities}=this.state.draft,tol=9/this.scale,gt=7/this.scale,cands=[],curves=this.curves(),near=[],models=this.state.model_edges||[];
+  const {points,entities}=this.state.draft,tol=9,gt=7,cands=[],curves=this.curves(),near=[],models=this.state.model_edges||[];
+  const cursor=this.screen(q),screenDistance=p=>distance(cursor,this.screen(p));
   const usePoints=$("sk-snap-points").checked,useGuides=$("sk-snap-guides").checked,useRelations=$("sk-snap-relations").checked;
-  const offer=(p,ref,label,rank=1)=>{const d=distance(q,p);if(d<=tol)cands.push({uv:p,ref,label,rank,d});};
+  const offer=(p,ref,label,rank=1)=>{const d=screenDistance(p);if(d<=tol)cands.push({uv:p,ref,label,rank,d});};
   const acquire=h=>{if(hover)this.rememberSnap(h,curves);return h;};
   for(const [id,p] of Object.entries(points))offer(p,{kind:"point",id},id==="origin"?"Начало координат":"Точка",0);
   const direct=cands.filter(c=>c.rank===0).sort((a,b)=>a.d-b.d)[0];if(direct)return acquire(direct);
   for(const c of curves){
-   const p=project(c,q);if(contains(c,p)&&distance(q,p)<=tol){near.push(c);offer(p,{kind:"on",id:c.id},"Точка на кривой",6);}
+   const p=project(c,q);
+   if(contains(c,p)){
+    const d=this.projection?this.state.curves[c.id]?.reduce((best,path)=>this.pathHit(cursor,path,best)?.d??best,tol):screenDistance(p);
+    if(d<tol){near.push(c);cands.push({uv:p,ref:{kind:"on",id:c.id},label:"Точка на кривой",rank:6,d});}
+   }
    if(!usePoints)continue;
    if(c.kind==="line"){if(!entities[c.id].helper)offer(add(c.a,sub(c.b,c.a),.5),{kind:"mid",id:c.id},"Середина",2);}
    else {
@@ -528,32 +533,35 @@ export class SketchEditor {
   }
   for(const [id,paths] of Object.entries(this.state.curves)){
    if(!["ellipse","ellipse_arc"].includes(entities[id].type))continue;
-   for(const path of paths)for(let i=1;i<path.length;i++){const a=path[i-1],d=sub(path[i],a),p=add(a,d,Math.max(0,Math.min(1,dot(sub(q,a),d)/Math.max(dot(d,d),1e-20))));offer(p,{kind:"on",id},"Точка на эллипсе",6);}
+   for(const path of paths){
+    const hit=this.pathHit(cursor,path,tol);
+    if(hit){const a=path[hit.index-1],b=path[hit.index];cands.push({uv:add(a,sub(b,a),hit.t),ref:{kind:"on",id},label:"Точка на эллипсе",rank:6,d:hit.d});}
+   }
   }
   if(usePoints){
    for(let i=0;i<near.length;i++)for(let j=i+1;j<near.length;j++)for(const p of intersect(near[i],near[j]))if(contains(near[i],p)&&contains(near[j],p))offer(p,{kind:"intersection",ids:[near[i].id,near[j].id]},"Пересечение",1);
    for(const r of this.state.rectangle_centres||[])offer(r.uv,{kind:"rect_center",diagonal:r.diagonal,ids:r.ids},"Центр прямоугольника",2);
   }
-  const exact=cands.filter(c=>c.rank<6).sort((a,b)=>Math.round(a.d*this.scale/2)-Math.round(b.d*this.scale/2)||a.rank-b.rank||a.d-b.d)[0];
+  const exact=cands.filter(c=>c.rank<6).sort((a,b)=>Math.round(a.d/2)-Math.round(b.d/2)||a.rank-b.rank||a.d-b.d)[0];
   const anchor=this.anchors.at(-1),a=anchor?.uv;
   let tang=null;
   if(useRelations&&a&&this.tool==="line"){
    const v=sub(q,a);
    for(const c of curves.filter(c=>c.kind==="circle")){
     const d=distance(a,c.c);if(d<1e-9)continue;
-    if(c.arc&&anchor.ref?.kind==="point"&&[entities[c.id].p1,entities[c.id].p2].includes(anchor.ref.id)&&distance(q,a)*this.scale>12){
-     const rv=sub(a,c.c),u=[-rv[1]/d,rv[0]/d],p=add(a,u,dot(v,u)),dist=distance(q,p);
+    if(c.arc&&anchor.ref?.kind==="point"&&[entities[c.id].p1,entities[c.id].p2].includes(anchor.ref.id)&&screenDistance(a)>12){
+     const rv=sub(a,c.c),u=[-rv[1]/d,rv[0]/d],p=add(a,u,dot(v,u)),dist=screenDistance(p);
      if(dist<=gt&&Math.abs(cross(v,u))/Math.max(Math.hypot(...v),1e-12)<.05&&(!tang||dist<tang.d))tang={uv:p,relation:{kind:"tangent",id:c.id},label:"Касательная",d:dist,guide:a};
     }
     if(d<=c.r*1.001)continue;
     const base=Math.atan2(a[1]-c.c[1],a[0]-c.c[0]),ang=Math.acos(c.r/d);
-    for(const sign of [-1,1]){const t=base+sign*ang,p=add(c.c,[Math.cos(t),Math.sin(t)],c.r),dist=distance(q,p);
-     if(contains(c,p)&&dist<=18/this.scale&&(!tang||dist<tang.d))tang={uv:p,ref:{kind:"on",id:c.id},relation:{kind:"tangent",id:c.id},label:"Касание",d:dist,guide:a};}
+    for(const sign of [-1,1]){const t=base+sign*ang,p=add(c.c,[Math.cos(t),Math.sin(t)],c.r),dist=screenDistance(p);
+     if(contains(c,p)&&dist<=18&&(!tang||dist<tang.d))tang={uv:p,ref:{kind:"on",id:c.id},relation:{kind:"tangent",id:c.id},label:"Касание",d:dist,guide:a};}
    }
   }
   if(exact&&!(exact.ref.kind==="quadrant"&&tang&&tang.d<exact.d))return acquire(exact);
   if(usePoints){
-   const mp=[];for(const m of models)m.points.forEach((p,i)=>{const d=distance(q,p.uv);if(d<=tol)mp.push({uv:p.uv,ref:{kind:"model_point",id:m.id,index:i},label:p.label,d});});
+   const mp=[];for(const m of models)m.points.forEach((p,i)=>{const d=screenDistance(p.uv);if(d<=tol)mp.push({uv:p.uv,ref:{kind:"model_point",id:m.id,index:i},label:p.label,d});});
    if(mp.length)return mp.sort((a,b)=>a.d-b.d)[0];
   }
   if(tang)return tang;
@@ -561,11 +569,16 @@ export class SketchEditor {
   if(hover&&on)this.rememberSnap(on,curves);
   const guides={};
   if(useGuides){
+   const origin=this.screen([0,0]);
+   const h=sub(this.screen([1,0]),origin),v=sub(this.screen([0,1]),origin);
+   const hLen=Math.hypot(...h),vLen=Math.hypot(...v);
    const sources=this.snapSources.map(src=>({src,uv:this.sourcePosition(src,curves)})).filter(s=>s.uv);
    if(a&&(this.tool==="line"||this.anchors.length===1&&["line_mid","rect3"].includes(this.tool)))sources.unshift({src:null,uv:a});
    for(const {src,uv} of sources){
-    if(distance(q,uv)*this.scale<=12)continue;
-    const delta=sub(q,uv),axis=Math.abs(delta[1])<=Math.abs(delta[0])?"horizontal":"vertical",k=axis==="horizontal"?1:0,d=Math.abs(delta[k]);
+    const delta=sub(cursor,this.screen(uv));
+    if(Math.hypot(...delta)<=12)continue;
+    const dh=Math.abs(cross(h,delta))/hLen,dv=Math.abs(cross(v,delta))/vLen;
+    const axis=dh<=dv?"horizontal":"vertical",k=axis==="horizontal"?1:0,d=Math.min(dh,dv);
     if(d<=gt&&(!guides[axis]||d<guides[axis].d))guides[axis]={src,uv,k,d};
    }
   }
@@ -575,7 +588,10 @@ export class SketchEditor {
   if(gs.length===1){
    const [axis,g]=gs[0],line={kind:"line",a:guided,b:add(guided,axis==="horizontal"?[1,0]:[0,1])},hits=[];
    for(const c of [...near,...models.filter(m=>m.kind)]){
-    for(const p of intersect(line,c))if(contains(c,p)&&distance(q,p)<=12/this.scale)hits.push({uv:p,ref:{kind:models.includes(c)?"model_edge":"on",id:c.id},label:"Пересечение с направляющей",d:distance(q,p),alignments,guideLines});
+    for(const p of intersect(line,c)){
+     const d=screenDistance(p);
+     if(contains(c,p)&&d<=12)hits.push({uv:p,ref:{kind:models.includes(c)?"model_edge":"on",id:c.id},label:"Пересечение с направляющей",d,alignments,guideLines});
+    }
    }
    if(hits.length)return hits.sort((a,b)=>a.d-b.d)[0];
   }
@@ -589,19 +605,19 @@ export class SketchEditor {
      const d=sub(c.b,c.a),len=Math.hypot(...d);if(len<1e-9)continue;
      const u=d.map(x=>x/len);
      for(const [kind,w,label] of [["parallel",u,"Параллельно"],["perpendicular",[-u[1],u[0]],"Перпендикулярно"]]){
-      const p=add(a,w,dot(v,w)),dist=distance(q,p);if(dist<=gt&&distance(p,a)>1e-9)opts.push({uv:p,relation:{kind,id},label,d:dist,guide:a});}
-     const p=add(a,v,len/L),dist=distance(q,p);if(dist<=gt)opts.push({uv:p,relation:{kind:"equal",id},label:"Равная длина",d:dist,guide:a});
+      const p=add(a,w,dot(v,w)),dist=screenDistance(p);if(dist<=gt&&distance(p,a)>1e-9)opts.push({uv:p,relation:{kind,id},label,d:dist,guide:a});}
+     const p=add(a,v,len/L),dist=screenDistance(p);if(dist<=gt)opts.push({uv:p,relation:{kind:"equal",id},label:"Равная длина",d:dist,guide:a});
     }
-    if(this.tool==="circle"&&c.kind==="circle"){const p=add(a,v,c.r/L),dist=distance(q,p);if(dist<=gt)opts.push({uv:p,relation:{kind:"equal",id},label:"Равный радиус",d:dist,guide:a});}
+    if(this.tool==="circle"&&c.kind==="circle"){const p=add(a,v,c.r/L),dist=screenDistance(p);if(dist<=gt)opts.push({uv:p,relation:{kind:"equal",id},label:"Равный радиус",d:dist,guide:a});}
    }
    if(opts.length)return opts.sort((a,b)=>a.d-b.d)[0];
   }
-  const edges=[];
+  let edge;
   for(const m of models){
-   if(m.kind){const p=project(m,q);if(contains(m,p)&&distance(q,p)<=gt)edges.push({uv:p,ref:{kind:"model_edge",id:m.id},label:"Ребро модели",d:distance(q,p)});}
-   else for(let i=1;i<m.path.length;i++){const a=m.path[i-1],d=sub(m.path[i],a),p=add(a,d,Math.max(0,Math.min(1,dot(sub(q,a),d)/Math.max(dot(d,d),1e-20))));if(distance(q,p)<=gt)edges.push({uv:p,ref:{kind:"model_edge",id:m.id},label:"Ребро модели",d:distance(q,p)});}
+   const hit=this.pathHit(cursor,m.path,edge?.d??gt);
+   if(hit){const a=m.path[hit.index-1],b=m.path[hit.index];edge={uv:add(a,sub(b,a),hit.t),ref:{kind:"model_edge",id:m.id},label:"Ребро модели",d:hit.d};}
   }
-  return edges.sort((a,b)=>a.d-b.d)[0]||{uv:q};
+  return edge||{uv:q};
  }
 
  // Keep point and curve hit tolerances in screen pixels when the sketch is tilted.
@@ -614,16 +630,17 @@ export class SketchEditor {
   }
   return best;
  }
- pathDistance(cursor,path,limit){
-  if(path.length<2)return limit;
-  let a=this.screen(path[0]),nearest=limit;
+ pathHit(cursor,path,limit){
+  if(path.length<2)return;
+  let a=this.screen(path[0]),hit;
   for(let i=1;i<path.length;i++){
    const b=this.screen(path[i]),segment=sub(b,a);
-   const t=dot(sub(cursor,a),segment)/Math.max(dot(segment,segment),1e-12);
-   nearest=Math.min(nearest,distance(cursor,add(a,segment,Math.max(0,Math.min(1,t)))));
+   const t=Math.max(0,Math.min(1,dot(sub(cursor,a),segment)/Math.max(dot(segment,segment),1e-12)));
+   const d=distance(cursor,add(a,segment,t));
+   if(d<limit){hit={index:i,t,d};limit=d;}
    a=b;
   }
-  return nearest;
+  return hit;
  }
  pick(q,filter=()=>true){
   const cursor=this.screen(q),{entities,points}=this.state.draft;
@@ -631,8 +648,8 @@ export class SketchEditor {
   for(const [id,paths] of Object.entries(this.state.curves)){
    if(!filter(entities[id]))continue;
    for(const path of paths){
-    const dist=this.pathDistance(cursor,path,nearest);
-    if(dist<nearest){best=id;nearest=dist;}
+    const hit=this.pathHit(cursor,path,nearest);
+    if(hit){best=id;nearest=hit.d;}
    }
   }
   for(const [id,box] of Object.entries(this.state.text_boxes||{})){
