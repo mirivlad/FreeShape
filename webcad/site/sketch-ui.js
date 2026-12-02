@@ -590,7 +590,7 @@ export class SketchEditor {
    const h=sub(this.screen([1,0]),origin),v=sub(this.screen([0,1]),origin);
    const hLen=Math.hypot(...h),vLen=Math.hypot(...v);
    const sources=this.snapSources.map(src=>({src,uv:this.sourcePosition(src,curves)})).filter(s=>s.uv);
-   if(a&&(this.tool==="line"||this.anchors.length===1&&["line_mid","rect3"].includes(this.tool)))sources.unshift({src:null,uv:a});
+   if(a&&(["line","slot"].includes(this.tool)||this.anchors.length===1&&["line_mid","rect3"].includes(this.tool)))sources.unshift({src:null,uv:a});
    for(const {src,uv} of sources){
     const delta=sub(cursor,this.screen(uv));
     if(Math.hypot(...delta)<=12)continue;

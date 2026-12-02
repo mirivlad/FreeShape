@@ -1826,6 +1826,39 @@ try{
   assert(Math.hypot(radius.pos[0]-12,radius.pos[1]-16)<.3,radius.pos);
   return {value:radius.value,pos:radius.pos};
  }
+ async function slotModelGuide(){
+  await documentMenu("demo");await volume(12000);await startSketch();await zoomForModelDimensions(20,15);
+  const revision=()=>page.locator("#sk-info").getAttribute("data-revision");
+  await activateTool("point");
+  let before=await revision();
+  await page.mouse.click(...await pixel(16,18));await waitSketchRevision(before);
+  await activateTool("slot");
+  const [u,v]=await pixel(16,18);
+  await page.mouse.click(u+4,v);
+  const [x,y]=await pixel(40,18);
+  await page.mouse.move(x+4,y-5);await capture("D-slot-model-guide-hover");
+  await page.mouse.click(x+4,y-5);
+  const input=page.locator("#sk-op-value");
+  before=await revision();
+  await input.fill("6");await input.press("Enter");await waitSketchRevision(before);
+  await capture("D-slot-model-guide-result");
+  const count=async n=>page.waitForFunction(count=>document.querySelectorAll('#sk-constraints [data-constraint-type="point_on"]').length===count,n);
+  await count(1);
+  for(const [selector,expected] of [["#sk-undo",0],["#sk-redo",1]]){
+   before=await revision();await page.locator(selector).click();await waitSketchRevision(before);await count(expected);
+  }
+  await page.locator("#sk-finish-toolbar").click();await cv.waitFor({state:"hidden"});
+  const sketch=JSON.parse(await saveDocument()).features.at(-1).params.sketch;
+  const axis=Object.values(sketch.entities).find(e=>e.type==="line"&&e.construction&&!e.helper);
+  const start=Object.values(sketch.entities).find(e=>e.type==="point").p;
+  assert.equal(axis.p1,start);
+  const [a,b]=[sketch.points[axis.p1],sketch.points[axis.p2]];
+  const attached=sketch.constraints.some(c=>c.type==="point_on"&&c.refs[0]===axis.p2&&sketch.entities[c.refs[1]].model_snap);
+  const radius=sketch.constraints.find(c=>c.type==="radius").value;
+  assert(attached);assert.equal(radius,3);
+  assert(Math.abs(a[1]-b[1])<.02&&Math.abs(b[0]-40)<1e-6,{a,b});
+  return {start:a,end:b,width:2*radius};
+ }
  async function drawingCases(editOnly){
   const drawing={};
   for(const test of JSON.parse(await fs.readFile(new URL("./drawing.json",import.meta.url),"utf8"))){
@@ -2082,8 +2115,8 @@ try{
   const history=await historyCases();
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,history},null,2));
  }else if(process.argv.includes("--edit-only")){
-  const drawing=await drawingCases(true),click_away=await clickAway();
-  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,drawing,click_away},null,2));
+  const drawing=await drawingCases(true),slot_model_guide=await slotModelGuide(),click_away=await clickAway();
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,drawing,slot_model_guide,click_away},null,2));
  }else await auditAll();
 
  async function auditAll(){
@@ -2296,7 +2329,7 @@ try{
  const rebuilt=Number(await page.locator("body").getAttribute("data-volume"));
  await capture("F-05-early-sketch-rebuilt");
  assert(Math.abs(area-600)<1e-4);
- const drawing=await drawingCases(false),click_away=await clickAway();
+ const drawing=await drawingCases(false),slot_model_guide=await slotModelGuide(),click_away=await clickAway();
  const projects={};
  if(process.env.CAD_EXAMPLES){
   const settings={bracket:{before:22426.812073,edited:23621.542165,operations:[["F3","fillet"],["F8","chamfer"],["F2","extrude",42,24948]]},
@@ -2342,7 +2375,7 @@ try{
  const variables=await variableCases(),manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases(),model_edge_dimension=await modelEdgeDimension(),ellipse_radius=await ellipseRadius(),ellipse_arc_radius=await ellipseRadius(true);
  const raised_model_edge_dimension=await modelEdgeDimension(true),raised_rim_dimension=await raisedRimDimension(),edge_on_rim_dimension=await raisedRimDimension(true),adjacent_model_edges=await adjacentModelEdges(),coincident_model_edges=await coincidentModelEdges(),angle_placement=await anglePlacementCases();
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
-  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,tilted_sketch_picking,tilted_sketch_snapping,snap_settings,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,blend_preview_edges,face_repair,variables,manual_constraints,manual_dimensions,model_edge_dimension,raised_model_edge_dimension,raised_rim_dimension,edge_on_rim_dimension,adjacent_model_edges,coincident_model_edges,ellipse_radius,ellipse_arc_radius,angle_placement,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
+  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,tilted_sketch_picking,tilted_sketch_snapping,snap_settings,drawing,slot_model_guide,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,blend_preview_edges,face_repair,variables,manual_constraints,manual_dimensions,model_edge_dimension,raised_model_edge_dimension,raised_rim_dimension,edge_on_rim_dimension,adjacent_model_edges,coincident_model_edges,ellipse_radius,ellipse_arc_radius,angle_placement,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
  }
 }finally{
  await browser.close();

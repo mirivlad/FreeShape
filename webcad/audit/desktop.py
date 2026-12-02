@@ -1827,6 +1827,40 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             special.setChecked(True)
         return results
 
+    def slot_model_guide():
+        data = json.loads(Path(__file__).with_name("stop_slab.fshape").read_text(encoding="utf-8"))
+        data["features"] = data["features"][:2]
+        filename = output / "slot-guide-qt.fshape"
+        filename.write_text(json.dumps(data), encoding="utf-8")
+        window.open_any(str(filename))
+        QTest.qWait(550)
+        assert not window.doc.errors and math.isclose(volume(), 12000)
+        sketch_setup()
+        activate_tool("point")
+        click_at((16, 18))
+        activate_tool("slot")
+        QTest.mouseClick(view, Qt.LeftButton, pos=pixel((16, 18)) + QPoint(4, 0))
+        target = pixel((40, 18)) + QPoint(4, -5)
+        QTest.mouseMove(view, target)
+        capture("D-slot-model-guide-hover")
+        QTest.mouseClick(view, Qt.LeftButton, pos=target)
+        editor = window.sketcher._editor
+        assert editor is not None
+        type_value(editor, 6)
+        QTest.keyClick(editor, Qt.Key_Return)
+        capture("D-slot-model-guide-result")
+        for action, expected in (("undo", 0), ("redo", 1)):
+            QTest.mouseClick(toolbar(action), Qt.LeftButton)
+            assert sum(c["type"] == "point_on" for c in window.sketcher.sk.constraints) == expected
+        dialog_action("ok")
+        sketch = window.doc.features[-1]["params"]["sketch"]
+        start = next(e["p"] for e in sketch["entities"].values() if e["type"] == "point")
+        axis = next(e for e in sketch["entities"].values() if e["type"] == "line" and e["construction"] and e["p1"] == start)
+        a, b = (sketch["points"][axis[key]] for key in ("p1", "p2"))
+        radius = next(c["value"] for c in sketch["constraints"] if c["type"] == "radius")
+        assert radius == 3 and abs(a[1]-b[1]) < .02 and abs(b[0]-40) < 1e-6
+        return {"start": a, "end": b, "width": 2*radius}
+
     def model_edge_dimension(raised=False):
         stage = "C-raised-model-edge" if raised else "C-model-edge"
         data = json.loads(Path(__file__).with_name("stop_slab.fshape").read_text(encoding="utf-8"))
@@ -2344,6 +2378,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         return
     if edit_only:
         data = {"actions": actions, "drawing": drawing_cases(), "click_away": click_away(),
+                "slot_model_guide": slot_model_guide(),
                 "valid_gl": view.isValid(),
                 "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -2500,6 +2535,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         QTest.qWait(180)
     assert not window.doc.features
     data["drawing"] = drawing_cases()
+    data["slot_model_guide"] = slot_model_guide()
     data["click_away"] = click_away()
     data["projects"] = projects()
     data["plate"] = mounting_plate()

@@ -159,6 +159,12 @@ def compare(output):
             assert qt[name]["part"] == web[name]["part"] == expected, (name, qt, web)
             assert math.isclose(qt[name]["length"], web[name]["length"], abs_tol=.3), (name, qt, web)
         lines += ["", "Both workbenches choose the front of two coincident projected edges and choose the rear edge when the front part is hidden."]
+    if "slot_model_guide" in desktop or "slot_model_guide" in browser:
+        qt, web = desktop["slot_model_guide"], browser["slot_model_guide"]
+        assert qt["width"] == web["width"] == 6
+        for key in ("start", "end"):
+            assert math.dist(qt[key], web[key]) < .3, (key, qt, web)
+        lines += ["", "Both slots use the sketch point and the intersection of its horizontal guide with the model edge. Width is 6 mm."]
     for key, label, expected in (("ellipse_radius", "Ellipse", 8), ("ellipse_arc_radius", "Ellipse arc", 10)):
         if key in desktop or key in browser:
             qt, web = desktop[key], browser[key]

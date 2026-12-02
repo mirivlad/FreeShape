@@ -604,3 +604,10 @@ and the front part is hidden or visible.
 Smart snapping offers low, medium and high sensitivity and remembers the
 settings after a page reload. The special-points setting controls targets such
 as midpoints. Model corners remain available when that setting is off.
+
+## 0.4.1-preview.47 — slot center alignment
+
+The first slot center anchors the guide for the second. Snapping to a model
+edge near that guide puts the second center at their intersection. The paired
+audit checks the shared sketch point, width and model attachment through undo
+and redo.
