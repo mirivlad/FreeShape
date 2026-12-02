@@ -1578,6 +1578,48 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         view.set_standard_view("Isometric", animate=False)
         return results
 
+    def tilted_sketch_picking():
+        new_document()
+        sketch_setup()
+        for y in (-10, -7):
+            activate_tool("line")
+            for x in (-18, 17):
+                click_at((x, y))
+            QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
+        activate_tool("select")
+        center = QPoint(view.width() // 2, view.height() // 2)
+        QTest.mousePress(view, Qt.RightButton, pos=center)
+        QTest.mouseMove(view, center + QPoint(0, 145))
+        QTest.mouseRelease(view, Qt.RightButton, pos=center + QPoint(0, 145))
+        assert .3 < view.cam.back[2] < .5, view.cam.back
+        lower, upper = pixel((-8, -10)), pixel((-8, -7))
+        gap = upper.y() - lower.y()
+        assert 7 < abs(gap) < 12, gap
+        between = lower + QPoint(0, round(gap * .4))
+        ids = list(window.sketcher.sk.entities)
+        QTest.mouseMove(view, between)
+        capture("A-tilted-sketch-hover")
+        assert window.sketcher.hover == ids[0], window.sketcher.hover
+        QTest.mouseClick(view, Qt.LeftButton, pos=between)
+        assert window.sketcher.selection == [ids[0]], window.sketcher.selection
+        capture("A-tilted-sketch-selection")
+        QTest.keyClick(view, Qt.Key_Delete)
+        start = pixel((-18, -7)) - QPoint(0, 6)
+        end = pixel((-15, -7)) - QPoint(0, 6)
+        QTest.mousePress(view, Qt.LeftButton, pos=start)
+        QTest.mouseMove(view, end)
+        QTest.qWait(120)
+        QTest.mouseRelease(view, Qt.LeftButton, pos=end)
+        capture("A-tilted-sketch-endpoint")
+        sketch = window.sketcher.sk
+        assert list(sketch.entities) == ids[1:], sketch.entities
+        line = sketch.entities[ids[1]]
+        assert math.dist(sketch.points[line["p1"]], (-15, -7)) < .3
+        assert math.dist(sketch.points[line["p2"]], (17, -7)) < .3
+        result = sketch.to_dict()
+        dialog_action("cancel")
+        return result
+
     def orbit_in_sketch():
         new_document()
         sketch_setup()
@@ -1912,6 +1954,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         model_origin_axes()
         data = {"actions": actions, "cube_turns": cube_turns(),
                 "sloped_face_sketch": sloped_face_sketch(), "sketch_orbit": orbit_in_sketch(),
+                "tilted_sketch_picking": tilted_sketch_picking(),
                 "valid_gl": view.isValid(), "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
         return
@@ -2118,6 +2161,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["cube_turns"] = navigation
     data["sloped_face_sketch"] = sloped
     data["sketch_orbit"] = sketch_orbit
+    data["tilted_sketch_picking"] = tilted_sketch_picking()
     data["variables"] = variable_cases()
     data["manual_constraints"] = manual_constraints()
     data["manual_dimensions"] = dimension_cases()

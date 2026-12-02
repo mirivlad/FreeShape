@@ -602,13 +602,45 @@ export class SketchEditor {
   return edges.sort((a,b)=>a.d-b.d)[0]||{uv:q};
  }
 
- pickPoint(q){let best=null;for(const [id,p] of Object.entries(this.state.draft.points)){const d=distance(q,p);if(d<7/this.scale&&(!best||d<best.d))best={id,d};}return best?.id;}
- pick(q,filter=()=>true){let best=null;for(const [id,paths] of Object.entries(this.state.curves)){if(!filter(this.state.draft.entities[id]))continue;for(const path of paths)for(let i=1;i<path.length;i++){const a=path[i-1],b=path[i],d=sub(b,a),p=add(a,d,Math.max(0,Math.min(1,dot(sub(q,a),d)/Math.max(dot(d,d),1e-20)))),dist=distance(p,q);if(dist<7/this.scale&&(!best||dist<best.dist))best={id,dist};}}
-  for(const [id,box] of Object.entries(this.state.text_boxes||{})){
-   if(!filter(this.state.draft.entities[id]))continue;
-   if(box.slice(0,-1).every((p,i)=>cross(sub(box[i+1],p),sub(q,p))>=-1e-8)&&(!best||best.dist>2/this.scale))best={id,dist:2/this.scale};
+ // Keep point and curve hit tolerances in screen pixels when the sketch is tilted.
+ pickPoint(q){
+  const cursor=this.screen(q);
+  let best,nearest=8;
+  for(const [id,point] of Object.entries(this.state.draft.points)){
+   const dist=distance(cursor,this.screen(point));
+   if(dist<nearest){best=id;nearest=dist;}
   }
-  for(const [id,e] of Object.entries(this.state.draft.entities))if(e.type==="point"&&filter(e)){const dist=distance(q,this.state.draft.points[e.p]);if(dist<7/this.scale&&(!best||dist<best.dist))best={id,dist};}return best?.id;}
+  return best;
+ }
+ pick(q,filter=()=>true){
+  const cursor=this.screen(q),{entities,points}=this.state.draft;
+  let best,nearest=7;
+  for(const [id,paths] of Object.entries(this.state.curves)){
+   if(!filter(entities[id]))continue;
+   for(const path of paths){
+    if(path.length<2)continue;
+    let a=this.screen(path[0]);
+    for(let i=1;i<path.length;i++){
+     const b=this.screen(path[i]),segment=sub(b,a);
+     const t=dot(sub(cursor,a),segment)/Math.max(dot(segment,segment),1e-12);
+     const dist=distance(cursor,add(a,segment,Math.max(0,Math.min(1,t))));
+     if(dist<nearest){best=id;nearest=dist;}
+     a=b;
+    }
+   }
+  }
+  for(const [id,box] of Object.entries(this.state.text_boxes||{})){
+   if(nearest>2&&filter(entities[id])&&box.slice(0,-1).every((p,i)=>cross(sub(box[i+1],p),sub(q,p))>=-1e-8)){
+    best=id;nearest=2;
+   }
+  }
+  for(const [id,entity] of Object.entries(entities)){
+   if(entity.type!=="point"||!filter(entity))continue;
+   const dist=distance(cursor,this.screen(points[entity.p]));
+   if(dist<nearest){best=id;nearest=dist;}
+  }
+  return best;
+ }
  dimensionHit(q){
   const id=this.pickPoint(q)||this.pick(q,e=>!e.model_snap);
   if(id)return id;
@@ -778,7 +810,23 @@ export class SketchEditor {
    if(d.moved&&d.id!=="origin"){this.dragQueued=true;this.previewDrag();}
    this.draw();return;
   }
-  const q=this.uv(p);if(!q||this.opSession)return;if(this.dimensionMode){if(this.dimensionPicks.length)this.scheduleDimensionPreview(q);const hit=this.dimensionHit(q);this.mouse={uv:q,ref:typeof hit==="string"?{id:hit}:hit};this.draw();return;}if(editTools.has(this.tool)&&this.tool!=="slot"){this.mouse={uv:q,ref:{id:["sk_fillet","sk_chamfer"].includes(this.tool)?this.pickPoint(q):this.pick(q,x=>!x.helper)||this.pickPoint(q)}};this.draw();return;}this.mouse=this.modifying()?{uv:q,ref:{id:this.modTarget(q)}}:this.snap(q,e.shiftKey,true);this.drawingFree=e.shiftKey||!$("sk-snap-enabled").checked;this.trackArcDirection(this.mouse.uv);if(splines.has(this.tool)||this.tool in constructionCounts)this.scheduleDrawingPreview();this.draw();
+  const q=this.uv(p);if(!q||this.opSession)return;
+  if(this.dimensionMode){
+   if(this.dimensionPicks.length)this.scheduleDimensionPreview(q);
+   const hit=this.dimensionHit(q);this.mouse={uv:q,ref:typeof hit==="string"?{id:hit}:hit};
+  }else if(this.tool==="select"){
+   this.mouse={uv:q,ref:{id:this.pickPoint(q)||this.pick(q)}};
+  }else if(editTools.has(this.tool)&&this.tool!=="slot"){
+   this.mouse={uv:q,ref:{id:["sk_fillet","sk_chamfer"].includes(this.tool)?this.pickPoint(q):this.pick(q,x=>!x.helper)||this.pickPoint(q)}};
+  }else if(this.modifying()){
+   this.mouse={uv:q,ref:{id:this.modTarget(q)}};
+  }else{
+   this.mouse=this.snap(q,e.shiftKey,true);
+   this.drawingFree=e.shiftKey||!$("sk-snap-enabled").checked;
+   this.trackArcDirection(this.mouse.uv);
+   if(splines.has(this.tool)||this.tool in constructionCounts)this.scheduleDrawingPreview();
+  }
+  this.draw();
  }
  up(e){
   if(this.pendingPointer?.down.pointerId===e.pointerId){this.pendingPointer.up??=e;return;}

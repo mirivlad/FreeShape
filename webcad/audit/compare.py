@@ -82,6 +82,11 @@ def compare(output):
             assert math.dist(qt[name], web[name]) < 1e-5, (name, qt, web)
         assert math.dist(qt["point"], web["point"]) < .3, (qt, web)
         lines += ["", "Sketch orbit: matching camera, return to normal with N and point within 0.3 mm."]
+    if "tilted_sketch_picking" in desktop or "tilted_sketch_picking" in browser:
+        qt, web = desktop["tilted_sketch_picking"], browser["tilted_sketch_picking"]
+        assert geometry_matches(qt, web)
+        assert Counter(c["type"] for c in qt["constraints"]) == Counter(c["type"] for c in web["constraints"])
+        lines += ["", "Tilted sketch: the same curve is deleted and the same endpoint moved within 0.3 mm."]
     if "chamfer_modes" in desktop or "chamfer_modes" in browser:
         lines += ["", "## Chamfer modes", "", "| Mode | Qt, mm³ | Chromium, mm³ | Field order |",
                   "| --- | --- | --- | --- |"]

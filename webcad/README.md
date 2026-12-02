@@ -534,3 +534,10 @@ dimensions follow the label direction and show one arrow for a radius and
 two for a diameter. The paired audit covers 90° and 270° center arcs, tangent
 arcs started from lines and circular arcs, and placement and dragging of an
 8 mm radius label on a rotated ellipse.
+
+## 0.4.1-preview.36 — picking in a tilted sketch
+
+Point and curve hit tolerances are measured in screen pixels. Hover and
+selection agree on the closest projected curve. The paired audit selects and
+deletes one of two close projected lines, then moves an endpoint of the
+remaining line.

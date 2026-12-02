@@ -772,6 +772,68 @@ try{
   }
   return results;
  }
+ async function tiltedSketchPicking(){
+  await documentMenu("new");await volume(0);await startSketch();await cubeFaces("top");
+  for(const y of [-10,-7]){
+   await activateTool("line");
+   const before=await page.locator("#sk-info").getAttribute("data-revision");
+   await page.mouse.click(...await pixel(-18,y));
+   await page.mouse.click(...await pixel(17,y));
+   await waitSketchRevision(before);
+   await offer.press("Escape");
+  }
+  await activateTool("select");
+  const box=await cv.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
+  await page.mouse.move(x,y);await page.mouse.down({button:"right"});
+  await page.mouse.move(x,y+145);await page.mouse.up({button:"right"});
+  const tilt=await page.waitForFunction(()=>{
+   const {position,target}=JSON.parse(document.body.dataset.camera);
+   const ray=position.map((coordinate,i)=>coordinate-target[i]);
+   const cosine=ray[2]/Math.hypot(...ray);
+   return cosine>.3&&cosine<.5&&cosine;
+  });
+  const cosine=await tilt.jsonValue();
+  await tilt.dispose();
+  async function projected(u,v){
+   const [px,py]=await pixel(u,v);
+   return [px,y+(py-y)*cosine];
+  }
+  const lower=await projected(-8,-10),upper=await projected(-8,-7),gap=upper[1]-lower[1];
+  assert(Math.abs(gap)>7&&Math.abs(gap)<12,gap);
+  const between=[lower[0],lower[1]+gap*.4];
+  await page.mouse.move(...between);
+  const highlighted=await cv.evaluate((canvas,locations)=>{
+   const bounds=canvas.getBoundingClientRect(),ctx=canvas.getContext("2d");
+   return locations.map(([x,y])=>{
+    const px=Math.round((x-bounds.x)*canvas.width/bounds.width);
+    const py=Math.round((y-bounds.y)*canvas.height/bounds.height);
+    const pixels=ctx.getImageData(px-2,py-2,5,5).data;
+    return pixels.some((channel,i)=>i%4===0&&channel>235&&pixels[i+1]>140&&pixels[i+1]<180&&pixels[i+2]<80&&pixels[i+3]>180);
+   });
+  },[lower,upper]);
+  await capture("A-tilted-sketch-hover");
+  await page.mouse.click(...between);
+  assert.match(await page.locator("#sk-info").textContent(),/выбрано: 1$/,"Click between curves selects the nearest screen segment");
+  assert.deepEqual(highlighted,[true,false],"Hover highlights the same curve as the click");
+  await capture("A-tilted-sketch-selection");
+  let before=await page.locator("#sk-info").getAttribute("data-revision");
+  await page.keyboard.press("Delete");await waitSketchRevision(before);
+  const [px,py]=await projected(-18,-7),[movedX]=await projected(-15,-7);
+  before=await page.locator("#sk-info").getAttribute("data-revision");
+  await page.mouse.move(px,py-6);await page.mouse.down();
+  await page.mouse.move(movedX,py-6,{steps:4});await page.mouse.up();
+  await waitSketchRevision(before);
+  await capture("A-tilted-sketch-endpoint");
+  await page.locator("#sk-finish-toolbar").click();await cv.waitFor({state:"hidden"});
+  const sketch=JSON.parse(await saveDocument()).features.at(-1).params.sketch;
+  const lines=Object.values(sketch.entities);
+  assert.equal(lines.length,1);
+  assert.equal(lines[0].type,"line");
+  for(const [id,target] of [[lines[0].p1,[-15,-7]],[lines[0].p2,[17,-7]]]){
+   assert(Math.hypot(...sketch.points[id].map((value,i)=>value-target[i]))<.3,sketch.points[id]);
+  }
+  return sketch;
+ }
  async function orbitInSketch(){
   await documentMenu("new");await volume(0);await startSketch();await cubeFaces("top");
   const b=await cv.boundingBox(),x=b.x+b.width/2,y=b.y+b.height/2;
@@ -1672,8 +1734,8 @@ try{
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,folders,...(reorder?{reorder}:{})},null,2));
  }else if(process.argv.includes("--navigation-only")){
   await modelOriginAxes();
-  const cube_turns=await cubeTurns(),sloped_face_sketch=await slopedFaceSketch(),sketch_orbit=await orbitInSketch();
-  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,cube_turns,sloped_face_sketch,sketch_orbit},null,2));
+  const cube_turns=await cubeTurns(),sloped_face_sketch=await slopedFaceSketch(),sketch_orbit=await orbitInSketch(),tilted_sketch_picking=await tiltedSketchPicking();
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,cube_turns,sloped_face_sketch,sketch_orbit,tilted_sketch_picking},null,2));
  }else if(process.argv.includes("--toolbar-only")){
   const toolbars=await toolbarCases();
   await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,toolbars},null,2));
@@ -1699,7 +1761,7 @@ try{
  async function auditAll(){
  const toolbars=await toolbarCases();
  await modelOriginAxes();
- const cube_turns=await cubeTurns(),sloped_face_sketch=await slopedFaceSketch(),sketch_orbit=await orbitInSketch();
+ const cube_turns=await cubeTurns(),sloped_face_sketch=await slopedFaceSketch(),sketch_orbit=await orbitInSketch(),tilted_sketch_picking=await tiltedSketchPicking();
  await documentMenu("new");await volume(0);
  await documentMenu("view-iso");
  await cubeFaces("front","right","top");
@@ -1951,7 +2013,7 @@ try{
  const revolve_references={...await revolveReferences(),edge_axis_mm3:await revolveEdgeAxis()};
  const variables=await variableCases(),manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases(),model_edge_dimension=await modelEdgeDimension(),ellipse_radius=await ellipseRadius();
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
-  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,blend_preview_edges,face_repair,variables,manual_constraints,manual_dimensions,model_edge_dimension,ellipse_radius,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
+  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,tilted_sketch_picking,drawing,click_away,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,blend_preview_edges,face_repair,variables,manual_constraints,manual_dimensions,model_edge_dimension,ellipse_radius,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
  }
 }finally{
  await browser.close();
