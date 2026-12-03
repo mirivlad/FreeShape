@@ -1286,6 +1286,20 @@ export class SketchEditor {
     if(this.tool==="spline_cp"||this.tool==="conic"){
      const controls=[...this.anchors.map(p=>p.uv),b];for(let i=1;i<controls.length;i++)this.line(controls[i-1],controls[i],"#a4acb8",1,[2,4]);
     }
+   }else if(this.tool==="ellipse_arc"&&(this.anchors.length===2||this.anchors.length===3)){
+    const axis=sub(this.anchors[1].uv,a),major=Math.hypot(...axis);
+    if(major>1e-8){
+     const normal=[-axis[1]/major,axis[0]/major],widthPoint=this.anchors[2]?.uv??b;
+     const minor=Math.abs(dot(sub(widthPoint,a),normal));
+     if(minor>1e-8){
+      const center=this.screen(a),majorVector=sub(this.screen(this.anchors[1].uv),center);
+      const minorVector=sub(this.screen(add(a,normal,minor)),center);
+      c.beginPath();c.save();
+      c.transform(...majorVector,...minorVector,...center);c.arc(0,0,1,0,tau);
+      c.restore();c.strokeStyle=color;c.lineWidth=1.5;
+      c.setLineDash(this.anchors.length===3?[2,3]:dash);c.stroke();c.setLineDash([]);
+     }else this.line(add(a,axis,-1),this.anchors[1].uv,color,1.5,dash);
+    }
    }else if(this.tool==="ellipse"&&this.anchors.length===2){
     const d=sub(this.anchors[1].uv,a),A=Math.hypot(...d);if(A>1e-8){const n=[-d[1]/A,d[0]/A],B=Math.abs(dot(sub(b,a),n));c.strokeStyle=color;c.lineWidth=1.5;c.setLineDash(dash);c.beginPath();c.ellipse(...this.screen(a),A*this.scale,B*this.scale,-Math.atan2(d[1],d[0]),0,tau);c.stroke();c.setLineDash([]);this.line(a,this.anchors[1].uv,color,1,dash);}
    }else if(polygons.has(this.tool)){

@@ -760,3 +760,8 @@ workbench keeps placing points until the user finishes the curve. A
 The spline tools measure the closing and finishing gestures in screen
 pixels. Clicking near the first or last point works at a tilted angle. The
 tool hint identifies Escape as a way to finish an open spline.
+
+## 0.4.1-preview.69 — elliptical arc guide
+
+The full ellipse previews the width as the cursor moves. After the width
+is set, a dashed guide keeps that width while the arc's start is picked.

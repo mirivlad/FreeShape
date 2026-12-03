@@ -2348,6 +2348,20 @@ try{
       for(const waypoint of test.movesBeforeLast||[])await page.mouse.move(...await pixel(...waypoint));
      }
      await page.mouse.move(...position);await page.waitForTimeout(180);await capture(`${prefix}-${step}-move`);
+     if(test.ellipseArcGuide?.[index+1]){
+      const locations=await Promise.all(test.ellipseArcGuide[index+1].map(point=>pixel(...point)));
+      const visible=await cv.evaluate((canvas,locations)=>{
+       const bounds=canvas.getBoundingClientRect(),ctx=canvas.getContext("2d");
+       return locations.every(([x,y])=>{
+        const px=Math.round((x-bounds.x)*canvas.width/bounds.width);
+        const py=Math.round((y-bounds.y)*canvas.height/bounds.height);
+        const pixels=ctx.getImageData(px-5,py-5,11,11).data;
+        return pixels.some((channel,i)=>i%4===0&&channel<145&&pixels[i+2]>180&&pixels[i+2]>channel+65&&pixels[i+3]>175);
+       });
+      },locations);
+      assert(visible,`${id}: full ellipse guide is visible at step ${step}`);
+      assert.equal(await page.locator("#sk-info").getAttribute("data-revision"),revision);
+     }
      if(test.tiltedSplineFinish)await page.keyboard.down("Shift");
      await page.mouse.click(...position);
      if(test.tiltedSplineFinish)await page.keyboard.up("Shift");
