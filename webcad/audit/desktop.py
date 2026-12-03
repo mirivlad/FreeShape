@@ -2098,6 +2098,46 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         assert any(c["type"] == "point_on" and c["refs"][0] == arc["a"] for c in ellipse["constraints"])
         return {"tangent": tangent, "ellipse": ellipse}
 
+    def conic_expression():
+        new_document()
+        feature = window.doc.make_feature("variable")
+        feature["params"].update(name="rho", expr="0.6")
+        window.doc.add_feature(feature)
+        assert not window.doc.errors
+        sketch_setup()
+        activate_tool("conic")
+        for point in ((-16, -6), (14, -6), (-1, 11)):
+            click_at(point)
+        field = window.sketcher._editor
+        assert field is not None and float(field.text()) == .5
+        type_value(field, "#rho")
+        QTest.keyClick(field, Qt.Key_Return)
+
+        def conic():
+            return next(e for e in window.sketcher.sk.entities.values() if e["type"] == "spline")
+
+        assert conic()["rho"] == .6 and abs(conic()["weights"][1] - 1.5) < 1e-8
+        activate_tool("select")
+        QTest.mouseDClick(view, Qt.LeftButton, pos=pixel((-1, 4.2)))
+        field = window.sketcher._editor
+        assert field is not None and float(field.text()) == .6
+        type_value(field, 1)
+        assert "Rho must" in window.sketcher._prompt_label
+        assert conic()["rho"] == .6
+        capture("B-conic-invalid-edit")
+        type_value(field, .5)
+        QTest.keyClick(field, Qt.Key_Return)
+        assert conic()["rho"] == .5
+        capture("B-conic-recovered-edit")
+        QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+        assert conic()["rho"] == .6
+        QTest.mouseClick(toolbar("redo"), Qt.LeftButton)
+        dialog_action("ok")
+        sketch = window.doc.features[-1]["params"]["sketch"]
+        curve = next(e for e in sketch["entities"].values() if e["type"] == "spline")
+        assert curve["rho"] == .5 and curve["weights"] == [1, 1, 1] and curve["poles"]
+        return sketch
+
     def hexagon_cases():
         results = {}
         for name, corner, orientation, side in (("click", (12, 0), "horizontal", 1),
@@ -2777,6 +2817,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 "trim_line_beside_text": trim_overlapping_text("F2", (16.57, 2), "t5"),
                 "arc_model_snaps": arc_model_snaps(), "center_arc_preview": center_arc_preview(),
                 "text_engrave": text_engrave(), "spline_model_guide": spline_model_guide(), "hexagons": hexagon_cases(),
+                "conic_expression": conic_expression(),
                 "valid_gl": view.isValid(),
                 "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -2944,6 +2985,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["text_engrave"] = text_engrave()
     data["spline_model_guide"] = spline_model_guide()
     data["hexagons"] = hexagon_cases()
+    data["conic_expression"] = conic_expression()
     data["projects"] = projects()
     data["plate"] = mounting_plate()
     data["fillet_modes"] = fillet_modes()

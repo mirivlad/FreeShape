@@ -189,6 +189,10 @@ def compare(output):
             c["type"] for c in web["ellipse"]["constraints"])
         lines += ["", "The tangent arc joins the existing line and ends on the model edge.",
                   "The ellipse arc uses a fixed model corner and an axis point on the edge."]
+    if "conic_expression" in desktop or "conic_expression" in browser:
+        qt, web = desktop["conic_expression"], browser["conic_expression"]
+        assert geometry_matches(qt, web)
+        lines += ["", "Both conics accept a variable as rho and apply a valid edit after rejecting rho = 1."]
     if "hexagons" in desktop or "hexagons" in browser:
         for name in ("click", "drag"):
             qt, web = desktop["hexagons"][name], browser["hexagons"][name]

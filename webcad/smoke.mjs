@@ -1,7 +1,11 @@
-import { chromium } from "playwright";
+import { chromium, firefox } from "playwright";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
-const browser=await chromium.launch({headless:true,args:["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
+const engine=process.env.CAD_BROWSER||"chromium";
+assert(["chromium","firefox"].includes(engine),"CAD_BROWSER must be chromium or firefox");
+const browser=engine==="firefox"
+ ?await firefox.launch({headless:false})
+ :await chromium.launch({headless:true,args:["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
 try {
  const context=await browser.newContext({acceptDownloads:true,viewport:{width:1280,height:900}});
  const page=await context.newPage();
@@ -396,8 +400,12 @@ try {
  await page.locator("#sk-finish").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
  const sy=JSON.parse((await save()).toString()).features[0].params.sketch;
  const sc=sy.constraints.find(c=>c.type==="symmetric");
- assert(Math.abs(sy.points[sc.refs[0]][0]+sy.points[sc.refs[1]][0]+40)<.05);
- assert(Math.abs(sy.points[sc.refs[0]][1]-sy.points[sc.refs[1]][1])<1e-6);
+ const axis=sy.entities[sc.refs[2]];
+ const [a,b]=[axis.p1,axis.p2].map(id=>sy.points[id]);
+ const [first,second]=sc.refs.slice(0,2).map(id=>sy.points[id]);
+ assert(Math.abs(a[0]+20)<.2&&Math.abs(a[0]-b[0])<1e-6);
+ assert(Math.abs(first[0]+second[0]-2*a[0])<1e-6);
+ assert(Math.abs(first[1]-second[1])<1e-6);
  console.log("PASS symmetry of two points about a selected fixed axis");
  await menuCommand("new");await volume(0);
  await beginSketch();
@@ -841,6 +849,8 @@ try {
  for(const tool of ["sk_mirror","sk_lpattern","sk_cpattern","sk_transform","sk_copy"]){
   await freshSketch();
   await sketchTool("circle");await conAt(-20,0,true);await conAt(-15,0,true);await objects(1);
+  const sourceRadius=Number(await page.locator("#sk-offer-value").inputValue())/2;
+  assert(Math.abs(sourceRadius-5)<.2);
   await sketchTool("line");await page.locator("#construction").check();await conAt(0,-20,true);await conAt(0,20,true);await objects(2);await page.locator("#construction").uncheck();
   await sketchTool("select");await conAt(-15,0);await sketchTool(tool);
   if(tool==="sk_mirror"){await conAt(0,10);await objects(3);}
@@ -849,7 +859,7 @@ try {
   else {await conAt(0,0);await nextOpField("dx",10);await nextOpField("dy",5);await opField("angle",90);await acceptOp(tool==="sk_transform"?2:3,"angle");}
   const native=await finishNative();const circles=Object.values(native.entities).filter(e=>e.type==="circle");
   assert.equal(circles.length,{sk_mirror:2,sk_lpattern:3,sk_cpattern:4,sk_transform:1,sk_copy:2}[tool]);
-  assert(circles.every(e=>Math.abs(e.r-5)<.01));
+  assert(circles.every(e=>Math.abs(e.r-sourceRadius)<.001));
   console.log("PASS "+tool+" native file");
  }
  // The remaining desktop drawing tools use the same native entities and constraints.
@@ -1060,6 +1070,6 @@ try {
   assert(await page.locator("#font-notice").isHidden());
   console.log("PASS the imported font and native volume survive an offline reload");
  }
- console.log("PASS native CAD text rebuilds in offline Chromium");
+ console.log(`PASS native CAD text rebuilds in offline ${engine}`);
  console.log("WASM smoke PASS: actual CAD edit, creation, exports and offline");
 } finally {await browser.close();}
