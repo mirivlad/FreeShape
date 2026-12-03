@@ -916,6 +916,9 @@ function renderModel(result,refit=false){
  positionRollbackBar(result.active_features);
  $("metrics").textContent="Объём: "+(result.volume/unitFactor(result.units)**3).toFixed(3)+" "+displayUnit(result.units)+"³ · деталей: "+result.meshes.length+" · "+result.ms+" мс";
  $("errors").textContent=Object.entries(result.errors||{}).map(([id,msg])=>id+": "+msg).join("\n");
+ const notice=$("font-notice"),missing=result.missing_fonts||[];
+ notice.hidden=!missing.length;
+ notice.textContent=missing.length?"Подстановка шрифтов: "+missing.join(", ")+". Исходный шрифт можно добавить через меню «Документ».":"";
  $("hint").textContent="";$("errors").hidden=!$("errors").textContent;filterTree();
  updateTreeSelection();updateSelection();if(refit)fit();invalidate();
  document.body.dataset.volume=String(result.volume);document.body.dataset.meshes=String(result.meshes.length);
@@ -945,7 +948,7 @@ function filterTree(){
 function selectedFeature(){return current?.features.find(x=>x.id===selected);}
 function selectFeature(){const f=selectedFeature();$("feature-actions").hidden=!f;$("edit-sketch").hidden=f?.type!=="sketch";$("edit-solid").hidden=!["extrude","revolve","fillet","chamfer"].includes(f?.type);$("suppress").textContent=f?.suppressed?"Восстановить":"Подавить";$("edit").hidden=sketchEditor.active||!(f?.type==="extrude"&&typeof f.depth==="number"&&(f.params?.end||"blind")==="blind")||!!solidKind||editingVariable();if(!$("edit").hidden){const factor=unitFactor(current.units);$("depth").value=Number((f.depth/factor).toFixed(8));$("depth").min=.001/factor;$("quick-depth-label").textContent="Глубина, "+displayUnit(current.units);}drawRegions();updateFeatureHighlight();buttons();}
 function buttons(){const active=sketchEditor?.active;
- for(const id of ["new","demo","open","save","step","stl","rebuild","variable","fit","apply","sketch","extrude","revolve","fillet","chamfer","undo","redo"]){
+ for(const id of ["new","demo","open","import-font","save","step","stl","rebuild","variable","fit","apply","sketch","extrude","revolve","fillet","chamfer","undo","redo"]){
   const needsDoc=!["new","demo","open"].includes(id);
   $(id).disabled=!ready||busy||!!active||((choosingSketchPlane()||editingVariable())&&["variable","sketch","extrude","revolve","fillet","chamfer"].includes(id))||(needsDoc&&!current)||(id==="undo"&&!current?.undo)||(id==="redo"&&!current?.redo)||(["fillet","chamfer","step","stl"].includes(id)&&!current?.meshes.length)||(["extrude","revolve"].includes(id)&&!current?.features.some(f=>f.type==="sketch")&&!current?.meshes.length);
  }
@@ -1586,6 +1589,16 @@ $("variable-menu").onclick=()=>$("variable").click();
 $("units").onchange=()=>run("units",{unit:$("units").value});
 $("new").onclick=()=>run("new",{},true);$("demo").onclick=()=>run("demo",{},true);$("open").onclick=()=>$("file").click();
 $("file").onchange=async()=>{const f=$("file").files[0];if(f){if(f.size>100*1024*1024)error("Файл больше 100 МиБ");else await run("open",{content:await f.text()},true);}$("file").value="";};
+$("import-font").onclick=()=>$("font-file").click();
+$("font-file").onchange=async()=>{
+ const input=$("font-file"),file=input.files[0];input.value="";
+ if(!file)return;
+ if(file.size>100*1024*1024){error("Шрифт больше 100 МиБ");return;}
+ try{
+  const result=await run("install_font",{font:await file.arrayBuffer()});
+  if(result)$("status").textContent="Добавлен шрифт «"+result.installed_font+"»";
+ }catch(e){error(e);}
+};
 $("save").onclick=()=>run("save");$("step").onclick=()=>run("export",{format:"step"});$("stl").onclick=()=>run("export",{format:"stl"});$("rebuild").onclick=()=>run("rebuild");$("fit").onclick=fit;
 $("edit").onsubmit=e=>{e.preventDefault();run("depth",{id:selected,value:Number($("depth").value)*unitFactor(current.units)});};
 $("sketch").onclick=()=>startSketch();$("sketch-plane-cancel").onclick=closeSketchPlanePrompt;$("edit-sketch").onclick=()=>startSketch(selected);$("edit-solid").onclick=()=>{const f=selectedFeature();if(f)openSolid(f.type,f.id);};

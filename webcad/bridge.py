@@ -77,6 +77,24 @@ def model_sketch_curves(state):
             for fid,sr in state.sketches.items()}
 
 
+def missing_web_fonts(state):
+    folder = os.environ.get("FREESHAPE_WEB_FONT_DIR")
+    if not folder:
+        return []
+    families = K.web_font_catalog(folder)
+    missing = set()
+    for result in state.sketches.values():
+        for entity in result.sketch.entities.values():
+            if entity["type"] != "text":
+                continue
+            family = str(entity.get("font") or "Arial")
+            style = int(bool(entity.get("bold"))) + 2 * int(bool(entity.get("italic")))
+            if family not in families or not families[family][style]:
+                name = ("", " (полужирный)", " (курсив)", " (полужирный курсив)")[style]
+                missing.add(family + name)
+    return sorted(missing)
+
+
 def summary(d):
     meshes = state_meshes(d.state, d.hidden_parts)
     return {"name": d.name, "units": d.units, "parts": [{"id": p.id, "name": p.name} for p in d.state.parts.values()], "undo": d.can_undo(), "redo": d.can_redo(), "active_features": d.active_count(), "features": [{"id": f["id"], "name": f.get("name", f["type"]),
@@ -87,7 +105,8 @@ def summary(d):
             "label": MV.label(f, d.state) if f["type"] == "measure_value" and not f["name"].startswith("#") else None}
             for f in d.features],
             "folders": d.folders, "variable_names": sorted(d.state.vars), "next_variable_title": d.next_name("measure_value"),
-            "errors": d.errors, "meshes": meshes, "hidden_sketches":sorted(d.hidden_features & d.state.sketches.keys()),
+            "errors": d.errors, "missing_fonts": missing_web_fonts(d.state), "meshes": meshes,
+            "hidden_sketches":sorted(d.hidden_features & d.state.sketches.keys()),
             "sketch_regions": {fid: sketch_regions_view(sr) for fid, sr in d.state.sketches.items()},"sketch_curves":model_sketch_curves(d.state),
             "volume": sum(abs(float(K.volume(sol))) for p in d.state.parts.values() for sol in K.solids(p.shape))}
 
@@ -177,6 +196,31 @@ def text_fonts():
     if folder:
         return list(K.web_font_catalog(folder))
     return ["Liberation Sans","Liberation Serif","Liberation Mono"]
+
+
+def web_font_details(path):
+    from fontTools.ttLib import TTFont, TTLibError
+    from OCP.NCollection import NCollection_Utf8String
+    from OCP.StdPrs import StdPrs_BRepFont
+
+    try:
+        with TTFont(path, lazy=True) as font:
+            if font.flavor or font.sfntVersion not in ("\x00\x01\x00\x00", "true", "OTTO"):
+                raise ValueError("Unsupported font format")
+            family = font["name"].getBestFamilyName()
+            if "OS/2" in font:
+                flags = font["OS/2"].fsSelection
+                bold, italic = bool(flags & 32), bool(flags & 513)
+            else:
+                flags = font["head"].macStyle
+                bold, italic = bool(flags & 1), bool(flags & 2)
+        if not family or not family.isprintable() or len(family) > 128:
+            raise ValueError("Invalid font name")
+        if not StdPrs_BRepFont().Init(NCollection_Utf8String(path), 12.0, 0):
+            raise ValueError("The kernel cannot load the font")
+        return {"family": family, "style": int(bold) + 2 * int(italic)}
+    except (OSError, KeyError, ValueError, TTLibError, UnicodeError):
+        return {"error": "Выберите читаемый шрифт TrueType или OpenType"}
 
 
 def circular_model_geometry(info, plane, uv, closed):
@@ -1999,6 +2043,10 @@ def call(request):
         finally:
             path.unlink(missing_ok=True)
     elif op == "rebuild":
+        if request.get("font_catalog_changed"):
+            K.web_font_catalog.cache_clear()
+            K._FONT_CACHE.clear()
+            doc._cache.clear()
         doc.rebuild()
     else:
         raise ValueError("Unknown command")

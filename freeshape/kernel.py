@@ -642,8 +642,10 @@ def text_shape(text, font="Arial", size=10.0, bold=False, italic=False):
         families = web_font_catalog(str(folder))
         aliases = {"Arial": "Liberation Sans", "Times New Roman": "Liberation Serif",
                    "Courier New": "Liberation Mono"}
-        styles = families.get(aliases.get(font, font), families["Liberation Sans"])
-        path = folder / styles[int(bool(bold)) + 2 * int(bool(italic))]
+        styles = families.get(font) or families.get(aliases.get(font), families["Liberation Sans"])
+        style = int(bool(bold)) + 2 * int(bool(italic))
+        face = styles[style] or styles[style & 1] or styles[style & 2] or next(name for name in styles if name)
+        path = folder / face
         f = StdPrs_BRepFont()
         if not f.Init(NCollection_Utf8String(str(path)), float(size), 0):
             raise KernelError(f"No font available for the text (looked for {font})")

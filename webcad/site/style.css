@@ -155,3 +155,5 @@
 #variable-help{margin-top:8px;color:#24833b}
 #variable-result{min-height:20px;margin-top:8px;color:#24833b;overflow-wrap:anywhere}
 #variable-result.invalid{color:#b42318}
+
+#font-notice{padding:7px 8px;color:#684c0f;background:#fff2cf;font-size:12px;overflow-wrap:anywhere}

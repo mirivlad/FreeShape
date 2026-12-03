@@ -44,7 +44,7 @@ def vendor(name):
     download(CDN + filename, DEST / filename, package.get("sha256"))
 
 
-for name in ("numpy", "micropip"):
+for name in ("numpy", "micropip", "fonttools"):
     vendor(name)
 with urllib.request.urlopen(f"https://pypi.org/pypi/cadquery-ocp-novtk-ocp-wasm/{OCP}/json", timeout=90) as response:
     info = json.load(response)

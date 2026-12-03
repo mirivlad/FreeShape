@@ -684,3 +684,15 @@ The dedicated hexagon accepts either two clicks or one drag. A repeated
 center click keeps the center active. Orientation constrains the same side
 as Qt. The preview shows the outline, and the paired audit applies an
 across-flats size of 24 mm through both construction gestures.
+
+## 0.4.1-preview.59 — local CAD fonts
+
+Use **Документ → Добавить шрифт…** to install a TrueType or OpenType face
+before editing the sketch. The browser stores each imported face for this
+site, rebuilds the open model and lists the family for new CAD text. Import
+each required style separately. The document retains its native font name
+and style. Opening it in a different browser profile requires the same fonts.
+
+A notice lists missing families or styles when a model uses fallback
+outlines. The file selector accepts individual `.ttf` and `.otf` files up
+to 100 MiB. Imported fonts and the local font parser are available offline.

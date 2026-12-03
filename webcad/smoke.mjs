@@ -1030,11 +1030,36 @@ try {
  await volume(plateVolume,.01);
  console.log("PASS isometric through-hole plate keeps its front corner and volume");
 
+ let installedTextFile,installedGlyphVolume;
+ if(process.env.CAD_TEST_FONT){
+  const model=JSON.parse(textFile);
+  const text=Object.values(model.features.find(f=>f.type==="sketch").params.sketch.entities).find(e=>e.type==="text");
+  Object.assign(text,{font:"DejaVu Serif",bold:false,italic:false});
+  installedTextFile=Buffer.from(JSON.stringify(model));
+  await open(installedTextFile);
+  assert.match(await page.locator("#font-notice").textContent(),/DejaVu Serif/);
+  const fallbackVolume=Number(await page.locator("body").getAttribute("data-volume"));
+  const file=page.waitForEvent("filechooser");
+  await menuCommand("import-font");
+  await (await file).setFiles(process.env.CAD_TEST_FONT);
+  await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("Добавлен шрифт «DejaVu Serif»"));
+  await noError();
+  assert(await page.locator("#font-notice").isHidden());
+  installedGlyphVolume=Number(await page.locator("body").getAttribute("data-volume"));
+  assert(installedGlyphVolume>0&&Math.abs(installedGlyphVolume-fallbackVolume)>.5);
+  console.log("PASS installing the missing font rebuilds the native text solid");
+ }
+
  await menuCommand("offline");
  await page.waitForFunction(()=>document.body.dataset.offline==="ready"||document.querySelector("#errors").textContent.trim(),{},{timeout:240000});await noError();
  await context.setOffline(true);await page.reload();await ready();await volume(0);
  await open(created);await volume(expected,0.1);
  await open(textFile);await volume(2*glyphArea,.1);
+ if(installedTextFile){
+  await open(installedTextFile);await volume(installedGlyphVolume,.01);
+  assert(await page.locator("#font-notice").isHidden());
+  console.log("PASS the imported font and native volume survive an offline reload");
+ }
  console.log("PASS native CAD text rebuilds in offline Chromium");
  console.log("WASM smoke PASS: actual CAD edit, creation, exports and offline");
 } finally {await browser.close();}
