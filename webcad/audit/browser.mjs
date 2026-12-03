@@ -2280,7 +2280,7 @@ try{
     assert(Math.hypot(pt[0]-target[0],pt[1]-target[1])<.3,pt);
    }
    drawing[id]={...drawing[id],types,constraints:sketch.constraints.map(c=>c.type)};
-   if(test.stage==="D"||test.poles||test.drawDrag||Object.hasOwn(test,"arcSweep")||name==="arc_tan")drawing[id].sketch=sketch;
+   if(test.stage==="D"||test.poles||test.drawDrag||Object.hasOwn(test,"arcSweep")||["arc_tan","rect3","ellipse_arc"].includes(name))drawing[id].sketch=sketch;
    if(test.selection)drawing[id].selection=selection;
    if(boxCounts.length)drawing[id].box_counts=boxCounts;
   }

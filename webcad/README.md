@@ -658,3 +658,9 @@ checks the centre and main axis of an elliptical arc snapped to the model.
 The center arc preview keeps the radius chosen by the first rim click, as in
 Qt. Clicking a snapped end still joins the existing point and solves the arc.
 The paired audit checks the displayed radius and the saved endpoint.
+
+## 0.4.1-preview.55 — retrying sketch points
+
+A three-point rectangle keeps its first corner if clicked twice and keeps
+its first side after a zero-width click. An elliptical arc keeps its center
+when that point is clicked again. The next valid click continues drawing.

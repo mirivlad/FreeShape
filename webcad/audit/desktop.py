@@ -371,7 +371,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                     arc = sketch.entities[aid]
                     assert point["p"] in (arc["p1"], arc["p2"]), (case_id, arc, point)
             results.setdefault(case_id, {}).update(types=types, constraints=[c["type"] for c in sketch.constraints])
-            if case.get("stage") == "D" or any(key in case for key in ("poles", "drawDrag", "arcSweep")) or name == "arc_tan":
+            if case.get("stage") == "D" or any(key in case for key in ("poles", "drawDrag", "arcSweep")) or name in ("arc_tan", "rect3", "ellipse_arc"):
                 results[case_id]["sketch"] = sketch.to_dict()
             if case.get("selection"):
                 results[case_id]["selection"] = selection
