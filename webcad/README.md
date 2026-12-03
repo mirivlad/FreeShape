@@ -664,3 +664,9 @@ The paired audit checks the displayed radius and the saved endpoint.
 A three-point rectangle keeps its first corner if clicked twice and keeps
 its first side after a zero-width click. An elliptical arc keeps its center
 when that point is clicked again. The next valid click continues drawing.
+
+## 0.4.1-preview.56 — remembered CAD text size
+
+New text starts with the last accepted size in the active sketch, as in Qt.
+Cancel keeps that size and a fresh sketch starts at 10 mm. The paired audit
+checks the saved native geometry of a 2 mm engraving of Ф8.

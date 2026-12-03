@@ -192,6 +192,7 @@ export class SketchEditor {
   e.preventDefault();
  }
  show(s){this.active=true;this.state=s;this.anchors=[];this.selection.clear();this.mouse=null;this.center=[0,0];this.scale=8;this.projection=null;
+  this.textSize=10;
   $("sk-spline-closed").checked=false;
   $("dimension-overlay").hidden=false;$("sketch-canvas").hidden=false;$("sketch-tools").hidden=false;$("sketch-panel").hidden=false;$("model-panel").hidden=true;$("view-controls").classList.add("sketch-view");
   $("sk-title").textContent=s.id?"Эскиз "+s.id:"Новый эскиз";$("sk-plane").textContent=s.plane.kind==="std"?s.plane.name:s.plane.kind==="face"?"Грань":"Плоскость";$("sk-show-regions").checked=true;$("sk-show-constraints").checked=true;$("construction").checked=false;$("sk-constraints").hidden=false;$("sk-constraint-list").open=false;this.setTool(s.id?"select":"line");this.resize();this.fit();this.updateInfo();}
@@ -280,7 +281,7 @@ export class SketchEditor {
    {key:"text",label:"Текст",value:e.expr||e.text||"",kind:"text"},
    {key:"expression",label:"Из переменных",value:!!e.expr,kind:"boolean"},
    {key:"font",label:"Шрифт",value:font,kind:"choice",options:opts},
-   {key:"size",label:"Размер, мм",value:e.size||10,kind:"number"},
+   {key:"size",label:"Размер, мм",value:e.size??this.textSize,kind:"number"},
    {key:"bold",label:"Полужирный",value:!!e.bold,kind:"boolean"},
    {key:"italic",label:"Курсив",value:!!e.italic,kind:"boolean"},
    {key:"angle",label:"Угол, °",value:e.angle||0,kind:"angle"}
@@ -381,8 +382,16 @@ export class SketchEditor {
  }
  async applyOperation(){
   const s=this.opSession;if(!s?.valid||this.busy)return;
-  const args=this.operationArgs();this.cancelOperation(false);const ok=await this.change("sketch_operation",args);
-  if(ok&&pickFirstTools.has(args.tool))this.setTool("select");this.canvas.focus();return ok;
+  const args=this.operationArgs(),previousEntities=this.state.draft.entities;
+  this.cancelOperation(false);
+  const ok=await this.change("sketch_operation",args);
+  if(ok&&args.tool==="text"){
+   const {entities}=this.state.draft;
+   const id=args.id||Object.keys(entities).find(id=>!Object.hasOwn(previousEntities,id));
+   this.textSize=entities[id].size;
+  }
+  if(ok&&pickFirstTools.has(args.tool))this.setTool("select");
+  this.canvas.focus();return ok;
  }
  cancelOperation(redraw=true){
   clearTimeout(this.opTimer);this.opSession=null;this.opView=null;this.opQueued=false;this.closeVariableCompletion();

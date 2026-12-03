@@ -1931,6 +1931,64 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             special.setChecked(True)
         return results
 
+    def text_engrave():
+        fixture = json.loads(Path(__file__).with_name("stop_slab.fshape").read_text(encoding="utf-8"))
+        fixture["features"] = fixture["features"][:2]
+        filename = output / "engraving-blank-qt.fshape"
+        filename.write_text(json.dumps(fixture), encoding="utf-8")
+        window.open_any(str(filename))
+        QTest.qWait(550)
+        assert not window.doc.errors and abs(volume() - 12000) < 1e-5
+        sketch_setup()
+        activate_tool("text")
+        text = {"text": "Ф8", "font": "Liberation Sans",
+                "textStyle": {"size": 12, "angle": 0, "bold": False, "italic": False}}
+        QTimer.singleShot(200, lambda: accept_cad_text(text, "G-text-engrave"))
+        click_at((5, 5))
+        defaults = []
+
+        def check_size(expected):
+            def cancel_text():
+                dialog = app.activeModalWidget()
+                try:
+                    size = dialog.findChildren(QDoubleSpinBox)[0]
+                    defaults.append(size.value())
+                    size.setValue(24)
+                finally:
+                    dialog.reject()
+            QTimer.singleShot(200, cancel_text)
+            click_at((27, 17))
+            assert defaults[-1] == expected, defaults
+
+        check_size(12)
+        check_size(12)
+        dialog_action("ok")
+        sketch_id = window.doc.features[-1]["id"]
+        sketch = window.doc.state.sketches[sketch_id]
+        assert len(sketch.regions) == 2
+        area = sum(K.face_info(face)["area"] for face in sketch.regions)
+        wanted = 12000 - 2*area
+        QTest.mouseClick(toolbar("extrude"), Qt.LeftButton)
+        QTest.qWait(350)
+        choose_feature(sketch_id)
+        button = next(b for b in window.dialog.findChildren(QToolButton, "segment")
+                      if b.isVisible() and b.property("value") == "remove")
+        QTest.mouseClick(button, Qt.LeftButton)
+        type_value(window.dialog.widgets["depth"], 2)
+        QTest.qWait(550)
+        assert not window.dialog.err.isVisible(), window.dialog.err.text()
+        measured = sum(K.volume(shape) for shape in view.part_shapes.values())
+        assert abs(measured - wanted) < .01, (measured, wanted)
+        capture("G-text-engrave-preview")
+        dialog_action("ok")
+        assert abs(volume() - wanted) < .01 and not window.doc.errors, (volume(), wanted, window.doc.errors)
+        capture("G-text-engrave-result")
+        sketch_setup()
+        activate_tool("text")
+        check_size(10)
+        dialog_action("cancel")
+        return {"defaults": defaults, "area": area, "volume": volume()}
+
     def center_arc_preview():
         new_document()
         sketch_setup()
@@ -2620,6 +2678,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 "offset_rejection": offset_rejection(), "trim_text": trim_overlapping_text(),
                 "trim_line_beside_text": trim_overlapping_text("F2", (16.57, 2), "t5"),
                 "arc_model_snaps": arc_model_snaps(), "center_arc_preview": center_arc_preview(),
+                "text_engrave": text_engrave(),
                 "valid_gl": view.isValid(),
                 "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -2784,6 +2843,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["trim_line_beside_text"] = trim_overlapping_text("F2", (16.57, 2), "t5")
     data["arc_model_snaps"] = arc_model_snaps()
     data["center_arc_preview"] = center_arc_preview()
+    data["text_engrave"] = text_engrave()
     data["projects"] = projects()
     data["plate"] = mounting_plate()
     data["fillet_modes"] = fillet_modes()
