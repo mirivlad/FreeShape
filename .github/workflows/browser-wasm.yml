@@ -50,6 +50,7 @@ jobs:
           CAD_TEST_FONT: /usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf
           CAD_TEST_FONT_COLLECTION: /tmp/freeshape-test-font.ttc
           CAD_TEST_TYPE1_FONT: /usr/share/fonts/type1/urw-base35/NimbusRoman-Regular.t1
+          CAD_TEST_SYSTEM_FONT: DejaVu Sans
         run: node webcad/smoke.mjs
       - name: Check sketch viewport and interactions
         env:
@@ -80,6 +81,6 @@ jobs:
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker tag freeshape-web:test ghcr.io/mirivlad/freeshape-web:wasm-experiment
-          docker tag freeshape-web:test ghcr.io/mirivlad/freeshape-web:wasm-0.4.1-preview.62
-          docker push ghcr.io/mirivlad/freeshape-web:wasm-0.4.1-preview.62
+          docker tag freeshape-web:test ghcr.io/mirivlad/freeshape-web:wasm-0.4.1-preview.63
+          docker push ghcr.io/mirivlad/freeshape-web:wasm-0.4.1-preview.63
           docker push ghcr.io/mirivlad/freeshape-web:wasm-experiment

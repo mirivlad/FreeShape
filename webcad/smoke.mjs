@@ -1041,26 +1041,42 @@ try {
  console.log("PASS isometric through-hole plate keeps its front corner and volume");
 
  const installedTextFaces=[];
- if(process.env.CAD_TEST_FONT||process.env.CAD_TEST_TYPE1_FONT){
+ const systemFace=process.env.CAD_TEST_SYSTEM_FONT;
+ if(process.env.CAD_TEST_FONT||process.env.CAD_TEST_TYPE1_FONT||systemFace){
   const model=JSON.parse(textFile);
   const text=Object.values(model.features.find(f=>f.type==="sketch").params.sketch.entities).find(e=>e.type==="text");
-  async function importFont(path){
+  async function openWithMissingFont(){
    await open(Buffer.from(JSON.stringify(model)));
    assert((await page.locator("#font-notice").textContent()).includes(text.font));
-   const fallbackVolume=Number(await page.locator("body").getAttribute("data-volume"));
-   const file=page.waitForEvent("filechooser");
-   await menuCommand("import-font");
-   await (await file).setFiles(path);
+   return Number(await page.locator("body").getAttribute("data-volume"));
+  }
+  async function waitForInstalledFont(){
    await page.waitForFunction(family=>document.querySelector("#font-notice").hidden
       &&document.querySelector("#status").textContent.includes(`Добавлен шрифт «${family}»`),text.font);
    await noError();
-   return fallbackVolume;
+  }
+  async function installFontFile(path){
+   const file=page.waitForEvent("filechooser");
+   await menuCommand("import-font");
+   await (await file).setFiles(path);
+   await waitForInstalledFont();
   }
   async function importAndCheckFace(path){
-   const fallbackVolume=await importFont(path);
+   const fallbackVolume=await openWithMissingFont();
+   await installFontFile(path);
    const volume=Number(await page.locator("body").getAttribute("data-volume"));
    assert(volume>0&&Math.abs(volume-fallbackVolume)>.5);
    installedTextFaces.push({data:Buffer.from(JSON.stringify(model)),volume});
+  }
+  async function extrudeImportedText(){
+   await extrudeSketch();
+   const regions=page.locator("#solid-regions input:checked");
+   await regions.last().waitFor({state:"visible"});
+   assert.equal(await regions.count(),2);
+   const area=await regions.evaluateAll(nodes=>nodes.reduce((total,node)=>total+Number(node.dataset.area),0));
+   await page.locator("#solid-value").fill("2");await page.locator("#solid-apply").click();
+   await volume(2*area,.1);
+   installedTextFaces.push({data:await save(),volume:2*area});
   }
   if(process.env.CAD_TEST_FONT){
    Object.assign(text,{font:"DejaVu Serif",bold:false,italic:false});
@@ -1073,20 +1089,34 @@ try {
     console.log("PASS font collection adds a distinct bold face to the existing family");
    }
   }
-  if(process.env.CAD_TEST_TYPE1_FONT){
-   Object.assign(text,{font:"Nimbus Roman",text:"CA",bold:false,italic:false});
+  if(process.env.CAD_TEST_TYPE1_FONT||systemFace){
+   Object.assign(text,{text:"CA",bold:false,italic:false});
    delete text.expr;
    assert.equal(model.features.pop().type,"extrude");
-   await importFont(process.env.CAD_TEST_TYPE1_FONT);
-   await extrudeSketch();
-   const regions=page.locator("#solid-regions input:checked");
-   await regions.last().waitFor({state:"visible"});
-   assert.equal(await regions.count(),2);
-   const area=await regions.evaluateAll(nodes=>nodes.reduce((total,node)=>total+Number(node.dataset.area),0));
-   await page.locator("#solid-value").fill("2");await page.locator("#solid-apply").click();
-   await volume(2*area,.1);
-   installedTextFaces.push({data:await save(),volume:2*area});
+  }
+  if(process.env.CAD_TEST_TYPE1_FONT){
+   text.font="Nimbus Roman";
+   await openWithMissingFont();
+   await installFontFile(process.env.CAD_TEST_TYPE1_FONT);
+   await extrudeImportedText();
    console.log("PASS Type 1 import extrudes native Nimbus Roman contours");
+  }
+  if(systemFace){
+   text.font=systemFace;
+   await openWithMissingFont();
+   await context.grantPermissions(["local-fonts"],{origin:new URL(page.url()).origin});
+   const dialog=page.locator("#system-font-dialog"),face=page.locator("#system-font-face");
+   await menuCommand("system-fonts");
+   await face.selectOption({label:systemFace});
+   await page.keyboard.press("Escape");await dialog.waitFor({state:"hidden"});
+   assert((await page.locator("#font-notice").textContent()).includes(systemFace));
+   await menuCommand("system-fonts");
+   await face.selectOption({label:systemFace});
+   await page.screenshot({path:"webcad-system-fonts.png"});
+   await page.locator("#system-font-add").click();await dialog.waitFor({state:"hidden"});
+   await waitForInstalledFont();
+   await extrudeImportedText();
+   console.log("PASS system font catalog adds a chosen face for CAD contours");
   }
  }
 

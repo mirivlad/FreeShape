@@ -719,3 +719,13 @@ can snap to a model edge, and the length remains editable.
 Literal sketch text keeps its leading and trailing spaces. Expressions are
 saved as entered. The text field accepts up to 32,767 characters, and the
 expression result has a 256-character limit for contour generation.
+
+## 0.4.1-preview.63 — system fonts in Chromium
+
+Use **Документ → Системные шрифты…** to select an installed face in a
+desktop Chromium browser. The browser asks for permission on HTTPS or
+localhost. FreeShape stores the selected face in this browser profile and
+uses its contours when rebuilding the model, including offline.
+
+The file importer is available in Firefox and when access to the system
+catalog is unavailable.
