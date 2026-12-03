@@ -1947,7 +1947,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         assert not window.doc.errors and abs(volume() - 12000) < 1e-5
         sketch_setup()
         activate_tool("text")
-        expression = '"Ф" + "8"'
+        expression = ' "Ф"' + ' + ""' * 65 + ' + "8" '
         text = {"text": "Ф8", "textExpression": expression, "font": "Liberation Sans",
                 "textStyle": {"size": 12, "angle": 0, "bold": False, "italic": False}}
         QTimer.singleShot(200, lambda: accept_cad_text(text, "G-text-engrave"))

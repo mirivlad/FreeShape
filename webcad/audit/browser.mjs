@@ -1927,7 +1927,7 @@ try{
   const rev=await page.locator("#sk-info").getAttribute("data-revision"),size=page.locator("#sk-op-size");
   await page.mouse.click(...await pixel(5,5));
   const source=page.locator("#sk-op-text"),result=page.locator("#sk-text-result");
-  const expression='"Ф" + "8"';
+  const expression=' "Ф"'+' + ""'.repeat(65)+' + "8" ';
   await page.locator("#sk-op-expression").check();
   await source.fill(expression);
   await page.locator("#sk-op-font").selectOption("Liberation Sans");

@@ -196,6 +196,28 @@ class SketchTools(unittest.TestCase):
         reopened=bridge.call({"op":"begin_sketch","id":sketch})
         self.assertEqual(reopened["draft"]["entities"][eid]["text"],"Ф9")
 
+    def test_cad_text_preserves_literal_spacing_and_long_sources(self):
+        literal = "   Ф8  "
+        request = {"op": "sketch_operation", "tool": "text", "point": {"uv": [5, 5]},
+                   "text": literal, "font": "Liberation Sans"}
+        result = bridge.call(request)
+        eid, text = next(iter(result["draft"]["entities"].items()))
+        self.assertEqual(text["text"], literal)
+
+        expr = ' "Ф"' + ' + ""' * 65 + ' + "8" '
+        result = bridge.call({**request, "id": eid, "text": expr, "expression": True})
+        text = result["draft"]["entities"][eid]
+        self.assertEqual((text["text"], text["expr"]), ("Ф8", expr))
+
+        before = bridge.sketch_snapshot()
+        for source in ('""', '" "', '"' + 'x' * 257 + '"', ' ' * 32767 + expr):
+            with self.assertRaises(ValueError):
+                bridge.call({**request, "id": eid, "text": source, "expression": True})
+        self.assertEqual(bridge.sketch_snapshot(), before)
+        bridge.call({"op": "sketch_finish"})
+        saved = bridge.doc.features[-1]["params"]["sketch"]
+        self.assertEqual(saved["entities"][eid]["expr"], expr)
+
     def test_engrave_text_with_native_cut(self):
         bridge.call({"op":"sketch_cancel"})
         bridge.call({"op":"demo"})

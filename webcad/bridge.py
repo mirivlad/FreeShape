@@ -857,13 +857,17 @@ def sketch_operation(s,req):
         if c is not None and isinstance(raw,str) and has_vars(raw):
             c["expr"]=raw if scale==1 else f"({raw})*{scale}"
     if tool=="text":
-        source=str(req["text"]).strip()
-        if not source or len(source)>256:
-            raise ValueError("Введите текст длиной до 256 символов")
-        expr=source if req.get("expression") else None
-        text=eval_text(expr,draft["variables"]) if expr else source
-        if not text.strip() or len(text)>256:
-            raise ValueError("Текст выражения должен содержать от 1 до 256 символов")
+        source = str(req["text"])
+        if not source.strip():
+            raise ValueError("Введите текст")
+        # Match the desktop text field's input limit before evaluating the expression.
+        if len(source) > 32767:
+            raise ValueError("Длина поля текста превышает 32 767 символов")
+        expr = source if req.get("expression") else None
+        text = eval_text(expr, draft["variables"]) if expr else source
+        visible = text.strip()
+        if not visible or len(text if expr else visible) > 256:
+            raise ValueError("Текст эскиза должен содержать от 1 до 256 символов")
         size=val("size",10,"number",0.1)[0]
         angle=val("angle",0,"angle")[0]
         if size>10000 or abs(angle)>360:

@@ -713,3 +713,9 @@ the desktop default.
 
 A second click on the chosen midpoint leaves it selected. The next click
 can snap to a model edge, and the length remains editable.
+
+## 0.4.1-preview.62 — CAD text input
+
+Literal sketch text keeps its leading and trailing spaces. Expressions are
+saved as entered. The text field accepts up to 32,767 characters, and the
+expression result has a 256-character limit for contour generation.

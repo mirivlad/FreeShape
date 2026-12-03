@@ -355,7 +355,13 @@ export class SketchEditor {
   form.style.top=Math.max(6,Math.min(h-6,y-38))+"px";
  }
  operationArgs(){
-  const s=this.opSession,args={...s.args};for(const f of s.fields){const input=$("sk-op-"+f.key);args[f.key]=f.kind==="boolean"?input.checked:input.value.trim();}return args;
+  const session=this.opSession,args={...session.args};
+  for(const field of session.fields){
+   const input=$("sk-op-"+field.key);
+   if(field.kind==="boolean")args[field.key]=input.checked;
+   else args[field.key]=field.kind==="text"?input.value:input.value.trim();
+  }
+  return args;
  }
  queueOperation(){
   if(!this.opSession)return;this.opSession.version++;this.opSession.valid=false;this.opSession.confirmation=null;this.opQueued=true;
