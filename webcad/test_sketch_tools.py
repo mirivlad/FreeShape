@@ -308,6 +308,41 @@ class SketchTools(unittest.TestCase):
         bridge.call({"op": "sketch_finish"})
         self.assertFalse(bridge.doc.errors)
 
+    def test_spline_can_reuse_a_nonconsecutive_point(self):
+        for tool in ("spline", "spline_cp"):
+            with self.subTest(tool=tool):
+                self.setUp()
+                point = self.draw("point", [(-8, 4)])
+                pid = next(e["p"] for e in point["draft"]["entities"].values() if e["type"] == "point")
+                shared = {"uv": [-8, 4], "ref": {"kind": "point", "id": pid}}
+                points = [{"uv": [-19, -7]}, shared, {"uv": [4, -3]}, shared, {"uv": [14, 9]}]
+                req = {"op": "sketch_draw", "tool": tool, "points": points}
+                result = bridge.call(req)
+                eid, spline = next((eid, e) for eid, e in result["draft"]["entities"].items()
+                                   if e["type"] == "spline")
+                self.assertEqual(len(spline["pts"]), 5)
+                self.assertEqual((spline["pts"][1], spline["pts"][3]), (pid, pid))
+                self.assertGreater(len(result["curves"][eid][0]), 5)
+
+                before = bridge.sketch_snapshot()
+                with self.assertRaisesRegex(ValueError, "Consecutive spline points"):
+                    bridge.call({**req, "points": [points[0], shared, shared, points[-1]]})
+                self.assertEqual(bridge.sketch_snapshot(), before)
+                self.assertEqual(bridge.call({"op": "sketch_undo"})["draft"], point["draft"])
+                self.assertEqual(bridge.call({"op": "sketch_redo"})["draft"], result["draft"])
+
+    def test_long_control_point_spline_previews_and_commits(self):
+        points = [(1.25 * i, 3 * math.sin(i * .08)) for i in range(130)]
+        before = bridge.sketch_snapshot()
+        preview = bridge.call({"op": "sketch_spline_preview", "points": points, "poles": True})
+        self.assertGreater(len(preview["points"]), len(points))
+        self.assertEqual(bridge.sketch_snapshot(), before)
+        result = self.draw("spline_cp", points)
+        spline = next(iter(result["draft"]["entities"].values()))
+        self.assertTrue(spline["poles"])
+        self.assertEqual([result["draft"]["points"][pid] for pid in spline["pts"]],
+                         [list(point) for point in points])
+
     def modify(self, tool, eid, uv):
         return bridge.call({"op": "sketch_modify", "tool": tool, "id": eid, "uv": uv})
 

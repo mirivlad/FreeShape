@@ -747,3 +747,10 @@ each glyph's bounds once per rebuild, so long text opens faster.
 
 The variable editor accepts up to 32,767 characters. A CAD label can use a
 long text variable and rebuild its outlines after that variable changes.
+
+## 0.4.1-preview.67 — spline point placement
+
+Both spline tools can reuse a sketch point in separate positions in the
+point list. The open and closed construction gestures still apply. The
+workbench keeps placing points until the user finishes the curve. A
+130-point control spline was drawn and saved in Qt, Chromium, and Firefox.

@@ -1184,10 +1184,13 @@ def sketch_edit(req):
             elif tool in ("spline","spline_cp"):
                 ids = [a] + [point_at(s, p) for p in ps[1:]]
                 closed = bool(req.get("closed"))
-                if len(ids) < (3 if closed else 2) or len(ids) > 128:
+                if len(ids) < (3 if closed else 2):
                     raise ValueError("Invalid number of spline points")
-                if len(set(ids)) != len(ids) or any(math.dist(s.points[p],s.points[q]) < 1e-8 for i,p in enumerate(ids) for q in ids[i+1:]):
-                    raise ValueError("Spline needs distinct points")
+                positions = [s.points[pid] for pid in ids]
+                if closed:
+                    positions.append(positions[0])
+                if any(math.dist(p, q) < 1e-8 for p, q in zip(positions, positions[1:])):
+                    raise ValueError("Consecutive spline points must differ")
                 eid=s.add_spline(ids, closed, construction)
                 if tool=="spline_cp":
                     s.entities[eid]["poles"]=True
@@ -1975,8 +1978,6 @@ def call(request):
         return construction_preview(request)
     elif op == "sketch_spline_preview":
         pts = [[number(v) for v in p] for p in request["points"]]
-        if len(pts) > 128:
-            raise ValueError("Too many spline points")
         return {"points": K.spline_sample(pts, bool(request.get("closed")), 24, poles=bool(request.get("poles"))).tolist()}
     elif op == "sketch_finish":
         finish_sketch()

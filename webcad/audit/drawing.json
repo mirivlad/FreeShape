@@ -33,6 +33,8 @@
   {"tool":"spline_cp", "id":"spline-cp-closed", "points":[[-19,-7],[-8,4],[4,-3],[-19,-7]], "type":"spline", "poles":true, "closed":true},
   {"tool":"spline_cp", "id":"spline-cp-repeat-last", "points":[[-19,-7],[-8,4],[4,-3],[4,-3]], "type":"spline", "poles":true, "closed":false},
   {"tool":"spline_cp", "id":"spline-cp-drag", "stage":"D", "points":[[-19,-7],[-8,4],[4,-3],[14,9]], "type":"spline", "enter":true, "poles":true, "closed":false, "editPoint":{"index":2,"target":[6,-8]}},
+  {"tool":"spline_cp", "id":"spline-cp-shared-pole", "setup":[{"tool":"point","points":[[-8,4]]}], "points":[[-19,-7],[-8,4],[4,-3],[-8,4],[14,9]], "type":"spline", "enter":true, "poles":true, "closed":false, "sharedSplinePoint":[1,3]},
+  {"tool":"spline", "id":"spline-shared-point", "setup":[{"tool":"point","points":[[-8,4]]}], "points":[[-19,-7],[-8,4],[4,-3],[-8,4],[14,9]], "type":"spline", "enter":true, "closed":false, "sharedSplinePoint":[1,3]},
   {"tool":"spline", "id":"spline-escape", "points":[[-19,-7],[-8,4],[4,-3]], "type":"spline", "escape":true, "closed":false},
   {"tool":"spline", "id":"spline-closed", "points":[[-19,-7],[-8,4],[4,-3],[-19,-7]], "type":"spline", "closed":true},
   {"tool":"text", "points":[[-8,-5]], "type":"text", "text":"Ф8", "font":"Liberation Sans", "textStyle":{"size":12,"angle":15,"bold":true,"italic":true}},

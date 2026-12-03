@@ -535,7 +535,7 @@ export class SketchEditor {
   let op,args;
   if(splines.has(this.tool)){
    const points=this.anchors.map(a=>a.uv);
-   if(distance(points.at(-1),this.mouse.uv)>1e-8&&points.length<128)points.push(this.mouse.uv);
+   if(distance(points.at(-1),this.mouse.uv)>1e-8)points.push(this.mouse.uv);
    op="sketch_spline_preview";args={points,closed:$("sk-spline-closed").checked&&points.length>=3,poles:this.tool==="spline_cp"};
   }else if(this.anchors.length===constructionCounts[this.tool]-1){
    op="sketch_construction_preview";args={tool:this.tool,points:[...this.anchors,this.drawingPoint(this.mouse,this.drawingFree)],clockwise:this.arcSweep<0};
@@ -874,7 +874,7 @@ export class SketchEditor {
   if(splines.has(tool)&&this.anchors.length){
    if(this.anchors.length>=3&&distance(q,this.anchors[0].uv)*this.scale<9){this.finishSpline(true);return;}
    if(this.anchors.length>=2&&distance(q,this.anchors.at(-1).uv)*this.scale<4){this.finishSpline();return;}
-   if(this.anchors.some(a=>distance(a.uv,hit.uv)<1e-8)){this.status("Точки сплайна должны различаться");return;}
+   if(distance(this.anchors.at(-1).uv,hit.uv)<1e-8){this.status("Соседние точки сплайна совпадают");return;}
   }
   const free=e.shiftKey||!$("sk-snap-enabled").checked;
   this.trackArcDirection(hit.uv);
@@ -882,7 +882,7 @@ export class SketchEditor {
   if(tool==="arc_center"&&this.anchors.length===2){
    const d=sub(this.anchors[1].uv,this.anchors[0].uv);this.arcAngle=Math.atan2(d[1],d[0]);this.arcSweep=0;
   }
-  if(splines.has(tool)){if(this.anchors.length>=128)this.finishSpline();else {this.scheduleDrawingPreview();this.draw();}return;}
+  if(splines.has(tool)){this.scheduleDrawingPreview();this.draw();return;}
   const count=constructionCounts[tool]||(tool==="point"?1:["arc","ellipse"].includes(tool)?3:2);
   if(this.anchors.length===count){
    const points=this.anchors,construction=$("construction").checked;

@@ -2471,13 +2471,23 @@ try{
      assert([arc.p1,arc.p2].includes(point.p),`${id}: expected the existing point ID at an arc end`);
     }
    }
+   if(test.sharedSplinePoint){
+    const entities=Object.values(sketch.entities);
+    const spline=entities.find(entity=>entity.type==="spline"),point=entities.find(entity=>entity.type==="point");
+    assert.equal(spline.pts.length,test.points.length,id);
+    for(const [i,pid] of spline.pts.entries()){
+     const [x,y]=sketch.points[pid],expected=test.points[i];
+     assert(Math.hypot(x-expected[0],y-expected[1])<.3,id);
+    }
+    for(const index of test.sharedSplinePoint)assert.equal(spline.pts[index],point.p,id);
+   }
    if(test.editPoint){
     const spline=Object.values(sketch.entities).find(entity=>entity.type==="spline");
     const pt=sketch.points[spline.pts[test.editPoint.index]],target=test.editPoint.target;
     assert(Math.hypot(pt[0]-target[0],pt[1]-target[1])<.3,pt);
    }
    drawing[id]={...drawing[id],types,constraints:sketch.constraints.map(c=>c.type)};
-   if(test.stage==="D"||test.poles||test.drawDrag||Object.hasOwn(test,"arcSweep")||["arc_tan","rect3","ellipse_arc"].includes(name))drawing[id].sketch=sketch;
+   if(test.stage==="D"||test.poles||test.sharedSplinePoint||test.drawDrag||Object.hasOwn(test,"arcSweep")||["arc_tan","rect3","ellipse_arc"].includes(name))drawing[id].sketch=sketch;
    if(test.selection)drawing[id].selection=selection;
    if(boxCounts.length)drawing[id].box_counts=boxCounts;
   }

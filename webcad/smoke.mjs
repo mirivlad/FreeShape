@@ -939,6 +939,21 @@ try {
  assert(openPoleSpline.poles&&!openPoleSpline.closed);
  console.log("PASS closed control-point spline saves its poles and the next sketch starts open");
 
+ await startDrawing("spline_cp");
+ await page.keyboard.down("Shift");
+ try{
+  for(let i=0;i<130;i++){
+   const row=Math.floor(i/12),column=i%12;
+   await parityAt(-33+6*(row%2?11-column:column),-30+6*row);
+  }
+ }finally{await page.keyboard.up("Shift");}
+ await objects(0);
+ await page.keyboard.press("Enter");await objects(1);
+ const longSpline=Object.values((await finishDrawing()).entities)[0];
+ assert(longSpline.poles&&!longSpline.closed);
+ assert.equal(longSpline.pts.length,130);
+ console.log("PASS control-point spline keeps all 130 points until Enter");
+
  await startDrawing("ellipse_arc");
  for(const p of [[-11,0],[1,0],[-11,5],[5,0],[-11,8]])await conAt(...p,true);
  await objects(2);

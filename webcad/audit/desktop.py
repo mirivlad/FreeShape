@@ -363,6 +363,13 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 assert any(e["type"] == "spline" and e["closed"] == case["closed"] for e in sketch.entities.values())
             if case.get("poles"):
                 assert any(e["type"] == "spline" and e.get("poles") for e in sketch.entities.values())
+            if shared := case.get("sharedSplinePoint"):
+                spline = next(e for e in sketch.entities.values() if e["type"] == "spline")
+                point = next(e for e in sketch.entities.values() if e["type"] == "point")
+                assert len(spline["pts"]) == len(case["points"]), (case_id, spline)
+                assert all(math.dist(sketch.points[pid], expected) < .3
+                           for pid, expected in zip(spline["pts"], case["points"])), case_id
+                assert all(spline["pts"][index] == point["p"] for index in shared), (case_id, spline, point)
             if source_type := case.get("tangentSource"):
                 source = next(e for e in sketch.entities.values() if e["type"] == source_type)
                 arc = next(e for e in sketch.entities.values() if e["type"] == "arc")
@@ -377,7 +384,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                     arc = sketch.entities[aid]
                     assert point["p"] in (arc["p1"], arc["p2"]), (case_id, arc, point)
             results.setdefault(case_id, {}).update(types=types, constraints=[c["type"] for c in sketch.constraints])
-            if case.get("stage") == "D" or any(key in case for key in ("poles", "drawDrag", "arcSweep")) or name in ("arc_tan", "rect3", "ellipse_arc"):
+            if case.get("stage") == "D" or any(key in case for key in ("poles", "sharedSplinePoint", "drawDrag", "arcSweep")) or name in ("arc_tan", "rect3", "ellipse_arc"):
                 results[case_id]["sketch"] = sketch.to_dict()
             if case.get("selection"):
                 results[case_id]["selection"] = selection
