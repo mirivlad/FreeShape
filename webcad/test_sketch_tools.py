@@ -210,13 +210,37 @@ class SketchTools(unittest.TestCase):
         self.assertEqual((text["text"], text["expr"]), ("Ф8", expr))
 
         before = bridge.sketch_snapshot()
-        for source in ('""', '" "', '"' + 'x' * 257 + '"', ' ' * 32767 + expr):
+        for source in ('""', '" "', ' ' * 32767 + expr):
             with self.assertRaises(ValueError):
                 bridge.call({**request, "id": eid, "text": source, "expression": True})
         self.assertEqual(bridge.sketch_snapshot(), before)
         bridge.call({"op": "sketch_finish"})
         saved = bridge.doc.features[-1]["params"]["sketch"]
         self.assertEqual(saved["entities"][eid]["expr"], expr)
+
+    def test_cad_text_builds_and_rotates_long_contours(self):
+        text = "AB12" * 66
+        req = {"op": "sketch_operation", "tool": "text", "point": {"uv": [5, 5]},
+               "font": "Liberation Sans", "size": 1, "text": text}
+        created = bridge.call(req)
+        eid = next(iter(created["draft"]["entities"]))
+        self.assertEqual(len(created["regions"]), len(text))
+        bridge.call({"op": "sketch_finish"})
+        fid = bridge.doc.features[-1]["id"]
+        bridge.call({"op": "open", "content": bridge.doc.to_json()})
+        bridge.call({"op": "begin_sketch", "id": fid})
+        source = f'"{text[:132]}" + "{text[132:]}"'
+        before = bridge.sketch_snapshot()
+        edit = {**req, "id": eid, "angle": 15, "text": source, "expression": True}
+        preview = bridge.call({**edit, "op": "sketch_operation_preview"})
+        self.assertEqual(bridge.sketch_snapshot(), before)
+        result = bridge.call(edit)
+        self.assertEqual(preview["draft"], result["draft"])
+        self.assertEqual(len(result["regions"]), len(text))
+        after = result["draft"]["entities"][eid]
+        self.assertEqual((after["text"], after["expr"], after["angle"]), (text, source, 15))
+        self.assertEqual(bridge.call({"op": "sketch_undo"})["draft"], before["sketch"])
+        self.assertEqual(bridge.call({"op": "sketch_redo"})["draft"], result["draft"])
 
     def test_engrave_text_with_native_cut(self):
         bridge.call({"op":"sketch_cancel"})

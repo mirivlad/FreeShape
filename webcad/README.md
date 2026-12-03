@@ -736,3 +736,9 @@ The CAD text dialog can add a font file during sketch editing. In desktop
 Chromium it also opens the system font catalog. The selected face is applied
 to the text fields, and the sketch and its undo history remain available.
 The model is rebuilt with the added face after the sketch editor closes.
+
+## 0.4.1-preview.65 — long sketch labels
+
+CAD text accepts longer literal and evaluated labels. A 264-character label
+was created, rotated, and reopened as native geometry. The kernel measures
+each glyph's bounds once per rebuild, so long text opens faster.

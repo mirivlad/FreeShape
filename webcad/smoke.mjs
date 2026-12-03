@@ -986,6 +986,34 @@ try {
  const textFile=await save();await open(textFile);await volume(glyphArea*2,.1);
  console.log("PASS Cyrillic font contours with expression, style, editing, extrusion and native reload");
 
+ {
+  await startDrawing("text");
+  await conAt(-18,-6,true);
+  const longLabel="AB12".repeat(66),textInput=page.locator("#sk-op-text");
+  await page.locator("#sk-op-font").selectOption("Liberation Sans");
+  await page.locator("#sk-op-size").fill("1");
+  await textInput.fill(longLabel);
+  await page.locator("#sk-op-apply").click();await objects(1);
+  const firstLabel=await finishDrawing(),label=Object.values(firstLabel.entities)[0];
+  assert.equal(label.text,longLabel);
+  const labelFile=await save();
+  await open(labelFile);
+  await page.locator("#features button[data-feature]").first().dblclick();
+  const [labelX,labelY]=firstLabel.points[label.p];
+  await page.mouse.dblclick(...await screenPoint(labelX+1.1,labelY+.35));
+  assert.equal(await textInput.inputValue(),longLabel);
+  const labelRev=await page.locator("#sk-info").getAttribute("data-revision");
+  await page.locator("#sk-op-angle").fill("15");
+  await page.locator("#sk-op-apply").click();
+  await page.waitForFunction(rev=>document.querySelector("#sk-info").dataset.revision!==rev,labelRev);
+  const rotatedLabel=Object.values((await finishDrawing()).entities)[0];
+  assert.equal(rotatedLabel.text,longLabel);
+  assert.equal(rotatedLabel.angle,15);
+  await open(await save());await noError();
+  assert.equal(await page.locator("body").getAttribute("data-regions"),"264");
+  console.log("PASS long CAD label builds, rotates and reopens with all native regions");
+ }
+
  // A previous fit of a small model leaves the orthographic camera close to the next part.
  await menuCommand("new");await volume(0);
  await page.locator('[data-plane="Top"]').click();

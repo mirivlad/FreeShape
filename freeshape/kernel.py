@@ -809,7 +809,11 @@ def sketch_regions(plane: Plane, curves) -> list:
         regions.append(f)
     glyphs = _text_glyph_faces(plane, curves)
     if glyphs:
-        regions = [f for f in regions if not _is_letter_hole(f, glyphs)]
+        # Measure each glyph once. An outline can contribute multiple regions.
+        bounds = np.array([bbox(glyph) for glyph in glyphs])
+        lower = bounds[:, 0] - 1e-6
+        upper = bounds[:, 1] + 1e-6
+        regions = [f for f in regions if not _is_letter_hole(f, glyphs, lower, upper)]
     return regions
 
 
@@ -836,7 +840,7 @@ def _text_glyph_faces(plane: Plane, curves) -> list:
     return out
 
 
-def _is_letter_hole(region, glyphs) -> bool:
+def _is_letter_hole(region, glyphs, lower, upper) -> bool:
     """True for the empty middle of a letter (the inside of an "o", "e", "A" …): a sketch region that sits
     inside a letter's outline but isn't part of the letter. Extruding text then gives letters, not discs."""
     from OCP.BRepClass import BRepClass_FaceClassifier
@@ -847,11 +851,10 @@ def _is_letter_hole(region, glyphs) -> bool:
     tri = m.verts[m.tris]
     area = np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
     q = tri[int(np.argmax(area))].mean(0)                    # a point well inside the region
+    candidates = np.flatnonzero(~np.any((q < lower) | (q > upper), axis=1))
     p = _pnt(q)
-    for g in glyphs:
-        lo, hi = bbox(g)
-        if np.any(q < lo - 1e-6) or np.any(q > hi + 1e-6):
-            continue
+    for index in candidates:
+        g = glyphs[index]
         if BRepClass_FaceClassifier(g, p, 1e-7).State() in (TopAbs_IN, TopAbs_ON):
             return False                                     # part of a letter
         try:

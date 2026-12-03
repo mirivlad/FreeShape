@@ -865,9 +865,8 @@ def sketch_operation(s,req):
             raise ValueError("Длина поля текста превышает 32 767 символов")
         expr = source if req.get("expression") else None
         text = eval_text(expr, draft["variables"]) if expr else source
-        visible = text.strip()
-        if not visible or len(text if expr else visible) > 256:
-            raise ValueError("Текст эскиза должен содержать от 1 до 256 символов")
+        if not text.strip():
+            raise ValueError("Введите непустой текст эскиза")
         size=val("size",10,"number",0.1)[0]
         angle=val("angle",0,"angle")[0]
         if size>10000 or abs(angle)>360:
