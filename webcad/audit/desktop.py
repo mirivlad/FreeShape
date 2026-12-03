@@ -1982,6 +1982,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         capture("G-text-engrave-preview")
         dialog_action("ok")
         assert abs(volume() - wanted) < .01 and not window.doc.errors, (volume(), wanted, window.doc.errors)
+        view.set_standard_view("Bottom", animate=False)
+        QTest.qWait(120)
         capture("G-text-engrave-result")
         sketch_setup()
         activate_tool("text")

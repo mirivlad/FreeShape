@@ -1953,6 +1953,7 @@ try{
   await page.waitForFunction(v=>Math.abs(Number(document.body.dataset.previewVolume)-v)<.01,wanted);
   await capture("G-text-engrave-preview");
   await page.locator("#solid-apply").click();await volume(wanted);
+  await documentMenu("view-bottom");await cubeFaces("bottom");
   await capture("G-text-engrave-result");
   const data=await saveDocument(),saved=JSON.parse(data);
   assert.equal(saved.features.at(-1).params.op,"remove");
