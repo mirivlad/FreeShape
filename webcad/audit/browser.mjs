@@ -2362,6 +2362,24 @@ try{
       assert(visible,`${id}: full ellipse guide is visible at step ${step}`);
       assert.equal(await page.locator("#sk-info").getAttribute("data-revision"),revision);
      }
+     if(name==="conic"&&index===2){
+      const [start,end,shoulder]=test.points;
+      const towards=(p,q,t)=>p.map((v,i)=>v+(q[i]-v)*t);
+      const samples=[towards(start,shoulder,.65),towards(end,shoulder,.65),towards(start,end,.5)];
+      const locations=await Promise.all(samples.map(point=>pixel(...point)));
+      const guide=await cv.evaluate((canvas,locations)=>{
+       const bounds=canvas.getBoundingClientRect(),ctx=canvas.getContext("2d");
+       return locations.map(([x,y])=>{
+        const px=Math.round((x-bounds.x)*canvas.width/bounds.width);
+        const py=Math.round((y-bounds.y)*canvas.height/bounds.height);
+        const pixels=ctx.getImageData(px-5,py-5,11,11).data;
+        return pixels.some((channel,i)=>i%4===0&&Math.abs(channel-164)<=5&&
+         Math.abs(pixels[i+1]-172)<=5&&Math.abs(pixels[i+2]-184)<=5&&pixels[i+3]>35);
+       });
+      },locations);
+      assert.deepEqual(guide,[true,true,false],`${id}: tangent guides join the shoulder to both ends`);
+      assert.equal(await page.locator("#sk-info").getAttribute("data-revision"),revision);
+     }
      if(test.tiltedSplineFinish)await page.keyboard.down("Shift");
      await page.mouse.click(...position);
      if(test.tiltedSplineFinish)await page.keyboard.up("Shift");
@@ -2428,6 +2446,16 @@ try{
    if(test.escape)await page.keyboard.press("Escape");
    if(test.boxes)assert.equal(await page.locator("#sk-info").getAttribute("data-revision"),revision);
    else await waitSketchRevision(revision);
+   if(test.rect3Offers){
+    for(const [index,label] of ["Длина","Ширина"].entries()){
+     await offer.waitFor({state:"visible"});
+     await page.waitForFunction(label=>document.querySelector("#sk-offer-label").textContent.startsWith(label),label);
+     await capture(`${prefix}-offer-${index+1}`);
+     const before=await page.locator("#sk-info").getAttribute("data-revision");
+     await offer.press("Enter");await waitSketchRevision(before);
+    }
+    await offer.waitFor({state:"hidden"});
+   }
    if(await offer.isVisible()){await capture(`${prefix}-offer`);await offer.press("Escape");}
    if(test.editPoint){
     const {index,target}=test.editPoint;
@@ -2514,6 +2542,22 @@ try{
    if(test.tiltedSplineFinish){
     const spline=Object.values(sketch.entities).find(entity=>entity.type==="spline");
     assert.equal(spline.pts.length,test.points.length,id);
+   }
+   if(test.rect3Offers){
+    const dimensions=sketch.constraints.filter(c=>c.type==="distance");
+    assert.equal(dimensions.length,2,id);
+    const signedOffset=(dimension,neighbour)=>{
+     const edge=sketch.entities[dimension.refs[0]],other=sketch.entities[neighbour.refs[0]];
+     const ends=[edge.p1,edge.p2],adjacent=ends.includes(other.p1)?other.p2:other.p1;
+     const shared=ends.includes(other.p1)?other.p1:other.p2;
+     const [a,b]=ends.map(key=>sketch.points[key]);
+     const delta=sketch.points[adjacent].map((value,i)=>value-sketch.points[shared][i]);
+     return delta.reduce((n,value,i)=>n+value*(dimension.pos[i]-(a[i]+b[i])/2),0)/Math.hypot(...delta);
+    };
+    const [length,width]=dimensions;
+    const {scale}=JSON.parse(await cv.getAttribute("data-transform"));
+    assert(Math.abs(signedOffset(length,width)*scale+14)<1,`${id}: length annotation sits outside the rectangle`);
+    assert(Math.abs(signedOffset(width,length)*scale+28)<1,`${id}: width annotation sits outside the rectangle`);
    }
    if(test.editPoint){
     const spline=Object.values(sketch.entities).find(entity=>entity.type==="spline");

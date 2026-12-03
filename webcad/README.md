@@ -765,3 +765,10 @@ tool hint identifies Escape as a way to finish an open spline.
 
 The full ellipse previews the width as the cursor moves. After the width
 is set, a dashed guide keeps that width while the arc's start is picked.
+
+## 0.4.1-preview.70 — sketch guides and dimension placement
+
+While placing the conic's control point, the preview shows a tangent
+guide from each end to that point. The length and width offers for a
+three-point rectangle sit outside the rectangle on either side of its
+first edge. The saved dimensions keep their positions.

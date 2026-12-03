@@ -486,9 +486,16 @@ export class SketchEditor {
  offerAnchor(offer){
   const {points,entities}=this.state.draft;
   if(offer.rectangle){
-   const [first,second]=offer.rectangle.map(id=>entities[id]);
+   const {edges,oriented}=offer.rectangle;
+   const [first,second]=edges.map(id=>entities[id]);
    const a=points[first.p1],b=points[second.p2],gap=14/this.scale;
-   return offer.refs[0]===offer.rectangle[0]?
+   const firstSide=offer.refs[0]===edges[0];
+   if(oriented){
+    const corner=points[first.p2],side=sub(corner,a),width=sub(b,corner);
+    return firstSide?add(add(a,side,.5),width,-gap/Math.hypot(...width)):
+     add(add(corner,width,.5),side,2*gap/Math.hypot(...side));
+   }
+   return firstSide?
     [(a[0]+b[0])/2,Math.max(a[1],b[1])+gap]:[Math.max(a[0],b[0])+2*gap,(a[1]+b[1])/2];
   }
   const entity=entities[offer.refs[0]];
@@ -1065,7 +1072,8 @@ export class SketchEditor {
   if(op==="sketch_draw"&&args.tool==="line"&&this.state.chain_end){const id=this.state.chain_end;this.anchors=[{uv:this.state.draft.points[id],ref:{kind:"point",id}}];}
   if(op==="sketch_offer_dimension"&&this.anchors[0]?.ref?.kind==="point"){const p=this.state.draft.points[this.anchors[0].ref.id];if(p)this.anchors[0].uv=p;}
   if(op==="sketch_draw"&&this.state.offers?.length){
-   const rectangle=["rect","center_rect"].includes(args.tool)?this.state.offers.map(o=>o.refs[0]):null;
+   const rectangle=["rect","center_rect","rect3"].includes(args.tool)?
+    {edges:this.state.offers.map(o=>o.refs[0]),oriented:args.tool==="rect3"}:null;
    this.offers=this.state.offers.map(o=>({...o,rectangle}));this.showOffer();
   }
   ok=true;}catch(e){this.status(String(e));}finally{this.busy=false;this.updateInfo();this.draw();}return ok;}
@@ -1284,7 +1292,8 @@ export class SketchEditor {
   if(a&&b){const color="#1f6bd9",dash=$("construction").checked?[6,4]:[];if(this.drawingPaths?.length){
     for(const path of this.drawingPaths)for(let i=1;i<path.length;i++)this.line(path[i-1],path[i],color,1.5,dash);
     if(this.tool==="spline_cp"||this.tool==="conic"){
-     const controls=[...this.anchors.map(p=>p.uv),b];for(let i=1;i<controls.length;i++)this.line(controls[i-1],controls[i],"#a4acb8",1,[2,4]);
+     const controls=this.tool==="conic"?[a,b,this.anchors[1].uv]:[...this.anchors.map(p=>p.uv),b];
+     for(let i=1;i<controls.length;i++)this.line(controls[i-1],controls[i],"#a4acb8",1,[2,4]);
     }
    }else if(this.tool==="ellipse_arc"&&(this.anchors.length===2||this.anchors.length===3)){
     const axis=sub(this.anchors[1].uv,a),major=Math.hypot(...axis);

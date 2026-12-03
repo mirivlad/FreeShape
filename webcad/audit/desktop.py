@@ -321,6 +321,14 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 QTest.keyClick(view, Qt.Key_Return)
             if case.get("escape"):
                 QTest.keyClick(view, Qt.Key_Escape)
+            if case.get("rect3Offers"):
+                for step in (1, 2):
+                    editor = window.sketcher._editor
+                    assert editor is not None, (case_id, step)
+                    capture(f"{prefix}-offer-{step}")
+                    QTest.keyClick(editor, Qt.Key_Return)
+                dimensions = [c for c in window.sketcher.sk.constraints if c["type"] == "distance"]
+                assert len(dimensions) == 2, (case_id, dimensions)
             if window.sketcher._editor:
                 capture(f"{prefix}-offer")
                 QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
