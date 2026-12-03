@@ -696,3 +696,11 @@ and style. Opening it in a different browser profile requires the same fonts.
 A notice lists missing families or styles when a model uses fallback
 outlines. The file selector accepts individual `.ttf` and `.otf` files up
 to 100 MiB. Imported fonts and the local font parser are available offline.
+
+## 0.4.1-preview.60 — font collections
+
+The local font importer accepts TrueType and OpenType collections
+(`.ttc` and `.otc`). The browser keeps one copy of each file and uses the
+matching face when rebuilding text. Collection imports add missing
+styles and keep styles already installed. Faces imported in preview.59
+remain available after the update.

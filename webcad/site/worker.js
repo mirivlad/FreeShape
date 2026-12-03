@@ -6,50 +6,76 @@ let bundledFonts;
 const localFonts=[];
 async function fontStorage(mode, action) {
   const db=await new Promise((resolve,reject)=>{
-    const request=indexedDB.open("freeshape-fonts",1);
-    request.onupgradeneeded=()=>request.result.createObjectStore("faces",{keyPath:["family","style"]});
+    const request=indexedDB.open("freeshape-fonts",2);
+    request.onupgradeneeded=event=>{
+      if(event.oldVersion===0)request.result.createObjectStore("faces",{keyPath:["family","style"]});
+      if(event.oldVersion<2)request.result.createObjectStore("files",{autoIncrement:true});
+    };
     request.onsuccess=()=>resolve(request.result);
     request.onerror=()=>reject(request.error);
   });
   try {
     return await new Promise((resolve,reject)=>{
-      const transaction=db.transaction("faces",mode);
-      const request=action(transaction.objectStore("faces"));
-      transaction.oncomplete=()=>resolve(request.result);
+      const transaction=db.transaction(["faces","files"],mode);
+      const result=action(transaction.objectStore("faces"),transaction.objectStore("files"));
+      transaction.oncomplete=()=>resolve(result?.());
       transaction.onabort=()=>reject(transaction.error);
     });
   } finally {db.close();}
 }
+async function loadLocalFonts() {
+  const {faces,files}=await fontStorage("readonly",(faces,files)=>{
+    const entries=faces.getAll(),keys=files.getAllKeys(),contents=files.getAll();
+    return ()=>({faces:entries.result,files:new Map(keys.result.map((key,i)=>[key,contents.result[i]]))});
+  });
+  for(const [id,font] of files)py.FS.writeFile(fontDirectory+"/stored-"+id+".sfnt",new Uint8Array(font));
+  for(const {family,style,fileId,index,font} of faces){
+    if(fileId!==undefined){
+      if(files.has(fileId))localFonts.push({family,style,index,path:"stored-"+fileId+".sfnt"});
+    }else{
+      const path="legacy-"+localFonts.length+".sfnt";
+      py.FS.writeFile(fontDirectory+"/"+path,new Uint8Array(font));
+      localFonts.push({family,style,path,index:0});
+    }
+  }
+}
+
 function writeFontCatalog() {
   const imported=new Map();
-  for(const {family,style,path} of localFonts){
+  for(const {family,style,path,index} of localFonts){
     if(!imported.has(family))imported.set(family,Array(4).fill(null));
-    imported.get(family)[style]=path;
+    imported.get(family)[style]={path,index};
   }
   py.FS.writeFile(fontDirectory+"/index.json",JSON.stringify({...bundledFonts,...Object.fromEntries(imported)}));
 }
 async function installFont(font) {
   if(!(font instanceof ArrayBuffer)||font.byteLength>100*1024*1024)throw Error("Некорректный файл шрифта");
   await py.loadPackage("fonttools");
-  const path="local-"+localFonts.length+".ttf",fullPath=fontDirectory+"/"+path;
+  const path="import-"+localFonts.length+".sfnt",fullPath=fontDirectory+"/"+path;
   py.FS.writeFile(fullPath,new Uint8Array(font));
-  let record;
+  const installed=[];
   try {
     py.globals.set("local_font_path",fullPath);
     const details=JSON.parse(py.runPython("json.dumps(web_font_details(local_font_path))"));
     if(details.error)throw Error(details.error);
-    const {family,style}=details;
-    if(Object.hasOwn(bundledFonts,family)||localFonts.some(f=>f.family===family&&f.style===style)){
-      throw Error("Шрифт «"+family+"» с этим начертанием уже установлен");
+    for(const face of details.faces){
+      const {family,style}=face;
+      if(Object.hasOwn(bundledFonts,family)||[...localFonts,...installed].some(f=>f.family===family&&f.style===style))continue;
+      installed.push(face);
     }
-    record={family,style,font};
-    await fontStorage("readwrite",store=>store.add(record));
+    if(!installed.length)throw Error("Все начертания из этого файла уже установлены");
+    await fontStorage("readwrite",(faces,files)=>{
+      const request=files.add(font);
+      request.onsuccess=()=>{
+        for(const face of installed)faces.add({...face,fileId:request.result});
+      };
+    });
   } catch(err) {
     py.FS.unlink(fullPath);throw err;
   }
-  localFonts.push({family:record.family,style:record.style,path});
+  localFonts.push(...installed.map(face=>({...face,path})));
   writeFontCatalog();
-  return record.family;
+  return [...new Set(installed.map(face=>face.family))];
 }
 
 async function boot() {
@@ -77,11 +103,7 @@ async function boot() {
     py.FS.writeFile(fontDirectory+"/"+name,new Uint8Array(await file.arrayBuffer()));
   }));
   try {
-    for(const {family,style,font} of await fontStorage("readonly",store=>store.getAll())){
-      const path="local-"+localFonts.length+".ttf";
-      py.FS.writeFile(fontDirectory+"/"+path,new Uint8Array(font));
-      localFonts.push({family,style,path});
-    }
+    await loadLocalFonts();
   } catch(err) {
     console.warn("Local CAD fonts unavailable",err);
   }
@@ -100,10 +122,10 @@ onmessage = ({data}) => {
         postMessage({requestId, result: await boot()});
         return;
       }
-      let installedFont;
+      let installedFonts;
       if(payload.op==="install_font"){
         try{
-          installedFont=await installFont(payload.font);
+          installedFonts=await installFont(payload.font);
         }catch(err){
           console.error(err);
           const message=err.name==="PythonError"?"Не удалось прочитать шрифт":err.message;
@@ -111,11 +133,11 @@ onmessage = ({data}) => {
           return;
         }
       }
-      py.globals.set("request_json",JSON.stringify(installedFont?{op:"rebuild",font_catalog_changed:true}:payload));
+      py.globals.set("request_json",JSON.stringify(installedFonts?{op:"rebuild",font_catalog_changed:true}:payload));
       const reply=JSON.parse(py.runPython("dispatch(request_json)"));
       if(reply.error){console.error(reply.detail);postMessage({requestId,error:reply.error});}
       else{
-        if(installedFont)reply.result.installed_font=installedFont;
+        if(installedFonts)reply.result.installed_fonts=installedFonts;
         postMessage({requestId,result:reply.result});
       }
     } catch (err) {

@@ -1040,24 +1040,34 @@ try {
  await volume(plateVolume,.01);
  console.log("PASS isometric through-hole plate keeps its front corner and volume");
 
- let installedTextFile,installedGlyphVolume;
+ const installedTextFaces=[];
  if(process.env.CAD_TEST_FONT){
   const model=JSON.parse(textFile);
   const text=Object.values(model.features.find(f=>f.type==="sketch").params.sketch.entities).find(e=>e.type==="text");
   Object.assign(text,{font:"DejaVu Serif",bold:false,italic:false});
-  installedTextFile=Buffer.from(JSON.stringify(model));
-  await open(installedTextFile);
-  assert.match(await page.locator("#font-notice").textContent(),/DejaVu Serif/);
-  const fallbackVolume=Number(await page.locator("body").getAttribute("data-volume"));
-  const file=page.waitForEvent("filechooser");
-  await menuCommand("import-font");
-  await (await file).setFiles(process.env.CAD_TEST_FONT);
-  await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("Добавлен шрифт «DejaVu Serif»"));
-  await noError();
-  assert(await page.locator("#font-notice").isHidden());
-  installedGlyphVolume=Number(await page.locator("body").getAttribute("data-volume"));
-  assert(installedGlyphVolume>0&&Math.abs(installedGlyphVolume-fallbackVolume)>.5);
+  async function importAndCheckFace(path){
+   const data=Buffer.from(JSON.stringify(model));
+   await open(data);
+   assert.match(await page.locator("#font-notice").textContent(),/DejaVu Serif/);
+   const fallbackVolume=Number(await page.locator("body").getAttribute("data-volume"));
+   const file=page.waitForEvent("filechooser");
+   await menuCommand("import-font");
+   await (await file).setFiles(path);
+   await page.waitForFunction(()=>document.querySelector("#font-notice").hidden
+      &&document.querySelector("#status").textContent.includes("Добавлен шрифт «DejaVu Serif»"));
+   await noError();
+   const volume=Number(await page.locator("body").getAttribute("data-volume"));
+   assert(volume>0&&Math.abs(volume-fallbackVolume)>.5);
+   installedTextFaces.push({data,volume});
+  }
+  await importAndCheckFace(process.env.CAD_TEST_FONT);
   console.log("PASS installing the missing font rebuilds the native text solid");
+  if(process.env.CAD_TEST_FONT_COLLECTION){
+   text.bold=true;
+   await importAndCheckFace(process.env.CAD_TEST_FONT_COLLECTION);
+   assert(Math.abs(installedTextFaces[1].volume-installedTextFaces[0].volume)>.5);
+   console.log("PASS font collection adds a distinct bold face to the existing family");
+  }
  }
 
  await menuCommand("offline");
@@ -1065,11 +1075,11 @@ try {
  await context.setOffline(true);await page.reload();await ready();await volume(0);
  await open(created);await volume(expected,0.1);
  await open(textFile);await volume(2*glyphArea,.1);
- if(installedTextFile){
-  await open(installedTextFile);await volume(installedGlyphVolume,.01);
+ for(const {data,volume:expectedVolume} of installedTextFaces){
+  await open(data);await volume(expectedVolume,.01);
   assert(await page.locator("#font-notice").isHidden());
-  console.log("PASS the imported font and native volume survive an offline reload");
  }
+ if(installedTextFaces.length)console.log("PASS imported CAD fonts and native volumes survive an offline reload");
  console.log(`PASS native CAD text rebuilds in offline ${engine}`);
  console.log("WASM smoke PASS: actual CAD edit, creation, exports and offline");
 } finally {await browser.close();}

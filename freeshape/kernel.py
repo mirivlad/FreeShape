@@ -645,9 +645,10 @@ def text_shape(text, font="Arial", size=10.0, bold=False, italic=False):
         styles = families.get(font) or families.get(aliases.get(font), families["Liberation Sans"])
         style = int(bool(bold)) + 2 * int(bool(italic))
         face = styles[style] or styles[style & 1] or styles[style & 2] or next(name for name in styles if name)
-        path = folder / face
+        filename, index = (face, 0) if isinstance(face, str) else (face["path"], face["index"])
+        path = folder / filename
         f = StdPrs_BRepFont()
-        if not f.Init(NCollection_Utf8String(str(path)), float(size), 0):
+        if not f.Init(NCollection_Utf8String(str(path)), float(size), index):
             raise KernelError(f"No font available for the text (looked for {font})")
         shp = StdPrs_BRepTextBuilder().Perform(f, NCollection_Utf8String(str(text)), gp_Ax3())
     else:

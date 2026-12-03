@@ -199,28 +199,40 @@ def text_fonts():
 
 
 def web_font_details(path):
-    from fontTools.ttLib import TTFont, TTLibError
+    from fontTools.ttLib import TTCollection, TTFont, TTLibError
     from OCP.NCollection import NCollection_Utf8String
     from OCP.StdPrs import StdPrs_BRepFont
 
-    try:
-        with TTFont(path, lazy=True) as font:
-            if font.flavor or font.sfntVersion not in ("\x00\x01\x00\x00", "true", "OTTO"):
-                raise ValueError("Unsupported font format")
-            family = font["name"].getBestFamilyName()
-            if "OS/2" in font:
-                flags = font["OS/2"].fsSelection
-                bold, italic = bool(flags & 32), bool(flags & 513)
-            else:
-                flags = font["head"].macStyle
-                bold, italic = bool(flags & 1), bool(flags & 2)
+    def face_details(font, index):
+        if font.flavor or font.sfntVersion not in ("\x00\x01\x00\x00", "true", "OTTO"):
+            raise ValueError("Unsupported font format")
+        family = font["name"].getBestFamilyName()
         if not family or not family.isprintable() or len(family) > 128:
             raise ValueError("Invalid font name")
-        if not StdPrs_BRepFont().Init(NCollection_Utf8String(path), 12.0, 0):
+        if "OS/2" in font:
+            flags = font["OS/2"].fsSelection
+            bold, italic = bool(flags & 32), bool(flags & 513)
+        else:
+            flags = font["head"].macStyle
+            bold, italic = bool(flags & 1), bool(flags & 2)
+        if not StdPrs_BRepFont().Init(NCollection_Utf8String(path), 12.0, index):
             raise ValueError("The kernel cannot load the font")
-        return {"family": family, "style": int(bold) + 2 * int(italic)}
+        return {"family": family, "style": int(bold) + 2 * int(italic), "index": index}
+
+    try:
+        with open(path, "rb") as source:
+            collection = source.read(4) == b"ttcf"
+        if collection:
+            with TTCollection(path, lazy=True) as fonts:
+                faces = [face_details(font, index) for index, font in enumerate(fonts.fonts)]
+        else:
+            with TTFont(path, lazy=True) as font:
+                faces = [face_details(font, 0)]
+        if not faces:
+            raise ValueError("Font collection is empty")
+        return {"faces": faces}
     except (OSError, KeyError, ValueError, TTLibError, UnicodeError):
-        return {"error": "Выберите читаемый шрифт TrueType или OpenType"}
+        return {"error": "Выберите читаемый шрифт или коллекцию TrueType или OpenType"}
 
 
 def circular_model_geometry(info, plane, uv, closed):

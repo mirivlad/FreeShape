@@ -1596,7 +1596,10 @@ $("font-file").onchange=async()=>{
  if(file.size>100*1024*1024){error("Шрифт больше 100 МиБ");return;}
  try{
   const result=await run("install_font",{font:await file.arrayBuffer()});
-  if(result)$("status").textContent="Добавлен шрифт «"+result.installed_font+"»";
+  if(result){
+   const names=result.installed_fonts.map(name=>"«"+name+"»");
+   $("status").textContent=(names.length===1?"Добавлен шрифт ":"Добавлены шрифты ")+names.join(", ");
+  }
  }catch(e){error(e);}
 };
 $("save").onclick=()=>run("save");$("step").onclick=()=>run("export",{format:"step"});$("stl").onclick=()=>run("export",{format:"stl"});$("rebuild").onclick=()=>run("rebuild");$("fit").onclick=fit;

@@ -34,10 +34,21 @@ jobs:
         run: |
           npm install --no-save playwright@1.56.1
           npx playwright install --with-deps chromium
-          sudo apt-get install -y --no-install-recommends fonts-dejavu-core
+          sudo apt-get install -y --no-install-recommends fonts-dejavu-core python3-fonttools
+          /usr/bin/python3 - <<'PY'
+          from pathlib import Path
+          from fontTools.ttLib import TTCollection, TTFont
+
+          directory = Path("/usr/share/fonts/truetype/dejavu")
+          collection = TTCollection()
+          collection.fonts = [TTFont(directory / name) for name in ("DejaVuSerif.ttf", "DejaVuSerif-Bold.ttf")]
+          collection.save("/tmp/freeshape-test-font.ttc")
+          collection.close()
+          PY
       - name: Verify actual CAD in browser
         env:
           CAD_TEST_FONT: /usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf
+          CAD_TEST_FONT_COLLECTION: /tmp/freeshape-test-font.ttc
         run: node webcad/smoke.mjs
       - name: Check sketch viewport and interactions
         env:
@@ -68,6 +79,6 @@ jobs:
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker tag freeshape-web:test ghcr.io/mirivlad/freeshape-web:wasm-experiment
-          docker tag freeshape-web:test ghcr.io/mirivlad/freeshape-web:wasm-0.4.1-preview.59
-          docker push ghcr.io/mirivlad/freeshape-web:wasm-0.4.1-preview.59
+          docker tag freeshape-web:test ghcr.io/mirivlad/freeshape-web:wasm-0.4.1-preview.60
+          docker push ghcr.io/mirivlad/freeshape-web:wasm-0.4.1-preview.60
           docker push ghcr.io/mirivlad/freeshape-web:wasm-experiment
