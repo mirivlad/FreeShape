@@ -682,14 +682,15 @@ export class SketchEditor {
   let best,nearest=7;
   for(const [id,paths] of Object.entries(this.state.curves)){
    if(!filter(entities[id]))continue;
+   const box=this.state.text_boxes?.[id];
+   if(box&&box.slice(0,-1).every((p,i)=>cross(sub(box[i+1],p),sub(q,p))>=-1e-8)){
+    // The desktop treats a hit inside a text box as two pixels away.
+    if(nearest>2){best=id;nearest=2;}
+    continue;
+   }
    for(const path of paths){
     const hit=this.pathHit(cursor,path,nearest);
     if(hit){best=id;nearest=hit.d;}
-   }
-  }
-  for(const [id,box] of Object.entries(this.state.text_boxes||{})){
-   if(nearest>2&&filter(entities[id])&&box.slice(0,-1).every((p,i)=>cross(sub(box[i+1],p),sub(q,p))>=-1e-8)){
-    best=id;nearest=2;
    }
   }
   for(const [id,entity] of Object.entries(entities)){

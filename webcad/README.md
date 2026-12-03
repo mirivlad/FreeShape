@@ -639,3 +639,9 @@ the calculation is still pending.
 The solid dialog remembers the selected target for each end type while the
 dialog is open. The first and second extrusion directions keep their own
 targets when switching modes.
+
+## 0.4.1-preview.52 — picking overlapping sketch text
+
+A click inside a CAD text box uses the same two-pixel priority as Qt.
+A closer line can therefore be selected and trimmed even when the pointer
+is on a letter outline. The paired audit checks both sides of that priority.

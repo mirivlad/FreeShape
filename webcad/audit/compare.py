@@ -177,6 +177,9 @@ def compare(output):
     if "trim_text" in desktop or "trim_text" in browser:
         assert geometry_matches(desktop["trim_text"], browser["trim_text"])
         lines += ["", "Trim deletes the text under the pointer and leaves the nearby line intact through undo and redo."]
+    if "trim_line_beside_text" in desktop or "trim_line_beside_text" in browser:
+        assert desktop["trim_line_beside_text"] == browser["trim_line_beside_text"]
+        lines += ["", "A line within two pixels takes priority inside the text box. Trim preserves the text through undo and redo."]
     for key, label, expected in (("ellipse_radius", "Ellipse", 8), ("ellipse_arc_radius", "Ellipse arc", 10)):
         if key in desktop or key in browser:
             qt, web = desktop[key], browser[key]

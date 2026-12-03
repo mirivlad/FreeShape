@@ -28,6 +28,32 @@
           "constraints": []
         }
       }
+    },
+    {
+      "id": "F2",
+      "type": "sketch",
+      "name": "Sketch 2",
+      "params": {
+        "plane": {"kind": "std", "name": "Top"},
+        "sketch": {
+          "points": {"origin": [0, 0], "p1": [10, 0], "p2": [16.75, -5], "p3": [16.75, 15]},
+          "entities": {
+            "l4": {"type": "line", "p1": "p2", "p2": "p3", "construction": false},
+            "t5": {
+              "type": "text",
+              "p": "p1",
+              "text": "HH",
+              "font": "Liberation Sans",
+              "size": 12,
+              "angle": 0,
+              "bold": false,
+              "italic": false,
+              "construction": false
+            }
+          },
+          "constraints": []
+        }
+      }
     }
   ]
 }

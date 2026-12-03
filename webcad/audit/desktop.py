@@ -758,24 +758,25 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         assert len(radii) == 2 and math.isclose(radii[1] - radii[0], 2)
         return sketch
 
-    def trim_overlapping_text():
+    def trim_overlapping_text(fid="F1", coordinates=(15, 4.6), remaining="l4"):
         window.open_any(str(Path(__file__).with_name("trim_overlapping_text.fshape")))
-        choose_feature("F1", edit=True)
+        choose_feature(fid, edit=True)
+        activate_tool("trim")
+        QTest.qWait(700)
         view.cam.scale = 1 / 7.5
         view.update()
-        QTest.qWait(250)
-        activate_tool("trim")
-        target = pixel((15, 4.6))
+        target = pixel(coordinates)
+        stage = "D-trim-overlapping-text" if remaining == "l4" else "D-trim-line-beside-text"
         QTest.mouseMove(view, target)
-        capture("D-trim-overlapping-text-hover")
+        capture(stage + "-hover")
         QTest.mouseClick(view, Qt.LeftButton, pos=target)
-        assert list(window.sketcher.sk.entities) == ["l4"]
-        capture("D-trim-overlapping-text-result")
-        for action, expected in (("undo", {"l4", "t5"}), ("redo", {"l4"})):
+        assert list(window.sketcher.sk.entities) == [remaining]
+        capture(stage + "-result")
+        for action, expected in (("undo", {"l4", "t5"}), ("redo", {remaining})):
             QTest.mouseClick(toolbar(action), Qt.LeftButton)
             assert window.sketcher.sk.entities.keys() == expected
         dialog_action("ok")
-        return window.doc.features[-1]["params"]["sketch"]
+        return window.doc.feature(fid)["params"]["sketch"]
 
     def extrude_targets():
         window.open_any(str(Path(__file__).with_name("stop_slab.fshape")))
@@ -2520,6 +2521,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 "slot_model_guide": slot_model_guide(),
                 "overlapping_sketch_curves": overlapping_sketch_curves(),
                 "offset_rejection": offset_rejection(), "trim_text": trim_overlapping_text(),
+                "trim_line_beside_text": trim_overlapping_text("F2", (16.57, 2), "t5"),
                 "valid_gl": view.isValid(),
                 "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -2681,6 +2683,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["click_away"] = click_away()
     data["offset_rejection"] = offset_rejection()
     data["trim_text"] = trim_overlapping_text()
+    data["trim_line_beside_text"] = trim_overlapping_text("F2", (16.57, 2), "t5")
     data["projects"] = projects()
     data["plate"] = mounting_plate()
     data["fillet_modes"] = fillet_modes()
