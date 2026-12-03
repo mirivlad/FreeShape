@@ -33,6 +33,7 @@ const clipBounds=new THREE.Box3();
 let clipBoundsDirty=true;
 const raycaster=new THREE.Raycaster(),mouse=new THREE.Vector2();let pickables=[],edgeData=[],facePick=null,edgePicks=[],solidKind=null,partPick=null,sketchCurvePicks=[];
 let solidContext=null,solidEdit=null,solidOriginal=null,solidProfiles=new Map(),solidAutoOp=true,solidAutoDirection=false,solidCreation="solid",solidVars=[],solidVarOffer=null,solidArrows=[],solidDrag=null;
+const solidTargetSelections=new Map();
 const solidDefaults=new Map();
 let previewTimer=0,previewVersion=0,previewInFlight=false,previewQueued=false;
 let previewGeometry=null;
@@ -1099,9 +1100,13 @@ function catalogItems(){
  for(const id of Object.keys(c.planes).filter(id=>!["Top","Front","Right"].includes(id)))targets.up_to_face.push([{kind:"plane",id},current.features.find(f=>f.id===id)?.name||id]);
  return {faces,edges,axis,curves,targets};
 }
-function fillTargets(suffix="",selected=null){
- const end=$("solid-end"+suffix).value,id="solid-target"+suffix,old=selected||val(id),items=catalogItems().targets[end]||[];
- options(id,[["","— Выбрать —"],...items],old?[old]:[""]);
+function fillTargets(suffix="",initial){
+ const end=$("solid-end"+suffix).value,id="solid-target"+suffix,field=$(id);
+ const previous=field.dataset.end;
+ if(initial===undefined&&previous)solidTargetSelections.set(suffix+":"+previous,field.value);
+ const selected=initial===undefined?solidTargetSelections.get(suffix+":"+end):initial;
+ field.dataset.end=end;
+ options(id,[["","— Выбрать —"],...(catalogItems().targets[end]||[])],[selected??""]);
 }
 function solidVisibility(){
  for(const {select,choices} of solidOptions)for(const choice of choices)choice.checked=choice.value===select.value;
@@ -1130,7 +1135,7 @@ async function openSolid(kind,id=null){
  let ctx;try{ctx=await call("solid_context",{kind,id});}catch(e){error(e);return;}finally{busy=false;buttons();}
  solidContext=ctx;solidEdit=id;solidAutoOp=!id;solidAutoDirection=false;solidVars=[];solidVarOffer=null;solidDefaults.clear();$("solid-new-variable").hidden=true;
  if(id){solidOriginal=current;renderModel({...current,meshes:ctx.meshes,sketch_regions:ctx.sketch_regions,sketch_curves:ctx.sketch_curves,parts:ctx.catalog.parts});}
- solidKind=kind;$("solid-pick").replaceChildren();$("edit").hidden=true;solidProfiles=new Map();$("solid-regions").dataset.sketch="";
+ solidKind=kind;$("solid-pick").replaceChildren();$("edit").hidden=true;solidProfiles=new Map();solidTargetSelections.clear();$("solid-regions").dataset.sketch="";
  updateFeatureHighlight();
  const title={extrude:"Выдавливание",revolve:"Вращение",fillet:"Скругление",chamfer:"Фаска"}[kind];
  $("solid-dialog").dataset.kind=kind;
@@ -1158,7 +1163,7 @@ async function openSolid(kind,id=null){
  options("solid-edges",[...cat.edges,...selectedEdges.filter(p=>p.ref).map(p=>[p,"Ребро"])],selectedEdges);
  put("solid-name",id?(current.features.find(f=>f.id===id)?.name||""):"");put("solid-creation",!id&&profile&&!facePick&&(edgePicks.length||sketchCurvePicks.length)?"surface":p.creation||"solid");solidCreation=$("solid-creation").value;put("solid-op",p.op||(current.meshes.length?"add":"new"));put("solid-surface-op",p.surface_op||"new");
  options("solid-end",kind==="revolve"?revolveEnds:extrudeEnds,[p.end==="blind"&&kind==="revolve"?"one":p.end||(kind==="revolve"?"full":"blind")]);
- options("solid-end2",extrudeEnds,[p.end2||"blind"]);fillTargets("",saved.target);fillTargets("2",saved.target2);
+ options("solid-end2",extrudeEnds,[p.end2||"blind"]);fillTargets("",saved.target??null);fillTargets("2",saved.target2??null);
  $("solid-value-label").textContent=kind==="revolve"?"Угол, °":(kind==="fillet"?"Радиус":kind==="chamfer"?"Расстояние":"Глубина")+", "+displayUnit(ctx.units);
  for(const label of $("solid-dialog").querySelectorAll("[data-length-unit]"))label.textContent=displayUnit(ctx.units);
  put("solid-value",p[kind==="revolve"?"angle":kind==="fillet"?"radius":kind==="chamfer"?"distance":"depth"]??(kind==="revolve"?360:profile?10:1));

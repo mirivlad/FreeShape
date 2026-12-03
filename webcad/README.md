@@ -633,3 +633,9 @@ geometry. New cut endpoints remain free, as they do in the desktop editor.
 Trim also picks CAD text under the pointer when a line is nearby.
 Enter discards a rejected inline preview and closes the field, including when
 the calculation is still pending.
+
+## 0.4.1-preview.51 — remembered solid end targets
+
+The solid dialog remembers the selected target for each end type while the
+dialog is open. The first and second extrusion directions keep their own
+targets when switching modes.

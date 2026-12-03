@@ -388,7 +388,7 @@ try{
   await page.locator("#features [data-feature]").last().click();
   assert.equal(await page.locator("#solid-regions input:checked").count(),1);
   await page.locator('[data-solid-segment="solid-op:new"]').click();
-  const results={};
+  const results={},targets={};
   for(const [end,reach] of [["up_to_next",30],["up_to_part",30],["up_to_face",26],["up_to_vertex",40]]){
    await page.locator("#solid-end").selectOption(end);
    if(end==="up_to_part")await page.locator("#parts [data-part]").first().click();
@@ -402,6 +402,7 @@ try{
     await page.mouse.click(...await modelPixel([40,0,40],"iso"));
     await page.locator("#solid-offset").fill("0");
    }
+   if(end!=="up_to_next")targets[end]=await page.locator("#solid-target").inputValue();
    const expected=12000+25*Math.PI*reach;
    await page.waitForFunction(v=>Math.abs(Number(document.body.dataset.previewVolume)-v)<.01,expected);
    await capture("E-extrude-"+end);
@@ -414,6 +415,12 @@ try{
    results[name]=Number(await page.locator("body").getAttribute("data-preview-volume"));
   }
   const ending=page.locator("#solid-end"),depth=page.locator("#solid-value");
+  for(const [end,offset,reach] of [["up_to_face","4",26],["up_to_part",null,30],["up_to_vertex","0",40]]){
+   await ending.selectOption(end);
+   assert.equal(await page.locator("#solid-target").inputValue(),targets[end],end);
+   if(offset!==null)await page.locator("#solid-offset").fill(offset);
+   await record("restore-"+end,reach);
+  }
   await ending.selectOption("symmetric");
   await depth.fill("10");
   await record("symmetric",10);
@@ -430,8 +437,29 @@ try{
   await page.locator("#solid-depth2").fill("7");
   await record("two-blind-ends",12);
 
+  const second=page.locator("#solid-end2"),target2=page.locator("#solid-target2");
+  await second.selectOption("up_to_face");
+  await documentMenu("view-top");
+  await page.mouse.click(...await modelPixel([30,14,40],"top"));
+  await page.locator("#solid-offset2").fill("4");
+  const secondFace=await target2.inputValue();
+  assert.notEqual(secondFace,targets.up_to_face);
+  await record("second-up-to-face",41);
+  await second.selectOption("up_to_part");
+  await page.locator("#parts [data-part]").first().click();
+  await record("second-up-to-part",35);
+  await second.selectOption("up_to_face");
+  assert.equal(await target2.inputValue(),secondFace);
+  await record("restore-second-up-to-face",41);
+  await second.selectOption("blind");
   await page.locator("#solid-second").uncheck();
+  await ending.selectOption("up_to_face");
+  assert.equal(await page.locator("#solid-target").inputValue(),targets.up_to_face);
+  await page.locator("#solid-offset").fill("4");
+  await record("restore-first-face-after-second",26);
+  await ending.selectOption("blind");
   await depth.fill("10");
+  await page.locator('[data-view="iso"]').click();
   await record("before-depth-drag",10);
   const handle=page.locator('#solid-manipulators [data-arrow-key="value"]');
   const box=await handle.boundingBox();
@@ -579,13 +607,20 @@ try{
   await page.mouse.click(...await modelPixel([0,0,3],"front"));
   assert.deepEqual(JSON.parse(await axisField.inputValue()),axis);
   await preview(full,"E-revolve-axis-repicked");
-  await page.locator("#solid-end").selectOption("up_to_face");
+  const ending=page.locator("#solid-end"),target=page.locator("#solid-target");
+  await ending.selectOption("up_to_face");
   await page.locator('[data-plane="Right"]').click();
   const quarter=await preview(full/4,"E-revolve-axis-plane");
+  const plane=await target.inputValue();
+  await ending.selectOption("full");
+  await preview(full,"E-revolve-axis-full-again");
+  await ending.selectOption("up_to_face");
+  assert.equal(await target.inputValue(),plane);
+  const restored=await preview(quarter,"E-revolve-axis-plane-restored");
   await page.locator("#solid-mirror-end").check();
   const both=await preview(full/2,"E-revolve-axis-plane-symmetric");
   await page.locator("#solid-apply").click();await volume(both);
-  return {line_axis_mm3:full,plane_mm3:quarter,mirrored_mm3:both};
+  return {line_axis_mm3:full,plane_mm3:quarter,restored_plane_mm3:restored,mirrored_mm3:both};
  }
  async function revolveEdgeAxis(){
   await openScopeSlab();await startSketch("Front");await activateTool("rect");

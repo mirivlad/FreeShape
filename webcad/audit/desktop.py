@@ -789,11 +789,21 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         QTest.mouseClick(new_part, Qt.LeftButton)
         end = window.dialog.widgets["end"]
         results = {}
+        targets = {}
 
         def choose_end(value, combo=end):
             QTest.keyClick(combo, Qt.Key_Home)
             for _ in range(next(i for i in range(combo.count()) if combo.itemData(i) == value)):
                 QTest.keyClick(combo, Qt.Key_Down)
+
+        def select_view(shortcut):
+            button = next(b for b in window.findChildren(QToolButton, "menuButton")
+                          if b.isVisible() and b.text() in ("View", "Вид"))
+            menu = button.menu()
+            action = next(a for a in menu.actions() if a.shortcut().toString() == shortcut)
+            QTimer.singleShot(100, lambda: QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(action).center()))
+            button.showMenu()
+            QTest.qWait(550)
 
         for mode, target, reach in (
             ("up_to_next", None, 30), ("up_to_part", "part", 30),
@@ -807,13 +817,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 item = listing.item(0)
                 QTest.mouseClick(listing.viewport(), Qt.LeftButton, pos=listing.visualItemRect(item).center())
             if target == "face":
-                button = next(b for b in window.findChildren(QToolButton, "menuButton")
-                                   if b.isVisible() and b.text() in ("View", "Вид"))
-                menu = button.menu()
-                action = next(a for a in menu.actions() if a.shortcut().toString() == "Shift+6")
-                QTimer.singleShot(100, lambda: QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(action).center()))
-                button.showMenu()
-                QTest.qWait(550)
+                select_view("Shift+6")
                 x, y = view.cam.to_screen((30,14,30))[:2]
                 QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(round(x), round(y)))
                 type_value(window.dialog.widgets["offset"], 4)
@@ -823,6 +827,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 x, y = view.cam.to_screen((40,0,40))[:2]
                 QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(round(x), round(y)))
                 type_value(window.dialog.widgets["offset"], 0)
+            if target:
+                targets[mode] = dict(window.dialog.feature["params"]["up_to"])
             capture(f"E-extrude-{mode}")
             assert not window.dialog.err.isVisible(), window.dialog.err.text()
             preview = sum(K.volume(shape) for shape in view.part_shapes.values())
@@ -836,6 +842,13 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             observed = sum(K.volume(shape) for shape in view.part_shapes.values())
             assert abs(observed - (12000 + 25 * math.pi * reach)) < .01, (name, observed)
             results[name] = observed
+
+        for mode, offset, reach in (("up_to_face", 4, 26), ("up_to_part", None, 30), ("up_to_vertex", 0, 40)):
+            choose_end(mode)
+            assert window.dialog.feature["params"]["up_to"] == targets[mode]
+            if offset is not None:
+                type_value(window.dialog.widgets["offset"], offset)
+            record("restore-" + mode, reach)
 
         choose_end("symmetric")
         type_value(window.dialog.widgets["depth"], 10)
@@ -853,8 +866,34 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         type_value(window.dialog.widgets["depth2"], 7)
         record("two-blind-ends", 12)
 
+        widgets = window.dialog.widgets
+        choose_end("up_to_face", widgets["end2"])
+        select_view("Shift+5")
+        x, y = view.cam.to_screen((30, 14, 40))[:2]
+        QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(round(x), round(y)))
+        type_value(widgets["offset2"], 4)
+        second_face = dict(window.dialog.feature["params"]["up_to2"])
+        assert second_face != targets["up_to_face"]
+        record("second-up-to-face", 41)
+        choose_end("up_to_part", widgets["end2"])
+        QTest.qWait(350)
+        listing = window.left.parts
+        item = listing.item(0)
+        QTest.mouseClick(listing.viewport(), Qt.LeftButton, pos=listing.visualItemRect(item).center())
+        record("second-up-to-part", 35)
+        choose_end("up_to_face", widgets["end2"])
+        assert window.dialog.feature["params"]["up_to2"] == second_face
+        record("restore-second-up-to-face", 41)
+        choose_end("blind", widgets["end2"])
         QTest.mouseClick(window.dialog.widgets["second"], Qt.LeftButton)
+        choose_end("up_to_face")
+        assert window.dialog.feature["params"]["up_to"] == targets["up_to_face"]
+        type_value(widgets["offset"], 4)
+        record("restore-first-face-after-second", 26)
+        choose_end("blind")
         type_value(window.dialog.widgets["depth"], 10)
+        QTest.mouseClick(toolbar("iso"), Qt.LeftButton)
+        QTest.qWait(550)
         record("before-depth-drag", 10)
         m = next(manip for manip in view.manipulators if manip.get("drag", True))
         base, tip, direction = view._manip_screen(m)
@@ -1035,9 +1074,14 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         assert window.dialog.feature["params"]["axis"] == axis
         assert not window.dialog.err.isVisible() and abs(preview_volume() - full) < .01
         ending = window.dialog.widgets["end"]
-        QTest.keyClick(ending, Qt.Key_Home)
-        for _ in range(next(i for i in range(ending.count()) if ending.itemData(i) == "up_to_face")):
-            QTest.keyClick(ending, Qt.Key_Down)
+        plane_index = next(i for i in range(ending.count()) if ending.itemData(i) == "up_to_face")
+
+        def select_plane_end():
+            QTest.keyClick(ending, Qt.Key_Home)
+            for _ in range(plane_index):
+                QTest.keyClick(ending, Qt.Key_Down)
+
+        select_plane_end()
         target = window.dialog.fields["upto_face"]
         QTest.mouseClick(target, Qt.LeftButton, pos=target.rect().center())
         choose_feature("Right")
@@ -1045,6 +1089,15 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         assert not window.dialog.err.isVisible(), window.dialog.err.text()
         quarter = preview_volume()
         assert abs(quarter - full / 4) < .01, quarter
+        selected_plane = dict(window.dialog.feature["params"]["up_to"])
+        QTest.keyClick(ending, Qt.Key_Home)
+        capture("E-revolve-axis-full-again")
+        assert not window.dialog.err.isVisible() and abs(preview_volume() - full) < .01
+        select_plane_end()
+        capture("E-revolve-axis-plane-restored")
+        assert not window.dialog.err.isVisible() and window.dialog.feature["params"]["up_to"] == selected_plane
+        restored = preview_volume()
+        assert abs(restored - quarter) < .01, restored
         QTest.mouseClick(window.dialog.widgets["mirror_end"], Qt.LeftButton)
         capture("E-revolve-axis-plane-symmetric")
         assert not window.dialog.err.isVisible(), window.dialog.err.text()
@@ -1052,7 +1105,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         assert abs(both - full / 2) < .01, both
         dialog_action("ok")
         assert not window.doc.errors and abs(volume() - both) < .001
-        return {"line_axis_mm3": full, "plane_mm3": quarter, "mirrored_mm3": both}
+        return {"line_axis_mm3": full, "plane_mm3": quarter, "restored_plane_mm3": restored, "mirrored_mm3": both}
 
     def revolve_edge_axis():
         window.open_any(str(output / "scope-slab-qt.fshape"))
