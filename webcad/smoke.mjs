@@ -961,6 +961,7 @@ try {
  await page.locator("#sk-redo").click();await objects(1);
  await sketchTool("select");await page.mouse.dblclick(...await screenPoint(-14,0));
  assert.equal(await page.locator("#sk-op-text").inputValue(),"#mark");
+ await page.waitForFunction(()=>document.querySelector("#sk-text-result")?.textContent==="Результат: Ф8");
  await page.locator("#sk-op-angle").fill("0");await page.locator("#sk-op-apply").click();
  await page.locator("#sk-op-prompt").waitFor({state:"hidden"});
  const cadText=Object.values((await finishDrawing()).entities)[0];

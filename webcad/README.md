@@ -670,3 +670,10 @@ when that point is clicked again. The next valid click continues drawing.
 New text starts with the last accepted size in the active sketch, as in Qt.
 Cancel keeps that size and a fresh sketch starts at 10 mm. The paired audit
 checks the saved native geometry of a 2 mm engraving of Ф8.
+
+## 0.4.1-preview.57 — text expression result
+
+The CAD text dialog shows the resolved string before applying the edit.
+Changing the expression clears the previous result. The paired engraving
+audit checks recovery from an unknown variable and preserves both the
+expression and its resolved Cyrillic text in the native file.

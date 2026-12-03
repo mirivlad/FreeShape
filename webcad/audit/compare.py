@@ -189,11 +189,19 @@ def compare(output):
             c["type"] for c in web["ellipse"]["constraints"])
         lines += ["", "The tangent arc joins the existing line and ends on the model edge.",
                   "The ellipse arc uses a fixed model corner and an axis point on the edge."]
+    if "spline_model_guide" in desktop or "spline_model_guide" in browser:
+        qt, web = desktop["spline_model_guide"], browser["spline_model_guide"]
+        assert geometry_matches(qt, web)
+        assert Counter(c["type"] for c in qt["constraints"]) == Counter(c["type"] for c in web["constraints"])
+        lines += ["", "Both control-point splines keep the sketch point and the guided model edge through drag and history."]
     if "text_engrave" in desktop or "text_engrave" in browser:
         qt, web = desktop["text_engrave"], browser["text_engrave"]
         assert qt["defaults"] == web["defaults"] == [12, 12, 10]
         assert abs(qt["area"] - web["area"]) < .005
         assert abs(qt["volume"] - web["volume"]) < .01
+        if "resolved_text" in qt or "resolved_text" in web:
+            assert qt["resolved_text"] == web["resolved_text"] == "Ф8"
+            lines += ["", "Both workbenches show the resolved CAD text expression before applying it."]
         lines += ["", "Both workbenches remember text size within a sketch and cut the same volume for Ф8."]
     if "center_arc_preview" in desktop or "center_arc_preview" in browser:
         qt, web = desktop["center_arc_preview"], browser["center_arc_preview"]

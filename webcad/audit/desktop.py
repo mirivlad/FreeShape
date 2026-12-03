@@ -9,7 +9,7 @@ import subprocess
 from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtGui import QContextMenuEvent, QFont, QSurfaceFormat
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import (QApplication, QCheckBox, QDialogButtonBox, QDoubleSpinBox, QFontComboBox, QLineEdit,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QDialogButtonBox, QDoubleSpinBox, QFontComboBox, QLabel, QLineEdit,
                                QMenu, QMessageBox, QPushButton, QToolButton)
 
 from freeshape.__main__ import _snapshot
@@ -188,6 +188,12 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             QTest.mouseClick(editor, Qt.LeftButton)
             QTest.keyClick(editor, Qt.Key_A, Qt.ControlModifier)
             QTest.keyClick(editor, Qt.Key_V, Qt.ControlModifier)
+            if expression := case.get("textExpression"):
+                dialog.findChildren(QCheckBox)[0].setChecked(True)
+                editor.setText("#missing")
+                assert any("missing" in label.text() for label in dialog.findChildren(QLabel))
+                editor.setText(expression)
+                assert any(label.text() == f"Shows: {case['text']}" for label in dialog.findChildren(QLabel))
             if style := case.get("textStyle"):
                 size, angle = dialog.findChildren(QDoubleSpinBox)
                 size.setValue(style["size"])
@@ -1941,7 +1947,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         assert not window.doc.errors and abs(volume() - 12000) < 1e-5
         sketch_setup()
         activate_tool("text")
-        text = {"text": "Ф8", "font": "Liberation Sans",
+        expression = '"Ф" + "8"'
+        text = {"text": "Ф8", "textExpression": expression, "font": "Liberation Sans",
                 "textStyle": {"size": 12, "angle": 0, "bold": False, "italic": False}}
         QTimer.singleShot(200, lambda: accept_cad_text(text, "G-text-engrave"))
         click_at((5, 5))
@@ -1963,7 +1970,10 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         check_size(12)
         check_size(12)
         dialog_action("ok")
-        sketch_id = window.doc.features[-1]["id"]
+        feature = window.doc.features[-1]
+        saved_text = next(e for e in feature["params"]["sketch"]["entities"].values() if e["type"] == "text")
+        assert saved_text["expr"] == expression and saved_text["text"] == "Ф8"
+        sketch_id = feature["id"]
         sketch = window.doc.state.sketches[sketch_id]
         assert len(sketch.regions) == 2
         area = sum(K.face_info(face)["area"] for face in sketch.regions)
@@ -1989,7 +1999,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         activate_tool("text")
         check_size(10)
         dialog_action("cancel")
-        return {"defaults": defaults, "area": area, "volume": volume()}
+        return {"defaults": defaults, "area": area, "volume": volume(), "resolved_text": saved_text["text"]}
 
     def center_arc_preview():
         new_document()
@@ -2087,6 +2097,55 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         assert any(c["type"] == "fix" and c["refs"][0] == arc["c"] for c in ellipse["constraints"])
         assert any(c["type"] == "point_on" and c["refs"][0] == arc["a"] for c in ellipse["constraints"])
         return {"tangent": tangent, "ellipse": ellipse}
+
+    def spline_model_guide():
+        fixture = json.loads(Path(__file__).with_name("stop_slab.fshape").read_text(encoding="utf-8"))
+        fixture["features"] = fixture["features"][:2]
+        filename = output / "spline-blank-qt.fshape"
+        filename.write_text(json.dumps(fixture), encoding="utf-8")
+        window.open_any(str(filename))
+        QTest.qWait(550)
+        assert not window.doc.errors and abs(volume() - 12000) < 1e-5
+        sketch_setup()
+        activate_tool("point")
+        click_at((16, 18))
+        activate_tool("spline_cp")
+        for point in ((16, 18), (24, 24), (31, 23)):
+            click_at(point)
+        QTest.mouseMove(view, pixel((16, 18)) + QPoint(4, 0))
+        target = pixel((40, 18)) + QPoint(4, -5)
+        QTest.mouseMove(view, target)
+        capture("B-control-spline-model-guide-hover")
+        QTest.mouseClick(view, Qt.LeftButton, pos=target)
+        QTest.keyClick(view, Qt.Key_Return)
+        sketch = window.sketcher.sk
+        spline = next(e for e in sketch.entities.values() if e["type"] == "spline")
+        moved = spline["pts"][1]
+        origin = tuple(sketch.points[moved])
+        activate_tool("select")
+        start, finish = pixel(origin), pixel((25, 11))
+        QTest.mouseMove(view, start)
+        QTest.mousePress(view, Qt.LeftButton, pos=start)
+        QTest.mouseMove(view, finish)
+        QTest.mouseRelease(view, Qt.LeftButton, pos=finish)
+        assert math.dist(window.sketcher.sk.points[moved], (25, 11)) < .3
+        capture("B-control-spline-model-guide-dragged")
+        QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
+        assert math.dist(window.sketcher.sk.points[moved], origin) < .01
+        QTest.mouseClick(toolbar("redo"), Qt.LeftButton)
+        dialog_action("ok")
+        sketch = window.doc.features[-1]["params"]["sketch"]
+        spline = next(e for e in sketch["entities"].values() if e["type"] == "spline")
+        assert spline["poles"] and not spline["closed"] and len(spline["pts"]) == 4
+        start, moved, _, end = spline["pts"]
+        point = next(e for e in sketch["entities"].values() if e["type"] == "point")
+        assert start == point["p"]
+        assert any(c["type"] == "horizontal" and {start, end} <= set(c["refs"]) for c in sketch["constraints"])
+        edge = next(sketch["entities"][c["refs"][1]] for c in sketch["constraints"]
+                    if c["type"] == "point_on" and c["refs"][0] == end)
+        assert edge["helper"] and all(abs(sketch["points"][edge[key]][0] - 40) < 1e-6 for key in ("p1", "p2"))
+        assert math.dist(sketch["points"][moved], (25, 11)) < .3
+        return sketch
 
     def slot_model_guide():
         data = json.loads(Path(__file__).with_name("stop_slab.fshape").read_text(encoding="utf-8"))
@@ -2680,7 +2739,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 "offset_rejection": offset_rejection(), "trim_text": trim_overlapping_text(),
                 "trim_line_beside_text": trim_overlapping_text("F2", (16.57, 2), "t5"),
                 "arc_model_snaps": arc_model_snaps(), "center_arc_preview": center_arc_preview(),
-                "text_engrave": text_engrave(),
+                "text_engrave": text_engrave(), "spline_model_guide": spline_model_guide(),
                 "valid_gl": view.isValid(),
                 "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -2846,6 +2905,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["arc_model_snaps"] = arc_model_snaps()
     data["center_arc_preview"] = center_arc_preview()
     data["text_engrave"] = text_engrave()
+    data["spline_model_guide"] = spline_model_guide()
     data["projects"] = projects()
     data["plate"] = mounting_plate()
     data["fillet_modes"] = fillet_modes()
