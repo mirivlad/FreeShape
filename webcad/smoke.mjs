@@ -1078,6 +1078,32 @@ try {
    await volume(2*area,.1);
    installedTextFaces.push({data:await save(),volume:2*area});
   }
+  const sketchTextExpression=' "C" + "A" ';
+  async function beginFontText(){
+   await startDrawing("point");
+   await conAt(-20,-8,true);await objects(1);
+   await sketchTool("text");await conAt(-10,0,true);
+   await page.locator("#sk-text-modal:modal").waitFor();
+   await page.locator("#sk-op-expression").check();
+   await page.locator("#sk-op-text").fill(sketchTextExpression);
+   await page.locator("#sk-op-size").fill("12");
+  }
+  async function finishFontText(family,bold){
+   await page.waitForFunction(family=>document.querySelector("#sk-op-font").value===family,family);
+   assert.equal(await page.locator("#sk-op-bold").isChecked(),bold);
+   assert.equal(await page.locator("#sk-op-text").inputValue(),sketchTextExpression);
+   assert.equal(await page.locator("#sk-op-size").inputValue(),"12");
+   await page.locator("#sk-op-apply").click();await objects(2);
+   await page.locator("#sk-undo").click();await objects(1);
+   await page.locator("#sk-redo").click();await objects(2);
+   const entities=Object.values((await finishDrawing()).entities);
+   assert.equal(entities[0].type,"point");
+   assert.equal(entities[1].font,family);
+   assert.equal(entities[1].bold,bold);
+   assert.equal(entities[1].expr,sketchTextExpression);
+   assert.equal(entities[1].text,"CA");
+   await extrudeImportedText();
+  }
   if(process.env.CAD_TEST_FONT){
    Object.assign(text,{font:"DejaVu Serif",bold:false,italic:false});
    await importAndCheckFace(process.env.CAD_TEST_FONT);
@@ -1089,17 +1115,18 @@ try {
     console.log("PASS font collection adds a distinct bold face to the existing family");
    }
   }
-  if(process.env.CAD_TEST_TYPE1_FONT||systemFace){
+  if(systemFace){
    Object.assign(text,{text:"CA",bold:false,italic:false});
    delete text.expr;
    assert.equal(model.features.pop().type,"extrude");
   }
   if(process.env.CAD_TEST_TYPE1_FONT){
-   text.font="Nimbus Roman";
-   await openWithMissingFont();
-   await installFontFile(process.env.CAD_TEST_TYPE1_FONT);
-   await extrudeImportedText();
-   console.log("PASS Type 1 import extrudes native Nimbus Roman contours");
+   await beginFontText();
+   const file=page.waitForEvent("filechooser");
+   await page.locator("#sk-import-font").click();
+   await (await file).setFiles(process.env.CAD_TEST_TYPE1_FONT);
+   await finishFontText("Nimbus Roman",false);
+   console.log("PASS Type 1 file imports from the active CAD text dialog");
   }
   if(systemFace){
    text.font=systemFace;
@@ -1117,6 +1144,13 @@ try {
    await waitForInstalledFont();
    await extrudeImportedText();
    console.log("PASS system font catalog adds a chosen face for CAD contours");
+   await beginFontText();
+   await page.locator("#sk-system-fonts").click();
+   await face.selectOption({label:systemFace+" Bold"});
+   await page.locator("#system-font-add").click();await dialog.waitFor({state:"hidden"});
+   await page.screenshot({path:"webcad-sketch-font.png"});
+   await finishFontText(systemFace,true);
+   console.log("PASS CAD text keeps the open sketch and selects the imported bold appearance");
   }
  }
 

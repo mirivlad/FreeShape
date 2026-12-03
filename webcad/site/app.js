@@ -960,7 +960,7 @@ function buttons(){const active=sketchEditor?.active;
  rollbackBar.disabled=!canMoveRollback();
  $("sketch-plane-cancel").disabled=busy;
 }
-async function request(op,args={}){if(busy)throw Error("Вычисление уже выполняется");if(solidKind&&op!=="solid")closeSolid();if(editingVariable()&&op!=="variable")closeVariable();if(sketchEditor.active&&!op.startsWith("sketch_"))throw Error("Сначала завершите эскиз");busy=true;buttons();$("errors").textContent="";$("errors").hidden=true;status("Вычисление…");try{const r=await call(op,args);status("Готово");return r;}catch(e){error(e);throw e;}finally{busy=false;buttons();}}
+async function request(op,args={}){if(busy)throw Error("Вычисление уже выполняется");if(solidKind&&op!=="solid")closeSolid();if(editingVariable()&&op!=="variable")closeVariable();if(sketchEditor.active&&!op.startsWith("sketch_"))throw Error("Сначала завершите эскиз");busy=true;buttons();$("errors").textContent="";$("errors").hidden=true;status("Вычисление…");try{const r=await call(op,args);status("Готово");return r;}catch(e){if(op==="sketch_install_font")status("Готово");else error(e);throw e;}finally{busy=false;buttons();}}
 async function run(op,args={},refit=false){try{const r=await request(op,args);if(r.file!==undefined){const bytes=op==="export"?Uint8Array.from(atob(r.file),c=>c.charCodeAt(0)):r.file;const url=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}));const a=document.createElement("a");a.href=url;a.download=r.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}else{if(["open","demo","new"].includes(op)){selected=null;selectedRows.clear();selectionAnchor=selectedFolder=null;selectStandardPlane(null);closeSketchPlanePrompt();}if(op==="solid"){solidOriginal=null;solidEdit=null;solidKind=null;solidContext=null;$("solid-dialog").hidden=true;}renderModel(r,refit);}return r;}catch(e){return null;}}
 const diagnosticsPanel=$("errors").parentElement;
 const sketchEditor=new SketchEditor(request,(result,sketchView)=>{
@@ -1590,8 +1590,9 @@ $("variable-menu").onclick=()=>$("variable").click();
 $("units").onchange=()=>run("units",{unit:$("units").value});
 $("new").onclick=()=>run("new",{},true);$("demo").onclick=()=>run("demo",{},true);$("open").onclick=()=>$("file").click();
 $("file").onchange=async()=>{const f=$("file").files[0];if(f){if(f.size>100*1024*1024)error("Файл больше 100 МиБ");else await run("open",{content:await f.text()},true);}$("file").value="";};
-async function importFont(file){
+async function importFont(file,session=null){
  if(file.size>100*1024*1024)throw Error("Шрифт больше 100 МиБ");
+ if(session)return sketchEditor.importTextFont(session,async()=>request("sketch_install_font",{font:await file.arrayBuffer()}));
  const result=await run("install_font",{font:await file.arrayBuffer()});
  if(result){
   const names=result.installed_fonts.map(name=>"«"+name+"»");
@@ -1606,24 +1607,49 @@ $("font-file").onchange=async()=>{
  try{await importFont(file);}catch(e){error(e);}
 };
 
+function textFontError(session,message){
+ if(sketchEditor.opSession!==session)return;
+ const alert=$("sk-font-error");
+ alert.textContent=message;
+ alert.hidden=false;
+ sketchEditor.positionOperation();
+}
+let textFontFileSession=null;
+$("sk-import-font").onclick=()=>{
+ textFontFileSession=sketchEditor.opSession;
+ $("sk-font-file").click();
+};
+$("sk-font-file").onchange=async()=>{
+ const input=$("sk-font-file"),file=input.files[0],session=textFontFileSession;
+ input.value="";textFontFileSession=null;
+ if(!file||!session)return;
+ try{await importFont(file,session);}catch(e){textFontError(session,e.message);}
+};
+
 const systemFontDialog=$("system-font-dialog"),systemFontFace=$("system-font-face"),systemFontError=$("system-font-error");
-let openingSystemFonts=false,systemFontFaces=[];
-$("system-fonts").hidden=typeof window.queryLocalFonts!=="function";
-$("system-fonts").onclick=async()=>{
+let openingSystemFonts=false,systemFontFaces=[],systemFontSession=null;
+for(const id of ["system-fonts","sk-system-fonts"])$(id).hidden=typeof window.queryLocalFonts!=="function";
+$("system-fonts").onclick=()=>openSystemFonts();
+$("sk-system-fonts").onclick=()=>openSystemFonts(sketchEditor.opSession);
+async function openSystemFonts(session=null){
+ if(openingSystemFonts)return;
  openingSystemFonts=true;buttons();
  try{
   const faces=await window.queryLocalFonts();
-  if(!faces.length)throw Error("Системные шрифты недоступны. Выберите файл шрифта через меню «Документ».");
-  if(busy||sketchEditor.active)return;
+  if(!faces.length)throw Error("Системные шрифты недоступны.");
+  if(busy||(session?sketchEditor.opSession!==session:sketchEditor.active))return;
+  systemFontSession=session;
   systemFontFaces=faces.sort((a,b)=>a.fullName.localeCompare(b.fullName));
   const placeholder=new Option("Выберите начертание","",true,true);placeholder.disabled=true;
   systemFontFace.replaceChildren(placeholder,...systemFontFaces.map((face,index)=>new Option(face.fullName,String(index))));
   systemFontError.hidden=true;
   systemFontDialog.showModal();
  }catch(e){
-  error(e.name==="NotAllowedError"?"Доступ к системным шрифтам отклонён. Выберите файл шрифта через меню «Документ».":e);
+  const reason=e.name==="NotAllowedError"?"Доступ к системным шрифтам отклонён.":e.message;
+  if(session)textFontError(session,reason+" Выберите файл через «Добавить шрифт…».");
+  else error(reason+" Выберите файл шрифта через меню «Документ».");
  }finally{openingSystemFonts=false;buttons();}
-};
+}
 $("system-font-form").onsubmit=async e=>{
  e.preventDefault();
  const selected=systemFontFace.value;
@@ -1632,15 +1658,15 @@ $("system-font-form").onsubmit=async e=>{
  systemFontFace.disabled=add.disabled=cancel.disabled=true;
  systemFontError.hidden=true;
  try{
-  const face=systemFontFaces[Number(selected)];
-  if(await importFont(await face.blob()))systemFontDialog.close();
+  const face=systemFontFaces[Number(selected)],session=systemFontSession;
+  if(await importFont(await face.blob(),session))systemFontDialog.close();
   else throw Error($("errors").textContent);
  }catch(e){systemFontError.textContent=e.message;systemFontError.hidden=false;}
  finally{systemFontFace.disabled=add.disabled=cancel.disabled=false;}
 };
 $("system-font-cancel").onclick=()=>systemFontDialog.close();
 systemFontDialog.addEventListener("cancel",e=>{if(systemFontFace.disabled)e.preventDefault();});
-systemFontDialog.addEventListener("close",()=>{systemFontFaces=[];systemFontFace.replaceChildren();});
+systemFontDialog.addEventListener("close",()=>{systemFontSession=null;systemFontFaces=[];systemFontFace.replaceChildren();});
 $("save").onclick=()=>run("save");$("step").onclick=()=>run("export",{format:"step"});$("stl").onclick=()=>run("export",{format:"stl"});$("rebuild").onclick=()=>run("rebuild");$("fit").onclick=fit;
 $("edit").onsubmit=e=>{e.preventDefault();run("depth",{id:selected,value:Number($("depth").value)*unitFactor(current.units)});};
 $("sketch").onclick=()=>startSketch();$("sketch-plane-cancel").onclick=closeSketchPlanePrompt;$("edit-sketch").onclick=()=>startSketch(selected);$("edit-solid").onclick=()=>{const f=selectedFeature();if(f)openSolid(f.type,f.id);};

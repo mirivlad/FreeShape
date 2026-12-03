@@ -729,3 +729,10 @@ uses its contours when rebuilding the model, including offline.
 
 The file importer is available in Firefox and when access to the system
 catalog is unavailable.
+
+## 0.4.1-preview.64 — font selection while editing text
+
+The CAD text dialog can add a font file during sketch editing. In desktop
+Chromium it also opens the system font catalog. The selected face is applied
+to the text fields, and the sketch and its undo history remain available.
+The model is rebuilt with the added face after the sketch editor closes.

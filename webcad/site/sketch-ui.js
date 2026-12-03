@@ -149,7 +149,7 @@ export class SketchEditor {
   $("sk-offer-value").addEventListener("keydown",e=>{if(e.key==="Enter"||e.key==="Escape"){e.preventDefault();e.stopPropagation();if(e.key==="Enter")this.applyOffer();else {this.clearOffers();this.canvas.focus();}}});
   $("sk-op-prompt").onsubmit=e=>{e.preventDefault();this.confirmOperation();};
   $("sk-op-cancel").onclick=()=>this.cancelOperation();
-  $("sk-text-modal").oncancel=e=>{e.preventDefault();this.cancelOperation();};
+  $("sk-text-modal").oncancel=e=>{e.preventDefault();if(!this.busy)this.cancelOperation();};
   $("sk-delete").onclick=()=>this.remove();
   $("sk-undo").onclick=()=>this.change("sketch_undo");
   $("sk-redo").onclick=()=>this.change("sketch_redo");
@@ -297,6 +297,8 @@ export class SketchEditor {
   const inline=args.tool!=="text";
   this.opSession={args,anchor,fields,version:0,valid:false,index:0,inline,confirmation:null};this.opView=null;this.mouse=null;
   const form=$("sk-op-prompt"),container=$("sk-op-fields");container.replaceChildren();
+  $("sk-font-tools").hidden=inline;
+  $("sk-font-error").hidden=true;
   form.classList.toggle("inline-operation",inline);
   form.classList.toggle("text-operation",!inline);
   $("sk-op-title").textContent=editHints[args.tool];$("sk-op-error").textContent="";
@@ -369,7 +371,7 @@ export class SketchEditor {
   $("sk-op-apply").disabled=true;clearTimeout(this.opTimer);this.opTimer=setTimeout(()=>this.previewOperation(),100);
  }
  async previewOperation(){
-  if(this.opFlight||!this.opSession||!this.opQueued)return;const s=this.opSession,version=s.version,args=this.operationArgs();this.opQueued=false;this.opFlight=true;
+  if(this.opFlight||this.busy||!this.opSession||!this.opQueued)return;const s=this.opSession,version=s.version,args=this.operationArgs();this.opQueued=false;this.opFlight=true;
   try{
    const r=await this.preview("sketch_operation_preview",args);
    if(this.opSession===s&&version===s.version){
@@ -389,7 +391,40 @@ export class SketchEditor {
   }}
   finally{this.opFlight=false;if(this.opSession&&this.opQueued)this.previewOperation();}
  }
+ async importTextFont(session,load){
+  if(this.opSession!==session||session?.args.tool!=="text"||this.busy)return null;
+  const apply=$("sk-op-apply"),cancel=$("sk-op-cancel"),file=$("sk-import-font"),system=$("sk-system-fonts");
+  this.busy=true;
+  apply.disabled=cancel.disabled=file.disabled=system.disabled=true;
+  $("sk-font-error").hidden=true;
+  session.version++;
+  session.valid=false;
+  session.confirmation=null;
+  clearTimeout(this.opTimer);
+  this.opQueued=false;
+  this.opView=null;
+  this.draw();
+  try{
+   const result=await load();
+   this.state=result;
+   const font=$("sk-op-font"),bold=$("sk-op-bold"),italic=$("sk-op-italic");
+   const style=Number(bold.checked)+2*Number(italic.checked),choices=result.installed_faces;
+   const face=choices.find(f=>f.family===font.value&&f.style===style)||choices.find(f=>f.style===style)||choices[0];
+   font.replaceChildren(...result.text_fonts.map(family=>new Option(family,family)));
+   font.value=face.family;
+   bold.checked=Boolean(face.style&1);
+   italic.checked=Boolean(face.style&2);
+   return result;
+  }finally{
+   this.busy=false;
+   cancel.disabled=file.disabled=system.disabled=false;
+   this.updateInfo();
+   this.draw();
+   if($("sk-op-text").value.trim()||session.args.id)this.queueOperation();
+  }
+ }
  dismissOperation(){
+  if(this.busy)return;
   if(this.opSession?.inline)this.confirmOperation(false);else this.cancelOperation();
  }
  confirmOperation(advance=true,after=null){

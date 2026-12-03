@@ -75,7 +75,7 @@ async function installFont(font) {
   }
   localFonts.push(...installed.map(face=>({...face,path})));
   writeFontCatalog();
-  return [...new Set(installed.map(face=>face.family))];
+  return installed;
 }
 
 async function boot() {
@@ -122,10 +122,10 @@ onmessage = ({data}) => {
         postMessage({requestId, result: await boot()});
         return;
       }
-      let installedFonts;
-      if(payload.op==="install_font"){
+      let installedFaces;
+      if(payload.op==="install_font"||payload.op==="sketch_install_font"){
         try{
-          installedFonts=await installFont(payload.font);
+          installedFaces=await installFont(payload.font);
         }catch(err){
           console.error(err);
           const message=err.name==="PythonError"?"Не удалось прочитать шрифт":err.message;
@@ -133,11 +133,14 @@ onmessage = ({data}) => {
           return;
         }
       }
-      py.globals.set("request_json",JSON.stringify(installedFonts?{op:"rebuild",font_catalog_changed:true}:payload));
+      py.globals.set("request_json",JSON.stringify(installedFaces?{op:"refresh_fonts"}:payload));
       const reply=JSON.parse(py.runPython("dispatch(request_json)"));
       if(reply.error){console.error(reply.detail);postMessage({requestId,error:reply.error});}
       else{
-        if(installedFonts)reply.result.installed_fonts=installedFonts;
+        if(installedFaces){
+          reply.result.installed_fonts=[...new Set(installedFaces.map(face=>face.family))];
+          reply.result.installed_faces=installedFaces;
+        }
         postMessage({requestId,result:reply.result});
       }
     } catch (err) {

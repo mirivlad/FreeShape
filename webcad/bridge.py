@@ -1317,6 +1317,8 @@ def sketch_edit(req):
 def finish_sketch():
     global draft
     s = draft["sketch"]
+    if draft.get("fonts_changed"):
+        doc.rebuild()
     # Match desktop: discard an empty new sketch, but save edits to an existing one.
     if not s.entities and not draft["id"]:
         draft = None
@@ -1979,6 +1981,8 @@ def call(request):
     elif op == "sketch_finish":
         finish_sketch()
     elif op == "sketch_cancel":
+        if draft and draft.get("fonts_changed"):
+            doc.rebuild()
         draft = None
     elif op == "solid_variables":
         counter=doc._counter
@@ -2068,11 +2072,16 @@ def call(request):
             return {"file": base64.b64encode(data).decode("ascii"), "name": "model." + ext}
         finally:
             path.unlink(missing_ok=True)
+    elif op == "refresh_fonts":
+        K.web_font_catalog.cache_clear()
+        K._FONT_CACHE.clear()
+        doc._cache.clear()
+        if draft is not None:
+            # Keep the draft's model plane and snap references until the editor closes.
+            draft["fonts_changed"] = True
+            return sketch_view()
+        doc.rebuild()
     elif op == "rebuild":
-        if request.get("font_catalog_changed"):
-            K.web_font_catalog.cache_clear()
-            K._FONT_CACHE.clear()
-            doc._cache.clear()
         doc.rebuild()
     else:
         raise ValueError("Unknown command")
