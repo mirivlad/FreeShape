@@ -2136,6 +2136,39 @@ try{
   }
   return results;
  }
+ async function midlineModel(){
+  await documentMenu("demo");await volume(12000);
+  await startSketch();await zoomForModelDimensions(20,15);
+  const revision=()=>page.locator("#sk-info").getAttribute("data-revision");
+  const middle=await pixel(24,10);
+  await activateTool("point");
+  let before=await revision();
+  await page.mouse.click(...middle);await waitSketchRevision(before);
+  await activateTool("line_mid");
+  before=await revision();
+  await page.mouse.click(...middle);await page.mouse.click(...middle);
+  const [x,y]=await pixel(40,10);
+  await page.mouse.move(x+4,y-5);
+  await capture("B-midline-model-hover");
+  await page.mouse.click(x+4,y-5);await waitSketchRevision(before);
+  await offer.waitFor({state:"visible"});
+  const offered=Number(await offer.inputValue());
+  assert(Math.abs(offered-32)<.2,offered);
+  before=await revision();
+  await offer.fill("34");await offer.press("Enter");await waitSketchRevision(before);
+  await capture("B-midline-model-dimension");
+  await page.locator("#sk-finish-toolbar").click();await cv.waitFor({state:"hidden"});
+  const sketch=JSON.parse(await saveDocument()).features.at(-1).params.sketch;
+  const point=Object.values(sketch.entities).find(e=>e.type==="point").p;
+  const [id,line]=Object.entries(sketch.entities).find(([,e])=>e.type==="line"&&!e.construction);
+  const edge=sketch.constraints.find(c=>c.type==="point_on"&&[line.p1,line.p2].includes(c.refs[0]));
+  assert(edge&&sketch.entities[edge.refs[1]].model_snap);
+  assert(Math.abs(sketch.points[edge.refs[0]][0]-40)<1e-6);
+  assert(sketch.constraints.some(c=>c.type==="midpoint"&&c.refs[0]===point&&c.refs[1]===id));
+  assert(sketch.constraints.some(c=>c.type==="horizontal"&&c.refs[0]===id));
+  assert(sketch.constraints.some(c=>c.type==="distance"&&c.refs[0]===id&&c.value===34));
+  return {offered,sketch};
+ }
  async function splineModelGuide(){
   await documentMenu("demo");await volume(12000);
   await startSketch();await zoomForModelDimensions(20,15);
@@ -2495,8 +2528,8 @@ try{
   const drawing=await drawingCases(true),slot_model_guide=await slotModelGuide(),overlapping_sketch_curves=await overlappingSketchCurves(),click_away=await clickAway(),offset_rejection=await offsetRejection(),trim_text=await trimOverlappingText();
   const trim_line_beside_text=await trimOverlappingText("F2",[16.57,2],"t5");
   const arc_model_snaps=await arcModelSnaps(),center_arc_preview=await centerArcPreview();
-  const text_engrave=await textEngrave(),spline_model_guide=await splineModelGuide(),hexagons=await hexagonCases(),conic_expression=await conicExpression();
-  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,drawing,slot_model_guide,overlapping_sketch_curves,click_away,offset_rejection,trim_text,trim_line_beside_text,arc_model_snaps,center_arc_preview,text_engrave,spline_model_guide,hexagons,conic_expression},null,2));
+  const text_engrave=await textEngrave(),spline_model_guide=await splineModelGuide(),hexagons=await hexagonCases(),conic_expression=await conicExpression(),midline_model=await midlineModel();
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,drawing,slot_model_guide,overlapping_sketch_curves,click_away,offset_rejection,trim_text,trim_line_beside_text,arc_model_snaps,center_arc_preview,text_engrave,spline_model_guide,hexagons,conic_expression,midline_model},null,2));
  }else await auditAll();
 
  async function auditAll(){
@@ -2712,7 +2745,7 @@ try{
  const drawing=await drawingCases(false),slot_model_guide=await slotModelGuide(),overlapping_sketch_curves=await overlappingSketchCurves(),click_away=await clickAway(),offset_rejection=await offsetRejection(),trim_text=await trimOverlappingText();
  const trim_line_beside_text=await trimOverlappingText("F2",[16.57,2],"t5");
  const arc_model_snaps=await arcModelSnaps(),center_arc_preview=await centerArcPreview();
- const text_engrave=await textEngrave(),spline_model_guide=await splineModelGuide(),hexagons=await hexagonCases(),conic_expression=await conicExpression();
+ const text_engrave=await textEngrave(),spline_model_guide=await splineModelGuide(),hexagons=await hexagonCases(),conic_expression=await conicExpression(),midline_model=await midlineModel();
  const projects={};
  if(process.env.CAD_EXAMPLES){
   const settings={bracket:{before:22426.812073,edited:23621.542165,operations:[["F3","fillet"],["F8","chamfer"],["F2","extrude",42,24948]]},
@@ -2758,7 +2791,7 @@ try{
  const variables=await variableCases(),manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases(),model_edge_dimension=await modelEdgeDimension(),ellipse_radius=await ellipseRadius(),ellipse_arc_radius=await ellipseRadius(true);
  const raised_model_edge_dimension=await modelEdgeDimension(true),raised_rim_dimension=await raisedRimDimension(),edge_on_rim_dimension=await raisedRimDimension(true),adjacent_model_edges=await adjacentModelEdges(),coincident_model_edges=await coincidentModelEdges(),angle_placement=await anglePlacementCases();
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
-  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,tilted_sketch_picking,tilted_sketch_snapping,snap_settings,drawing,slot_model_guide,overlapping_sketch_curves,click_away,offset_rejection,trim_text,trim_line_beside_text,arc_model_snaps,center_arc_preview,text_engrave,spline_model_guide,hexagons,conic_expression,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,blend_preview_edges,face_repair,variables,manual_constraints,manual_dimensions,model_edge_dimension,raised_model_edge_dimension,raised_rim_dimension,edge_on_rim_dimension,adjacent_model_edges,coincident_model_edges,ellipse_radius,ellipse_arc_radius,angle_placement,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
+  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,tilted_sketch_picking,tilted_sketch_snapping,snap_settings,drawing,slot_model_guide,overlapping_sketch_curves,click_away,offset_rejection,trim_text,trim_line_beside_text,arc_model_snaps,center_arc_preview,text_engrave,spline_model_guide,hexagons,conic_expression,midline_model,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,blend_preview_edges,face_repair,variables,manual_constraints,manual_dimensions,model_edge_dimension,raised_model_edge_dimension,raised_rim_dimension,edge_on_rim_dimension,adjacent_model_edges,coincident_model_edges,ellipse_radius,ellipse_arc_radius,angle_placement,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
  }
 }finally{
  await browser.close();

@@ -280,7 +280,7 @@ export class SketchEditor {
  }
  startText(point,id=null){
   const e=id?this.state.draft.entities[id]:{},fonts=this.state.text_fonts;
-  const font=e.font||fonts[0],opts=fonts.includes(font)?fonts:[font,...fonts];
+  const font=e.font||(fonts.includes("Arial")?"Arial":fonts[0]),opts=fonts.includes(font)?fonts:[font,...fonts];
   const fields=[
    {key:"text",label:"Текст",value:e.expr||e.text||"",kind:"text"},
    {key:"expression",label:"Из переменных",value:!!e.expr,kind:"boolean"},
@@ -824,7 +824,7 @@ export class SketchEditor {
     ent.type==="spline"&&!ent.closed&&[ent.pts[0],ent.pts.at(-1)].includes(id));
    if(!eligible){this.status("Выберите конец существующей кривой");return;}
   }
-  if(this.anchors.length===1&&["arc_tan","rect3","ellipse_arc","hexagon"].includes(tool)&&distance(hit.uv,this.anchors[0].uv)<1e-8)return;
+  if(this.anchors.length===1&&["line_mid","arc_tan","rect3","ellipse_arc","hexagon"].includes(tool)&&distance(hit.uv,this.anchors[0].uv)<1e-8)return;
   if(tool==="rect3"&&this.anchors.length===2){
    const [start,end]=this.anchors;
    const side=sub(end.uv,start.uv);

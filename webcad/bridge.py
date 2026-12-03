@@ -199,40 +199,50 @@ def text_fonts():
 
 
 def web_font_details(path):
+    from fontTools.t1Lib import T1Error, T1Font
     from fontTools.ttLib import TTCollection, TTFont, TTLibError
     from OCP.NCollection import NCollection_Utf8String
     from OCP.StdPrs import StdPrs_BRepFont
 
-    def face_details(font, index):
-        if font.flavor or font.sfntVersion not in ("\x00\x01\x00\x00", "true", "OTTO"):
-            raise ValueError("Unsupported font format")
-        family = font["name"].getBestFamilyName()
+    def checked_face(family, bold, italic, index):
         if not family or not family.isprintable() or len(family) > 128:
             raise ValueError("Invalid font name")
+        if not StdPrs_BRepFont().Init(NCollection_Utf8String(path), 12.0, index):
+            raise ValueError("The kernel cannot load the font")
+        return {"family": family, "style": int(bold) + 2 * int(italic), "index": index}
+
+    def sfnt_face(font, index):
+        if font.flavor or font.sfntVersion not in ("\x00\x01\x00\x00", "true", "OTTO"):
+            raise ValueError("Unsupported font format")
         if "OS/2" in font:
             flags = font["OS/2"].fsSelection
             bold, italic = bool(flags & 32), bool(flags & 513)
         else:
             flags = font["head"].macStyle
             bold, italic = bool(flags & 1), bool(flags & 2)
-        if not StdPrs_BRepFont().Init(NCollection_Utf8String(path), 12.0, index):
-            raise ValueError("The kernel cannot load the font")
-        return {"family": family, "style": int(bold) + 2 * int(italic), "index": index}
+        return checked_face(font["name"].getBestFamilyName(), bold, italic, index)
 
     try:
         with open(path, "rb") as source:
-            collection = source.read(4) == b"ttcf"
-        if collection:
+            signature = source.read(4)
+        if signature == b"ttcf":
             with TTCollection(path, lazy=True) as fonts:
-                faces = [face_details(font, index) for index, font in enumerate(fonts.fonts)]
+                faces = [sfnt_face(font, index) for index, font in enumerate(fonts.fonts)]
+        elif signature.startswith((b"\x80\x01", b"%!")):
+            kind = "PFB" if signature.startswith(b"\x80\x01") else "OTHER"
+            info = T1Font(path, kind=kind)["FontInfo"]
+            weight = info.get("Weight", "").casefold()
+            bold = any(name in weight for name in ("bold", "demi", "black", "heavy"))
+            italic = bool(info.get("ItalicAngle"))
+            faces = [checked_face(info.get("FamilyName"), bold, italic, 0)]
         else:
             with TTFont(path, lazy=True) as font:
-                faces = [face_details(font, 0)]
+                faces = [sfnt_face(font, 0)]
         if not faces:
             raise ValueError("Font collection is empty")
         return {"faces": faces}
-    except (OSError, KeyError, ValueError, TTLibError, UnicodeError):
-        return {"error": "Выберите читаемый шрифт или коллекцию TrueType или OpenType"}
+    except (OSError, KeyError, ValueError, TTLibError, T1Error):
+        return {"error": "Выберите читаемый шрифт TrueType, OpenType или Type 1"}
 
 
 def circular_model_geometry(info, plane, uv, closed):

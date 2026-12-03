@@ -1041,32 +1041,52 @@ try {
  console.log("PASS isometric through-hole plate keeps its front corner and volume");
 
  const installedTextFaces=[];
- if(process.env.CAD_TEST_FONT){
+ if(process.env.CAD_TEST_FONT||process.env.CAD_TEST_TYPE1_FONT){
   const model=JSON.parse(textFile);
   const text=Object.values(model.features.find(f=>f.type==="sketch").params.sketch.entities).find(e=>e.type==="text");
-  Object.assign(text,{font:"DejaVu Serif",bold:false,italic:false});
-  async function importAndCheckFace(path){
-   const data=Buffer.from(JSON.stringify(model));
-   await open(data);
-   assert.match(await page.locator("#font-notice").textContent(),/DejaVu Serif/);
+  async function importFont(path){
+   await open(Buffer.from(JSON.stringify(model)));
+   assert((await page.locator("#font-notice").textContent()).includes(text.font));
    const fallbackVolume=Number(await page.locator("body").getAttribute("data-volume"));
    const file=page.waitForEvent("filechooser");
    await menuCommand("import-font");
    await (await file).setFiles(path);
-   await page.waitForFunction(()=>document.querySelector("#font-notice").hidden
-      &&document.querySelector("#status").textContent.includes("Добавлен шрифт «DejaVu Serif»"));
+   await page.waitForFunction(family=>document.querySelector("#font-notice").hidden
+      &&document.querySelector("#status").textContent.includes(`Добавлен шрифт «${family}»`),text.font);
    await noError();
+   return fallbackVolume;
+  }
+  async function importAndCheckFace(path){
+   const fallbackVolume=await importFont(path);
    const volume=Number(await page.locator("body").getAttribute("data-volume"));
    assert(volume>0&&Math.abs(volume-fallbackVolume)>.5);
-   installedTextFaces.push({data,volume});
+   installedTextFaces.push({data:Buffer.from(JSON.stringify(model)),volume});
   }
-  await importAndCheckFace(process.env.CAD_TEST_FONT);
-  console.log("PASS installing the missing font rebuilds the native text solid");
-  if(process.env.CAD_TEST_FONT_COLLECTION){
-   text.bold=true;
-   await importAndCheckFace(process.env.CAD_TEST_FONT_COLLECTION);
-   assert(Math.abs(installedTextFaces[1].volume-installedTextFaces[0].volume)>.5);
-   console.log("PASS font collection adds a distinct bold face to the existing family");
+  if(process.env.CAD_TEST_FONT){
+   Object.assign(text,{font:"DejaVu Serif",bold:false,italic:false});
+   await importAndCheckFace(process.env.CAD_TEST_FONT);
+   console.log("PASS installing the missing font rebuilds the native text solid");
+   if(process.env.CAD_TEST_FONT_COLLECTION){
+    text.bold=true;
+    await importAndCheckFace(process.env.CAD_TEST_FONT_COLLECTION);
+    assert(Math.abs(installedTextFaces[1].volume-installedTextFaces[0].volume)>.5);
+    console.log("PASS font collection adds a distinct bold face to the existing family");
+   }
+  }
+  if(process.env.CAD_TEST_TYPE1_FONT){
+   Object.assign(text,{font:"Nimbus Roman",text:"CA",bold:false,italic:false});
+   delete text.expr;
+   assert.equal(model.features.pop().type,"extrude");
+   await importFont(process.env.CAD_TEST_TYPE1_FONT);
+   await extrudeSketch();
+   const regions=page.locator("#solid-regions input:checked");
+   await regions.last().waitFor({state:"visible"});
+   assert.equal(await regions.count(),2);
+   const area=await regions.evaluateAll(nodes=>nodes.reduce((total,node)=>total+Number(node.dataset.area),0));
+   await page.locator("#solid-value").fill("2");await page.locator("#solid-apply").click();
+   await volume(2*area,.1);
+   installedTextFaces.push({data:await save(),volume:2*area});
+   console.log("PASS Type 1 import extrudes native Nimbus Roman contours");
   }
  }
 

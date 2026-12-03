@@ -704,3 +704,12 @@ The local font importer accepts TrueType and OpenType collections
 matching face when rebuilding text. Collection imports add missing
 styles and keep styles already installed. Faces imported in preview.59
 remain available after the update.
+
+## 0.4.1-preview.61 — Type 1 fonts and midpoint lines
+
+The font importer also accepts Type 1 in `.pfb`, `.pfa` and `.t1` files.
+New CAD text starts with Arial when that family has been imported, matching
+the desktop default.
+
+A second click on the chosen midpoint leaves it selected. The next click
+can snap to a model edge, and the length remains editable.

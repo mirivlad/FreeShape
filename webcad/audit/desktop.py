@@ -2175,6 +2175,47 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             results[name] = {"offered": offered, "sketch": sketch}
         return results
 
+    def midline_model():
+        fixture = json.loads(Path(__file__).with_name("stop_slab.fshape").read_text(encoding="utf-8"))
+        fixture["features"] = fixture["features"][:2]
+        filename = output / "midline-blank-qt.fshape"
+        filename.write_text(json.dumps(fixture), encoding="utf-8")
+        window.open_any(str(filename))
+        QTest.qWait(550)
+        assert not window.doc.errors and abs(volume() - 12000) < 1e-5
+        sketch_setup()
+        middle = (24, 10)
+        activate_tool("point")
+        click_at(middle)
+        activate_tool("line_mid")
+        click_at(middle)
+        click_at(middle)
+        target = pixel((40, 10)) + QPoint(4, -5)
+        QTest.mouseMove(view, target)
+        capture("B-midline-model-hover")
+        QTest.mouseClick(view, Qt.LeftButton, pos=target)
+        editor = window.sketcher._editor
+        assert editor is not None
+        offered = float(editor.text())
+        assert abs(offered - 32) < .2, offered
+        type_value(editor, 34)
+        QTest.keyClick(editor, Qt.Key_Return)
+        capture("B-midline-model-dimension")
+        dialog_action("ok")
+        sketch = window.doc.features[-1]["params"]["sketch"]
+        point = next(e["p"] for e in sketch["entities"].values() if e["type"] == "point")
+        line_id, line = next((key, e) for key, e in sketch["entities"].items()
+                             if e["type"] == "line" and not e.get("construction"))
+        end, edge_id = next(c["refs"] for c in sketch["constraints"]
+                            if c["type"] == "point_on" and c["refs"][0] in (line["p1"], line["p2"]))
+        assert sketch["entities"][edge_id]["helper"]
+        assert abs(sketch["points"][end][0] - 40) < 1e-6
+        assert any(c["type"] == "midpoint" and c["refs"] == [point, line_id] for c in sketch["constraints"])
+        assert any(c["type"] == "horizontal" and c["refs"] == [line_id] for c in sketch["constraints"])
+        assert any(c["type"] == "distance" and c["refs"] == [line_id] and c["value"] == 34
+                   for c in sketch["constraints"])
+        return {"offered": offered, "sketch": sketch}
+
     def spline_model_guide():
         fixture = json.loads(Path(__file__).with_name("stop_slab.fshape").read_text(encoding="utf-8"))
         fixture["features"] = fixture["features"][:2]
@@ -2817,7 +2858,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 "trim_line_beside_text": trim_overlapping_text("F2", (16.57, 2), "t5"),
                 "arc_model_snaps": arc_model_snaps(), "center_arc_preview": center_arc_preview(),
                 "text_engrave": text_engrave(), "spline_model_guide": spline_model_guide(), "hexagons": hexagon_cases(),
-                "conic_expression": conic_expression(),
+                "conic_expression": conic_expression(), "midline_model": midline_model(),
                 "valid_gl": view.isValid(),
                 "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -2986,6 +3027,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["spline_model_guide"] = spline_model_guide()
     data["hexagons"] = hexagon_cases()
     data["conic_expression"] = conic_expression()
+    data["midline_model"] = midline_model()
     data["projects"] = projects()
     data["plate"] = mounting_plate()
     data["fillet_modes"] = fillet_modes()

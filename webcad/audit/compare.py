@@ -201,6 +201,14 @@ def compare(output):
             assert Counter(c["type"] for c in qt["sketch"]["constraints"]) == Counter(
                 c["type"] for c in web["sketch"]["constraints"])
         lines += ["", "Both hexagons recover from a repeated center click or finish on release, with the same across-flats size."]
+    if "midline_model" in desktop or "midline_model" in browser:
+        qt, web = desktop["midline_model"], browser["midline_model"]
+        assert abs(qt["offered"] - web["offered"]) < .2
+        assert geometry_matches(qt["sketch"], web["sketch"])
+        assert Counter(c["type"] for c in qt["sketch"]["constraints"]) == Counter(
+            c["type"] for c in web["sketch"]["constraints"])
+        lines += ["", "Both midpoint lines keep the first point after a repeated click and accept a length of 34 mm.",
+                  "Their saved endpoints, horizontal constraint and attachment to the model edge match."]
     if "spline_model_guide" in desktop or "spline_model_guide" in browser:
         qt, web = desktop["spline_model_guide"], browser["spline_model_guide"]
         assert geometry_matches(qt, web)
