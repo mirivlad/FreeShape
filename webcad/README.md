@@ -645,3 +645,10 @@ targets when switching modes.
 A click inside a CAD text box uses the same two-pixel priority as Qt.
 A closer line can therefore be selected and trimmed even when the pointer
 is on a letter outline. The paired audit checks both sides of that priority.
+
+## 0.4.1-preview.53 — sketch guides between clicks
+
+A drawing click clears temporary hover guides after applying its own snap.
+A tangent arc can follow an existing line to a nearby model edge without the
+start point's old guide pulling it into a straight line. The paired audit also
+checks the centre and main axis of an elliptical arc snapped to the model.

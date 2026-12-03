@@ -1931,6 +1931,64 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             special.setChecked(True)
         return results
 
+    def arc_model_snaps():
+        def start_on_model(name):
+            data = json.loads(Path(__file__).with_name("stop_slab.fshape").read_text(encoding="utf-8"))
+            data["features"] = data["features"][:2]
+            filename = output / f"{name}-model-box-qt.fshape"
+            filename.write_text(json.dumps(data), encoding="utf-8")
+            window.open_any(str(filename))
+            QTest.qWait(550)
+            assert not window.doc.errors and math.isclose(volume(), 12000)
+            sketch_setup()
+
+        def finish():
+            if window.sketcher._editor:
+                QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
+            dialog_action("ok")
+            return window.doc.features[-1]["params"]["sketch"]
+
+        start_on_model("tangent")
+        activate_tool("line")
+        click_at((6, 8))
+        click_at((22, 8))
+        QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
+        activate_tool("arc_tan")
+        click_at((22, 8))
+        end = pixel((40, 8)) + QPoint(4, -5)
+        QTest.mouseMove(view, end)
+        capture("B-tangent-model-edge-hover")
+        QTest.mouseClick(view, Qt.LeftButton, pos=end)
+        if window.sketcher._editor:
+            QTest.keyClick(window.sketcher._editor, Qt.Key_Escape)
+        for action, count in (("undo", 0), ("redo", 1)):
+            QTest.mouseClick(toolbar(action), Qt.LeftButton)
+            assert sum(c["type"] == "point_on" for c in window.sketcher.sk.constraints) == count
+        capture("B-tangent-model-edge-result")
+        sketch = finish()
+        arc = next(e for e in sketch["entities"].values() if e["type"] == "arc" and not e.get("helper"))
+        line = next(e for e in sketch["entities"].values() if e["type"] == "line" and not e["construction"])
+        assert arc["p1"] == line["p2"]
+        constraints = sketch["constraints"]
+        assert any(c["type"] == "normal_at" and c["refs"][2] == arc["p1"] for c in constraints)
+        assert any(c["type"] == "point_on" and c["refs"][0] == arc["p2"] and
+                   sketch["entities"][c["refs"][1]].get("helper") for c in constraints)
+        tangent = {name: sketch["points"][arc[pid]] for name, pid in (("start", "p1"), ("end", "p2"))}
+        assert abs(tangent["end"][0] - 40) < 1e-6 and tangent["end"][1] > tangent["start"][1] + .4
+
+        start_on_model("ellipse")
+        activate_tool("ellipse_arc")
+        for u, v, dx in ((40, 30, 4), (40, 19, 4), (49, 30, 0), (40, 19, 0), (49, 30, 0)):
+            at = pixel((u, v)) + QPoint(dx, 0)
+            QTest.mouseMove(view, at)
+            QTest.mouseClick(view, Qt.LeftButton, pos=at)
+        capture("B-ellipse-arc-model-anchors")
+        ellipse = finish()
+        arc = next(e for e in ellipse["entities"].values() if e["type"] == "ellipse_arc")
+        assert any(c["type"] == "fix" and c["refs"][0] == arc["c"] for c in ellipse["constraints"])
+        assert any(c["type"] == "point_on" and c["refs"][0] == arc["a"] for c in ellipse["constraints"])
+        return {"tangent": tangent, "ellipse": ellipse}
+
     def slot_model_guide():
         data = json.loads(Path(__file__).with_name("stop_slab.fshape").read_text(encoding="utf-8"))
         data["features"] = data["features"][:2]
@@ -2522,6 +2580,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 "overlapping_sketch_curves": overlapping_sketch_curves(),
                 "offset_rejection": offset_rejection(), "trim_text": trim_overlapping_text(),
                 "trim_line_beside_text": trim_overlapping_text("F2", (16.57, 2), "t5"),
+                "arc_model_snaps": arc_model_snaps(),
                 "valid_gl": view.isValid(),
                 "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -2684,6 +2743,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["offset_rejection"] = offset_rejection()
     data["trim_text"] = trim_overlapping_text()
     data["trim_line_beside_text"] = trim_overlapping_text("F2", (16.57, 2), "t5")
+    data["arc_model_snaps"] = arc_model_snaps()
     data["projects"] = projects()
     data["plate"] = mounting_plate()
     data["fillet_modes"] = fillet_modes()

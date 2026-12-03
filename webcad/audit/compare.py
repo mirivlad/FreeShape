@@ -180,6 +180,15 @@ def compare(output):
     if "trim_line_beside_text" in desktop or "trim_line_beside_text" in browser:
         assert desktop["trim_line_beside_text"] == browser["trim_line_beside_text"]
         lines += ["", "A line within two pixels takes priority inside the text box. Trim preserves the text through undo and redo."]
+    if "arc_model_snaps" in desktop or "arc_model_snaps" in browser:
+        qt, web = desktop["arc_model_snaps"], browser["arc_model_snaps"]
+        for end in ("start", "end"):
+            assert math.dist(qt["tangent"][end], web["tangent"][end]) < .3
+        assert geometry_matches(qt["ellipse"], web["ellipse"])
+        assert Counter(c["type"] for c in qt["ellipse"]["constraints"]) == Counter(
+            c["type"] for c in web["ellipse"]["constraints"])
+        lines += ["", "The tangent arc joins the existing line and ends on the model edge.",
+                  "The ellipse arc uses a fixed model corner and an axis point on the edge."]
     for key, label, expected in (("ellipse_radius", "Ellipse", 8), ("ellipse_arc_radius", "Ellipse arc", 10)):
         if key in desktop or key in browser:
             qt, web = desktop[key], browser[key]

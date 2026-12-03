@@ -782,6 +782,7 @@ export class SketchEditor {
  }
  drawAt(q,e){
   const hit=this.snap(q,e.shiftKey),tool=this.tool;
+  this.snapSources=[];
   if(tool==="text"){
    e.preventDefault();
    this.startText(this.drawingPoint(hit,e.shiftKey||!$("sk-snap-enabled").checked));
