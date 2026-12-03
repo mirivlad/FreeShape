@@ -2290,6 +2290,12 @@ try{
     await activateTool("select");
     for(const point of test.select)await page.mouse.click(...await pixel(...point));
    }
+   let project=pixel;
+   if(test.tiltedSplineFinish){
+    await cubeFaces("top");
+    const projected=await tiltSketchHorizontally();
+    project=async(...point)=>(await projected(...point)).map(Math.round);
+   }
    await activateTool(name);await capture(`${prefix}-ready`);
    const revision=await page.locator("#sk-info").getAttribute("data-revision");
    const selection=[];
@@ -2337,13 +2343,23 @@ try{
     await offer.waitFor({state:"visible"});
    }else{
     for(const [index,point] of test.points.entries()){
-     const step=String(index+1).padStart(2,"0"),position=await pixel(...point);
+     const step=String(index+1).padStart(2,"0"),position=await project(...point);
      if(index===test.points.length-1){
       for(const waypoint of test.movesBeforeLast||[])await page.mouse.move(...await pixel(...waypoint));
      }
      await page.mouse.move(...position);await page.waitForTimeout(180);await capture(`${prefix}-${step}-move`);
-     await page.mouse.click(...position);await page.waitForTimeout(180);await capture(`${prefix}-${step}-click`);
+     if(test.tiltedSplineFinish)await page.keyboard.down("Shift");
+     await page.mouse.click(...position);
+     if(test.tiltedSplineFinish)await page.keyboard.up("Shift");
+     await page.waitForTimeout(180);await capture(`${prefix}-${step}-click`);
     }
+   }
+   if(test.tiltedSplineFinish){
+    const [index,offset]=test.tiltedSplineFinish,[x,y]=await project(...test.points[index]);
+    await page.mouse.move(x+offset,y);await capture(`${prefix}-finish-move`);
+    await page.keyboard.down("Shift");
+    await page.mouse.click(x+offset,y);
+    await page.keyboard.up("Shift");
    }
    if(test.webParameter){
     await page.locator("#sk-op-value").fill(test.webParameter);await page.locator("#sk-op-value").press("Enter");
@@ -2480,6 +2496,10 @@ try{
      assert(Math.hypot(x-expected[0],y-expected[1])<.3,id);
     }
     for(const index of test.sharedSplinePoint)assert.equal(spline.pts[index],point.p,id);
+   }
+   if(test.tiltedSplineFinish){
+    const spline=Object.values(sketch.entities).find(entity=>entity.type==="spline");
+    assert.equal(spline.pts.length,test.points.length,id);
    }
    if(test.editPoint){
     const spline=Object.values(sketch.entities).find(entity=>entity.type==="spline");

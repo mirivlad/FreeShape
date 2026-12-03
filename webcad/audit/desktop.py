@@ -245,6 +245,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 activate_tool("select")
                 for point in case["select"]:
                     click_at(point)
+            if case.get("tiltedSplineFinish"):
+                tilt_sketch_horizontally()
             activate_tool(case.get("qtTool", name))
             capture(f"{prefix}-ready")
             selection = []
@@ -291,8 +293,17 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                     capture(f"{prefix}-{step:02}-move")
                     if "text" in case:
                         QTimer.singleShot(200, lambda: accept_cad_text(case, prefix))
-                    click_at(point)
+                    if case.get("tiltedSplineFinish"):
+                        QTest.mouseClick(view, Qt.LeftButton, Qt.ShiftModifier, pixel(point))
+                    else:
+                        click_at(point)
                     capture(f"{prefix}-{step:02}-click")
+            if finish := case.get("tiltedSplineFinish"):
+                index, offset = finish
+                position = pixel(case["points"][index]) + QPoint(offset, 0)
+                QTest.mouseMove(view, position)
+                capture(f"{prefix}-finish-move")
+                QTest.mouseClick(view, Qt.LeftButton, Qt.ShiftModifier, position)
             if "qtParameter" in case:
                 editor = window.sketcher._editor
                 assert editor is not None, name
@@ -363,6 +374,9 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 assert any(e["type"] == "spline" and e["closed"] == case["closed"] for e in sketch.entities.values())
             if case.get("poles"):
                 assert any(e["type"] == "spline" and e.get("poles") for e in sketch.entities.values())
+            if case.get("tiltedSplineFinish"):
+                spline = next(e for e in sketch.entities.values() if e["type"] == "spline")
+                assert len(spline["pts"]) == len(case["points"]), (case_id, spline)
             if shared := case.get("sharedSplinePoint"):
                 spline = next(e for e in sketch.entities.values() if e["type"] == "spline")
                 point = next(e for e in sketch.entities.values() if e["type"] == "point")

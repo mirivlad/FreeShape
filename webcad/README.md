@@ -754,3 +754,9 @@ Both spline tools can reuse a sketch point in separate positions in the
 point list. The open and closed construction gestures still apply. The
 workbench keeps placing points until the user finishes the curve. A
 130-point control spline was drawn and saved in Qt, Chromium, and Firefox.
+
+## 0.4.1-preview.68 — spline completion in a tilted view
+
+The spline tools measure the closing and finishing gestures in screen
+pixels. Clicking near the first or last point works at a tilted angle. The
+tool hint identifies Escape as a way to finish an open spline.

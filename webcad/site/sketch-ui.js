@@ -232,7 +232,7 @@ export class SketchEditor {
   $("sk-hexagon").hidden=!polygon;
   const modify=this.modifying();
   $("sk-tool-options").hidden=!(polygon||spline||ellipse||modify||editTools.has(this.tool)||this.tool in constructionHints||["line","arc","rect","center_rect","circle","dimension"].includes(this.tool));$("sk-spline-options").hidden=!spline;
-  $("sk-tool-help").textContent=ellipse?"Центр → конец оси → вторая полуось":spline?"Щёлкайте точки; Enter или двойной щелчок — завершить, первая точка — замкнуть, Esc — отменить":polygon?(this.tool==="polygon"?"Центр → вершина":"Центр → середина стороны"):({dimension:"Выберите один или два объекта, затем щёлкните место размера",line:"Цепочка отрезков; Esc — закончить",arc:"Начало → конец → точка на дуге",rect:"Два противоположных угла",center_rect:"Центр → угол",circle:"Центр → радиус",trim:"Щёлкните участок отрезка между пересечениями или кривую целиком",split:"Щёлкните точку разделения отрезка или дуги",extend:"Щёлкните ближе к концу, который нужно удлинить до следующей кривой"}[this.tool]||constructionHints[this.tool]||editHints[this.tool]||"");
+  $("sk-tool-help").textContent=ellipse?"Центр → конец оси → вторая полуось":spline?"Enter или двойной щелчок — завершить. Щелчок рядом с первой точкой — замкнуть. Esc — завершить открытым.":polygon?(this.tool==="polygon"?"Центр → вершина":"Центр → середина стороны"):({dimension:"Выберите один или два объекта, затем щёлкните место размера",line:"Цепочка отрезков; Esc — закончить",arc:"Начало → конец → точка на дуге",rect:"Два противоположных угла",center_rect:"Центр → угол",circle:"Центр → радиус",trim:"Щёлкните участок отрезка между пересечениями или кривую целиком",split:"Щёлкните точку разделения отрезка или дуги",extend:"Щёлкните ближе к концу, который нужно удлинить до следующей кривой"}[this.tool]||constructionHints[this.tool]||editHints[this.tool]||"");
  }
  nice(px=30){const raw=px/this.scale,mag=10**Math.floor(Math.log10(Math.max(raw,1e-9)));return ([1,2,5,10].find(n=>n*mag>=raw)||10)*mag;}
  dimensionNumber(v,kind){const factor=kind==="angle"?1:({mm:1,cm:10,m:1000,in:25.4,ft:304.8})[this.state.units]||1;return Number((v/factor).toFixed(8));}
@@ -872,8 +872,9 @@ export class SketchEditor {
    if(Math.abs(cross(side,sub(hit.uv,end.uv)))<1e-8*Math.hypot(...side))return;
   }
   if(splines.has(tool)&&this.anchors.length){
-   if(this.anchors.length>=3&&distance(q,this.anchors[0].uv)*this.scale<9){this.finishSpline(true);return;}
-   if(this.anchors.length>=2&&distance(q,this.anchors.at(-1).uv)*this.scale<4){this.finishSpline();return;}
+   const cursor=this.eventPos(e);
+   if(this.anchors.length>=3&&distance(cursor,this.screen(this.anchors[0].uv))<9){this.finishSpline(true);return;}
+   if(this.anchors.length>=2&&distance(cursor,this.screen(this.anchors.at(-1).uv))<4){this.finishSpline();return;}
    if(distance(this.anchors.at(-1).uv,hit.uv)<1e-8){this.status("Соседние точки сплайна совпадают");return;}
   }
   const free=e.shiftKey||!$("sk-snap-enabled").checked;
