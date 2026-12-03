@@ -8,7 +8,7 @@ const add=(a,b,t=1)=>[a[0]+b[0]*t,a[1]+b[1]*t];
 const tau=2*Math.PI;
 const splines=new Set(["spline","spline_cp"]);
 const polygons=new Set(["polygon","polygon_out"]);
-const dragDrawTools=new Set(["line","rect","center_rect","circle"]);
+const dragDrawTools=new Set(["line","rect","center_rect","circle","hexagon"]);
 const constructionCounts={line_mid:2,rect3:3,hexagon:2,arc_center:3,arc_tan:2,ellipse_arc:5,conic:3};
 const constructionHints={line_mid:"Середина → конец отрезка",rect3:"Два угла первой стороны → ширина",
  hexagon:"Центр → угол шестигранника",arc_center:"Центр → начало → проведите дугу к концу",
@@ -824,7 +824,7 @@ export class SketchEditor {
     ent.type==="spline"&&!ent.closed&&[ent.pts[0],ent.pts.at(-1)].includes(id));
    if(!eligible){this.status("Выберите конец существующей кривой");return;}
   }
-  if(this.anchors.length===1&&["arc_tan","rect3","ellipse_arc"].includes(tool)&&distance(hit.uv,this.anchors[0].uv)<1e-8)return;
+  if(this.anchors.length===1&&["arc_tan","rect3","ellipse_arc","hexagon"].includes(tool)&&distance(hit.uv,this.anchors[0].uv)<1e-8)return;
   if(tool==="rect3"&&this.anchors.length===2){
    const [start,end]=this.anchors;
    const side=sub(end.uv,start.uv);

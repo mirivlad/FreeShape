@@ -2098,6 +2098,43 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         assert any(c["type"] == "point_on" and c["refs"][0] == arc["a"] for c in ellipse["constraints"])
         return {"tangent": tangent, "ellipse": ellipse}
 
+    def hexagon_cases():
+        results = {}
+        for name, corner, orientation, side in (("click", (12, 0), "horizontal", 1),
+                                                ("drag", (12, 7), "vertical", 5)):
+            new_document()
+            sketch_setup()
+            # This dedicated native tool is available to the sketcher, while the toolbar exposes Polygon.
+            window._sk_tool("hexagon")
+            assert window.sketcher.tool == "hexagon"
+            if name == "drag":
+                start, end = pixel((0, 0)), pixel(corner)
+                QTest.mouseMove(view, start)
+                QTest.mousePress(view, Qt.LeftButton, pos=start)
+                QTest.mouseMove(view, end)
+                QTest.mouseRelease(view, Qt.LeftButton, pos=end)
+            else:
+                click_at((0, 0))
+                click_at((0, 0))
+                assert not window.sketcher.sk.entities
+                click_at(corner)
+            editor = window.sketcher._editor
+            assert editor is not None
+            offered = float(editor.text())
+            assert abs(offered - math.hypot(*corner)*math.sqrt(3)) < .2
+            capture(f"B-hexagon-{name}-dimension")
+            type_value(editor, 24)
+            QTest.keyClick(editor, Qt.Key_Return)
+            capture(f"B-hexagon-{name}-result")
+            dialog_action("ok")
+            sketch = window.doc.features[-1]["params"]["sketch"]
+            sides = [eid for eid, entity in sketch["entities"].items() if entity["type"] == "line"]
+            assert len(sides) == 6
+            assert [c["refs"] for c in sketch["constraints"] if c["type"] == orientation] == [[sides[side]]]
+            assert any(c["type"] == "distance" and c["value"] == 24 for c in sketch["constraints"])
+            results[name] = {"offered": offered, "sketch": sketch}
+        return results
+
     def spline_model_guide():
         fixture = json.loads(Path(__file__).with_name("stop_slab.fshape").read_text(encoding="utf-8"))
         fixture["features"] = fixture["features"][:2]
@@ -2739,7 +2776,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 "offset_rejection": offset_rejection(), "trim_text": trim_overlapping_text(),
                 "trim_line_beside_text": trim_overlapping_text("F2", (16.57, 2), "t5"),
                 "arc_model_snaps": arc_model_snaps(), "center_arc_preview": center_arc_preview(),
-                "text_engrave": text_engrave(), "spline_model_guide": spline_model_guide(),
+                "text_engrave": text_engrave(), "spline_model_guide": spline_model_guide(), "hexagons": hexagon_cases(),
                 "valid_gl": view.isValid(),
                 "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -2906,6 +2943,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["center_arc_preview"] = center_arc_preview()
     data["text_engrave"] = text_engrave()
     data["spline_model_guide"] = spline_model_guide()
+    data["hexagons"] = hexagon_cases()
     data["projects"] = projects()
     data["plate"] = mounting_plate()
     data["fillet_modes"] = fillet_modes()

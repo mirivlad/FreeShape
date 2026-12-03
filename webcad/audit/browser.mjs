@@ -2072,6 +2072,39 @@ try{
   assert(ellipse.constraints.some(c=>c.type==="point_on"&&c.refs[0]===ellipseArc.a));
   return {tangent,ellipse};
  }
+ async function hexagonCases(){
+  const results={},revision=()=>page.locator("#sk-info").getAttribute("data-revision");
+  for(const [name,corner,orientation,side] of [["click",[12,0],"horizontal",1],["drag",[12,7],"vertical",5]]){
+   await documentMenu("new");await volume(0);await startSketch();
+   await activateTool("polygon");await page.locator("#sk-hexagon").click();
+   let before=await revision();
+   if(name==="drag"){
+    await page.mouse.move(...await pixel(0,0));await page.mouse.down();
+    await page.mouse.move(...await pixel(...corner),{steps:6});await page.mouse.up();
+   }else{
+    await page.mouse.click(...await pixel(0,0));await page.mouse.click(...await pixel(0,0));
+    assert.equal(await revision(),before);
+    await page.mouse.click(...await pixel(...corner));
+   }
+   await waitSketchRevision(before);
+   await offer.waitFor({state:"visible"});
+   const offered=Number(await offer.inputValue());
+   assert(Math.abs(offered-Math.hypot(...corner)*Math.sqrt(3))<.2,offered);
+   await capture(`B-hexagon-${name}-dimension`);
+   before=await revision();
+   await offer.fill("24");await offer.press("Enter");await waitSketchRevision(before);
+   await capture(`B-hexagon-${name}-result`);
+   await page.locator("#sk-finish-toolbar").click();await cv.waitFor({state:"hidden"});
+   const sketch=JSON.parse(await saveDocument()).features.at(-1).params.sketch;
+   const sides=Object.keys(sketch.entities).filter(id=>sketch.entities[id].type==="line");
+   assert.equal(sides.length,6);
+   const level=sketch.constraints.filter(c=>c.type===orientation);
+   assert.deepEqual(level.map(c=>c.refs),[[sides[side]]]);
+   assert(sketch.constraints.some(c=>c.type==="distance"&&c.value===24));
+   results[name]={offered,sketch};
+  }
+  return results;
+ }
  async function splineModelGuide(){
   await documentMenu("demo");await volume(12000);
   await startSketch();await zoomForModelDimensions(20,15);
@@ -2431,8 +2464,8 @@ try{
   const drawing=await drawingCases(true),slot_model_guide=await slotModelGuide(),overlapping_sketch_curves=await overlappingSketchCurves(),click_away=await clickAway(),offset_rejection=await offsetRejection(),trim_text=await trimOverlappingText();
   const trim_line_beside_text=await trimOverlappingText("F2",[16.57,2],"t5");
   const arc_model_snaps=await arcModelSnaps(),center_arc_preview=await centerArcPreview();
-  const text_engrave=await textEngrave(),spline_model_guide=await splineModelGuide();
-  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,drawing,slot_model_guide,overlapping_sketch_curves,click_away,offset_rejection,trim_text,trim_line_beside_text,arc_model_snaps,center_arc_preview,text_engrave,spline_model_guide},null,2));
+  const text_engrave=await textEngrave(),spline_model_guide=await splineModelGuide(),hexagons=await hexagonCases();
+  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,drawing,slot_model_guide,overlapping_sketch_curves,click_away,offset_rejection,trim_text,trim_line_beside_text,arc_model_snaps,center_arc_preview,text_engrave,spline_model_guide,hexagons},null,2));
  }else await auditAll();
 
  async function auditAll(){
@@ -2648,7 +2681,7 @@ try{
  const drawing=await drawingCases(false),slot_model_guide=await slotModelGuide(),overlapping_sketch_curves=await overlappingSketchCurves(),click_away=await clickAway(),offset_rejection=await offsetRejection(),trim_text=await trimOverlappingText();
  const trim_line_beside_text=await trimOverlappingText("F2",[16.57,2],"t5");
  const arc_model_snaps=await arcModelSnaps(),center_arc_preview=await centerArcPreview();
- const text_engrave=await textEngrave(),spline_model_guide=await splineModelGuide();
+ const text_engrave=await textEngrave(),spline_model_guide=await splineModelGuide(),hexagons=await hexagonCases();
  const projects={};
  if(process.env.CAD_EXAMPLES){
   const settings={bracket:{before:22426.812073,edited:23621.542165,operations:[["F3","fillet"],["F8","chamfer"],["F2","extrude",42,24948]]},
@@ -2694,7 +2727,7 @@ try{
  const variables=await variableCases(),manual_constraints=await manualConstraints(),manual_dimensions=await dimensionCases(),model_edge_dimension=await modelEdgeDimension(),ellipse_radius=await ellipseRadius(),ellipse_arc_radius=await ellipseRadius(true);
  const raised_model_edge_dimension=await modelEdgeDimension(true),raised_rim_dimension=await raisedRimDimension(),edge_on_rim_dimension=await raisedRimDimension(true),adjacent_model_edges=await adjacentModelEdges(),coincident_model_edges=await coincidentModelEdges(),angle_placement=await anglePlacementCases();
  await fs.writeFile(path.join(output,"browser.json"),JSON.stringify({actions,viewport,dimensions_mm:dims,area_mm2:area,
-  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,tilted_sketch_picking,tilted_sketch_snapping,snap_settings,drawing,slot_model_guide,overlapping_sketch_curves,click_away,offset_rejection,trim_text,trim_line_beside_text,arc_model_snaps,center_arc_preview,text_engrave,spline_model_guide,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,blend_preview_edges,face_repair,variables,manual_constraints,manual_dimensions,model_edge_dimension,raised_model_edge_dimension,raised_rim_dimension,edge_on_rim_dimension,adjacent_model_edges,coincident_model_edges,ellipse_radius,ellipse_arc_radius,angle_placement,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
+  volume_mm3:6000,rebuilt_mm3:rebuilt,constraints,background,preview,toolbars,cube_turns,sloped_face_sketch,sketch_orbit,tilted_sketch_picking,tilted_sketch_snapping,snap_settings,drawing,slot_model_guide,overlapping_sketch_curves,click_away,offset_rejection,trim_text,trim_line_beside_text,arc_model_snaps,center_arc_preview,text_engrave,spline_model_guide,hexagons,projects,history,folders,reorder,revolve,extrude_targets,open_profile,open_revolve,revolve_references,blend_faces,chamfer_modes,blend_preview_edges,face_repair,variables,manual_constraints,manual_dimensions,model_edge_dimension,raised_model_edge_dimension,raised_rim_dimension,edge_on_rim_dimension,adjacent_model_edges,coincident_model_edges,ellipse_radius,ellipse_arc_radius,angle_placement,...(plate?{plate,fillet_modes,reference_repair}:{})},null,2));
  }
 }finally{
  await browser.close();

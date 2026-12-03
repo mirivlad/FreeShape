@@ -677,3 +677,10 @@ The CAD text dialog shows the resolved string before applying the edit.
 Changing the expression clears the previous result. The paired engraving
 audit checks recovery from an unknown variable and preserves both the
 expression and its resolved Cyrillic text in the native file.
+
+## 0.4.1-preview.58 — hexagon gestures and side orientation
+
+The dedicated hexagon accepts either two clicks or one drag. A repeated
+center click keeps the center active. Orientation constrains the same side
+as Qt. The preview shows the outline, and the paired audit applies an
+across-flats size of 24 mm through both construction gestures.

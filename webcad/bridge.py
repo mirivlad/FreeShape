@@ -936,8 +936,13 @@ def construction_geometry(s,req,*,preview=False):
         r=np.linalg.norm(delta)
         angle,orientation=OPS.polygon_angle(delta,6)
         corner=point_at(s,ps[1]) if orientation is None and (ps[1].get("ref") or ps[1].get("alignments")) else None
-        made=OPS.polygon(s,start,angle,r,6,True,construction,a,orientation,corner)
-        return [("distance",[made["points"][0],made["sides"][3]],"Размер между гранями")]
+        made=OPS.polygon(s,start,angle,r,6,True,construction,a,first_pid=corner)
+        sides=made["sides"]
+        if orientation=="flat":
+            s.add_constraint("horizontal",sides[1])
+        elif orientation=="point":
+            s.add_constraint("vertical",sides[5])
+        return [("distance",[made["points"][0],sides[3]],"Размер между гранями")]
     if tool=="arc_center":
         b=point_at(s,ps[1])
         r=np.linalg.norm(s.P(b)-start)
@@ -994,7 +999,8 @@ def construction_preview(req):
             sketch_operation(trial,{**req,"value":0.5})
         else:
             construction_geometry(trial,req,preview=True)
-        return {"paths":[p.tolist() for eid in trial.entities if eid not in original.entities
+        return {"paths":[p.tolist() for eid,entity in trial.entities.items() if eid not in original.entities
+                         and (tool!="hexagon" or (entity["type"]=="line" and not entity.get("helper")))
                          for p in trial.polylines(eid,64)]}
     except (ValueError,K.KernelError):
         return {"paths":[]}

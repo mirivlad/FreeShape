@@ -189,6 +189,14 @@ def compare(output):
             c["type"] for c in web["ellipse"]["constraints"])
         lines += ["", "The tangent arc joins the existing line and ends on the model edge.",
                   "The ellipse arc uses a fixed model corner and an axis point on the edge."]
+    if "hexagons" in desktop or "hexagons" in browser:
+        for name in ("click", "drag"):
+            qt, web = desktop["hexagons"][name], browser["hexagons"][name]
+            assert abs(qt["offered"] - web["offered"]) < .2
+            assert geometry_matches(qt["sketch"], web["sketch"]), name
+            assert Counter(c["type"] for c in qt["sketch"]["constraints"]) == Counter(
+                c["type"] for c in web["sketch"]["constraints"])
+        lines += ["", "Both hexagons recover from a repeated center click or finish on release, with the same across-flats size."]
     if "spline_model_guide" in desktop or "spline_model_guide" in browser:
         qt, web = desktop["spline_model_guide"], browser["spline_model_guide"]
         assert geometry_matches(qt, web)

@@ -36,6 +36,18 @@ class SketchTools(unittest.TestCase):
         r=bridge.call({"op":"sketch_offer_dimension","refs":offer["refs"],"kind":"distance","value":"20 mm"})
         self.assertAlmostEqual(r["regions"][0]["area"],200*math.sqrt(3),places=4)
 
+    def test_hexagon_orients_the_same_side_as_desktop(self):
+        for corner, kind, side in (((21, 15), "horizontal", 1), ((21, 18.5), "vertical", 5)):
+            with self.subTest(kind=kind):
+                self.setUp()
+                points = [{"uv": (15, 15)}, {"uv": corner}]
+                preview = bridge.call({"op": "sketch_construction_preview", "tool": "hexagon", "points": points})
+                self.assertEqual(len(preview["paths"]), 6)
+                draft = self.draw("hexagon", [(15, 15), corner])["draft"]
+                sides = [eid for eid, entity in draft["entities"].items() if entity["type"] == "line"]
+                relations = [c["refs"] for c in draft["constraints"] if c["type"] == kind]
+                self.assertEqual(relations, [[sides[side]]])
+
     def test_center_arc_sweep_and_tangent_arc(self):
         for clockwise,angle in ((False,math.pi/2),(True,3*math.pi/2)):
             with self.subTest(clockwise=clockwise):
