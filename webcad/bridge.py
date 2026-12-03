@@ -1022,10 +1022,8 @@ def construction_geometry(s,req,*,preview=False):
         direction=target-start
         length=np.linalg.norm(direction)
         if min(r,length)<1e-8:
-            raise ValueError("Arc needs a centre and two distinct ends")
+            raise ValueError("Arc needs a non-zero radius and endpoint direction")
         end=start+direction*(r/length)
-        if math.dist(s.P(b),end)<1e-8:
-            raise ValueError("Arc ends must differ")
         if preview or c not in s.points:
             c=s.add_point(*end)
         if req.get("clockwise"):

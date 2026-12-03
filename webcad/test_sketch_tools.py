@@ -146,6 +146,37 @@ class SketchTools(unittest.TestCase):
         undone = bridge.call({"op": "sketch_undo"})
         self.assertEqual(len(undone["draft"]["constraints"]), 1)
 
+    def test_center_arc_returns_to_start_after_full_turn(self):
+        for shared, clockwise in ((False, False), (True, True)):
+            with self.subTest(shared=shared, clockwise=clockwise):
+                self.setUp()
+                endpoint = {"uv": [10, 0], "free": True}
+                if shared:
+                    state = self.draw("point", [(10, 0)])
+                    point = next(iter(state["draft"]["entities"].values()))["p"]
+                    endpoint = {"uv": [10, 0], "ref": {"kind": "point", "id": point}}
+                args = {"tool": "arc_center", "points": [{"uv": [0, 0]}, endpoint, endpoint],
+                        "clockwise": clockwise}
+                before = bridge.sketch_snapshot()
+                preview = bridge.call({"op": "sketch_construction_preview", **args})["paths"]
+                self.assertEqual(len(preview), 1)
+                self.assertLess(math.dist(preview[0][0], preview[0][-1]), 1e-8)
+                self.assertLess(min(math.dist(uv, (-10, 0)) for uv in preview[0]), 1)
+                self.assertEqual(bridge.sketch_snapshot(), before)
+                state = bridge.call({"op": "sketch_draw", **args})
+                eid, arc = next((eid, entity) for eid, entity in state["draft"]["entities"].items()
+                                if entity["type"] == "arc")
+                start, end = bridge.draft["sketch"].arc_angles(eid)
+                self.assertAlmostEqual(end - start, math.tau)
+                self.assertAlmostEqual(state["offers"][0]["value"], 10)
+                self.assertEqual(arc["p1"] == arc["p2"], shared)
+                if shared:
+                    self.assertEqual(arc["p1"], point)
+                bridge.call({"op": "sketch_undo"})
+                self.assertEqual(bridge.sketch_snapshot(), before)
+                restored = bridge.call({"op": "sketch_redo"})
+                self.assertEqual(restored["draft"]["entities"][eid], arc)
+
     def test_center_arc_preview_on_radius_skips_solver(self):
         state = self.draw("point", [(0, 10)])
         point = next(iter(state["draft"]["entities"].values()))["p"]

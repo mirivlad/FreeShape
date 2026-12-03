@@ -895,7 +895,12 @@ export class SketchEditor {
   if(this.anchors.length===count){
    const points=this.anchors,construction=$("construction").checked;
    this.anchors=[];this.clearDrawingPreview();
-   if(tool==="conic"){e.preventDefault();this.startConic({points,construction},hit.uv);}
+   if(tool==="conic"){
+    if(distance(points[0].uv,points[1].uv)<1e-7){
+     this.mouse=null;this.status("Концы конической кривой совпадают");this.draw();return;
+    }
+    e.preventDefault();this.startConic({points,construction},hit.uv);
+   }
    else if(polygons.has(tool)){e.preventDefault();this.startPolygon({tool,points,construction});}
    else this.change("sketch_draw",{tool,points,construction,clockwise:this.arcSweep<0});
   }else this.draw();

@@ -772,3 +772,11 @@ While placing the conic's control point, the preview shows a tangent
 guide from each end to that point. The length and width offers for a
 three-point rectangle sit outside the rectangle on either side of its
 first edge. The saved dimensions keep their positions.
+
+## 0.4.1-preview.71 — full-turn arcs and conic recovery
+
+The center arc previews and saves a full turn when the end returns to
+the start. Both ends can share an existing sketch point.
+
+A conic with coincident ends clears the unfinished gesture before the
+rho field opens, so the next click starts a new curve.

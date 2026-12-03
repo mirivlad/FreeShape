@@ -249,6 +249,13 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 tilt_sketch_horizontally()
             activate_tool(case.get("qtTool", name))
             capture(f"{prefix}-ready")
+            if invalid := case.get("invalidConic"):
+                before = window.sketcher.sk.to_dict()
+                for point in invalid:
+                    click_at(point)
+                capture(f"{prefix}-reject-coincident-ends")
+                assert window.sketcher._editor is None, case_id
+                assert window.sketcher.sk.to_dict() == before, case_id
             selection = []
             for step, (point, expected) in enumerate(case.get("selection", []), 1):
                 click_at(point)
@@ -405,6 +412,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                     point = next(e for e in sketch.entities.values() if e["type"] == "point")
                     arc = sketch.entities[aid]
                     assert point["p"] in (arc["p1"], arc["p2"]), (case_id, arc, point)
+                    if case["arcSweep"] == 360:
+                        assert arc["p1"] == arc["p2"], (case_id, arc)
             results.setdefault(case_id, {}).update(types=types, constraints=[c["type"] for c in sketch.constraints])
             if case.get("stage") == "D" or any(key in case for key in ("poles", "sharedSplinePoint", "drawDrag", "arcSweep")) or name in ("arc_tan", "rect3", "ellipse_arc"):
                 results[case_id]["sketch"] = sketch.to_dict()

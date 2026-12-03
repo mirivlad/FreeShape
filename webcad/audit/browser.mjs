@@ -2298,6 +2298,12 @@ try{
    }
    await activateTool(name);await capture(`${prefix}-ready`);
    const revision=await page.locator("#sk-info").getAttribute("data-revision");
+   if(test.invalidConic){
+    for(const point of test.invalidConic)await page.mouse.click(...await pixel(...point));
+    await capture(`${prefix}-reject-coincident-ends`);
+    assert(!(await page.locator("#sk-op-prompt").isVisible()),`${id}: coincident ends must not open the rho field`);
+    assert.equal(await page.locator("#sk-info").getAttribute("data-revision"),revision);
+   }
    const selection=[];
    async function selectionCount(){
     return Number((await page.locator("#sk-info").textContent()).match(/выбрано: (\d+)/)[1]);
@@ -2522,11 +2528,14 @@ try{
     const arc=Object.values(sketch.entities).find(entity=>entity.type==="arc");
     const [cx,cy]=sketch.points[arc.c];
     const [start,end]=[arc.p1,arc.p2].map(pid=>Math.atan2(sketch.points[pid][1]-cy,sketch.points[pid][0]-cx));
-    const sweep=((end-start)*180/Math.PI+360)%360;
+    let angle=end-start;
+    while(angle<=1e-9)angle+=2*Math.PI;
+    const sweep=angle*180/Math.PI;
     assert(Math.abs(sweep-test.arcSweep)<2,`${id}: sweep ${sweep}`);
     if(test.sharedEnd){
      const point=Object.values(sketch.entities).find(entity=>entity.type==="point");
      assert([arc.p1,arc.p2].includes(point.p),`${id}: expected the existing point ID at an arc end`);
+     if(test.arcSweep===360)assert.equal(arc.p1,arc.p2,`${id}: both ends share the point`);
     }
    }
    if(test.sharedSplinePoint){
