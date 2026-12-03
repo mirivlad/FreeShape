@@ -85,7 +85,7 @@ class SketchTools(unittest.TestCase):
         bridge.call({"op":"sketch_finish"})
         self.assertFalse(bridge.doc.errors)
 
-    def test_center_arc_keeps_snapped_point_and_previews_solved_radius(self):
+    def test_center_arc_previews_first_radius_and_keeps_snapped_point_on_commit(self):
         for fixed, expected_radius in ((False, 13), (True, 16)):
             with self.subTest(fixed=fixed):
                 self.setUp()
@@ -109,9 +109,8 @@ class SketchTools(unittest.TestCase):
                                    if entity["type"] == "arc")
                 self.assertEqual(arc["p2"], point)
                 self.assertAlmostEqual(state["offers"][0]["value"], expected_radius, places=6)
-                points = state["draft"]["points"]
-                for actual, expected in ((preview[0], points[arc["p1"]]), (preview[-1], points[point])):
-                    self.assertLess(math.dist(actual, expected), 1e-6)
+                self.assertLess(math.dist(preview[0], (10, 0)), 1e-8)
+                self.assertLess(math.dist(preview[-1], (0, 10)), 1e-8)
                 bridge.call({"op": "sketch_undo"})
                 self.assertEqual(bridge.sketch_snapshot(), before)
                 restored = bridge.call({"op": "sketch_redo"})
@@ -126,7 +125,9 @@ class SketchTools(unittest.TestCase):
             bridge.call({"op": "sketch_constraint", "kind": "fix", "refs": [point]})
         args = {"tool": "arc_center", "points": points}
         before = bridge.sketch_snapshot()
-        self.assertEqual(bridge.call({"op": "sketch_construction_preview", **args})["paths"], [])
+        path = bridge.call({"op": "sketch_construction_preview", **args})["paths"][0]
+        self.assertLess(math.dist(path[0], (10, 0)), 1e-8)
+        self.assertLess(math.dist(path[-1], (0, 10)), 1e-8)
         with self.assertRaisesRegex(ValueError, "Constraint cannot be solved"):
             bridge.call({"op": "sketch_draw", **args})
         self.assertEqual(bridge.sketch_snapshot(), before)

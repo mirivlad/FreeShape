@@ -652,3 +652,9 @@ A drawing click clears temporary hover guides after applying its own snap.
 A tangent arc can follow an existing line to a nearby model edge without the
 start point's old guide pulling it into a straight line. The paired audit also
 checks the centre and main axis of an elliptical arc snapped to the model.
+
+## 0.4.1-preview.54 — center arc preview radius
+
+The center arc preview keeps the radius chosen by the first rim click, as in
+Qt. Clicking a snapped end still joins the existing point and solves the arc.
+The paired audit checks the displayed radius and the saved endpoint.

@@ -1931,6 +1931,45 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             special.setChecked(True)
         return results
 
+    def center_arc_preview():
+        new_document()
+        sketch_setup()
+        activate_tool("point")
+        click_at((0, 16))
+        activate_tool("arc_center")
+        click_at((0, 0))
+        click_at((10, 0))
+        before = view.grabFramebuffer()
+        QTest.mouseMove(view, pixel((0, 16)))
+        QTest.qWait(250)
+        after = view.grabFramebuffer()
+
+        def changed(radius):
+            q = radius / math.sqrt(2)
+            pos = pixel((q, q))
+            for i in range(-2, 3):
+                for j in range(-2, 3):
+                    a = before.pixelColor(pos.x() + i, pos.y() + j)
+                    b = after.pixelColor(pos.x() + i, pos.y() + j)
+                    if sum(abs(x - y) for x, y in zip(a.getRgb()[:3], b.getRgb()[:3])) > 90:
+                        return True
+            return False
+
+        assert changed(10) and not changed(13)
+        capture("B-center-arc-preview-radius")
+        click_at((0, 16))
+        sketch = window.sketcher.sk
+        arc_id, arc = next((i, e) for i, e in sketch.entities.items() if e["type"] == "arc")
+        point = next(e["p"] for e in sketch.entities.values() if e["type"] == "point")
+        assert arc["p2"] == point
+        dialog_action("ok")
+        saved = window.doc.features[-1]["params"]["sketch"]
+        arc = saved["entities"][arc_id]
+        assert arc["p2"] == point
+        radius = math.dist(saved["points"][arc["c"]], saved["points"][arc["p1"]])
+        assert abs(radius - 13) < .15
+        return {"initial": 10, "solved_visible": False, "radius": radius}
+
     def arc_model_snaps():
         def start_on_model(name):
             data = json.loads(Path(__file__).with_name("stop_slab.fshape").read_text(encoding="utf-8"))
@@ -2580,7 +2619,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 "overlapping_sketch_curves": overlapping_sketch_curves(),
                 "offset_rejection": offset_rejection(), "trim_text": trim_overlapping_text(),
                 "trim_line_beside_text": trim_overlapping_text("F2", (16.57, 2), "t5"),
-                "arc_model_snaps": arc_model_snaps(),
+                "arc_model_snaps": arc_model_snaps(), "center_arc_preview": center_arc_preview(),
                 "valid_gl": view.isValid(),
                 "platform": app.platformName()}
         (output / "desktop.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -2744,6 +2783,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
     data["trim_text"] = trim_overlapping_text()
     data["trim_line_beside_text"] = trim_overlapping_text("F2", (16.57, 2), "t5")
     data["arc_model_snaps"] = arc_model_snaps()
+    data["center_arc_preview"] = center_arc_preview()
     data["projects"] = projects()
     data["plate"] = mounting_plate()
     data["fillet_modes"] = fillet_modes()

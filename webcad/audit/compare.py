@@ -189,6 +189,12 @@ def compare(output):
             c["type"] for c in web["ellipse"]["constraints"])
         lines += ["", "The tangent arc joins the existing line and ends on the model edge.",
                   "The ellipse arc uses a fixed model corner and an axis point on the edge."]
+    if "center_arc_preview" in desktop or "center_arc_preview" in browser:
+        qt, web = desktop["center_arc_preview"], browser["center_arc_preview"]
+        assert qt["initial"] == web["initial"] == 10
+        assert qt["solved_visible"] is web["solved_visible"] is False
+        assert abs(qt["radius"] - web["radius"]) < .15
+        lines += ["", "The center arc previews the first radius and joins the existing endpoint on click."]
     for key, label, expected in (("ellipse_radius", "Ellipse", 8), ("ellipse_arc_radius", "Ellipse arc", 10)):
         if key in desktop or key in browser:
             qt, web = desktop[key], browser[key]

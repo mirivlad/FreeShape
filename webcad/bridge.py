@@ -890,7 +890,7 @@ def sketch_operation_preview(req):
 CONSTRUCTION_TOOLS={"line_mid":2,"rect3":3,"hexagon":2,"arc_center":3,"arc_tan":2,"ellipse_arc":5}
 
 
-def construction_geometry(s,req):
+def construction_geometry(s,req,*,preview=False):
     tool,ps=req["tool"],req["points"]
     if len(ps)!=CONSTRUCTION_TOOLS[tool]:
         raise ValueError("Invalid number of construction points")
@@ -951,7 +951,7 @@ def construction_geometry(s,req):
         end=start+direction*(r/length)
         if math.dist(s.P(b),end)<1e-8:
             raise ValueError("Arc ends must differ")
-        if c not in s.points:
+        if preview or c not in s.points:
             c=s.add_point(*end)
         if req.get("clockwise"):
             b,c=c,b
@@ -993,15 +993,7 @@ def construction_preview(req):
         if tool=="conic":
             sketch_operation(trial,{**req,"value":0.5})
         else:
-            offers=construction_geometry(trial,req)
-            if tool=="arc_center":
-                arc_id=offers[0][1][0]
-                arc=trial.entities[arc_id]
-                end_radius=math.dist(trial.P(arc["c"]),trial.P(arc["p2"]))
-                if abs(trial.radius(arc_id)-end_radius)>1e-8:
-                    old_bad=set(original.status.get("bad",[]))
-                    if not trial.solve(ignore=old_bad) and set(trial.status.get("bad",[]))-old_bad:
-                        return {"paths":[]}
+            construction_geometry(trial,req,preview=True)
         return {"paths":[p.tolist() for eid in trial.entities if eid not in original.entities
                          for p in trial.polylines(eid,64)]}
     except (ValueError,K.KernelError):
