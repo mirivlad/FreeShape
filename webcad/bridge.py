@@ -22,6 +22,7 @@ from freeshape import feature_clipboard as FC
 doc = None
 draft = None
 solid_preview_pick_state = None
+TEXT_INPUT_LIMIT = 32767
 
 
 def demo():
@@ -861,7 +862,7 @@ def sketch_operation(s,req):
         if not source.strip():
             raise ValueError("Введите текст")
         # Match the desktop text field's input limit before evaluating the expression.
-        if len(source) > 32767:
+        if len(source) > TEXT_INPUT_LIMIT:
             raise ValueError("Длина поля текста превышает 32 767 символов")
         expr = source if req.get("expression") else None
         text = eval_text(expr, draft["variables"]) if expr else source
@@ -1849,7 +1850,7 @@ def reorder_history(request):
 def fixed_variable_feature(request):
     name = str(request["name"]).strip().lstrip("#")
     expr = str(request["expr"]).strip()
-    if len(name) > 64 or len(expr) > 256:
+    if len(name) > 64 or len(expr) > TEXT_INPUT_LIMIT:
         raise ValueError("Variable is too long")
     fid = request.get("id")
     index = doc.feature_index(fid) if fid else doc.insert_index()

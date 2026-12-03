@@ -742,3 +742,8 @@ The model is rebuilt with the added face after the sketch editor closes.
 CAD text accepts longer literal and evaluated labels. A 264-character label
 was created, rotated, and reopened as native geometry. The kernel measures
 each glyph's bounds once per rebuild, so long text opens faster.
+
+## 0.4.1-preview.66 — long variable expressions
+
+The variable editor accepts up to 32,767 characters. A CAD label can use a
+long text variable and rebuild its outlines after that variable changes.

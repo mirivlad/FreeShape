@@ -25,7 +25,7 @@
 <div class="dialog-head"><img src="icons/measure_value.png" alt=""><strong id="variable-title" class="sr-only">Переменная</strong><input id="variable-title-input" maxlength="128" aria-label="Название операции"><button id="variable-apply" type="submit" class="dialog-icon accept" title="Применить" aria-label="Применить">✓</button><button id="variable-cancel" type="button" class="dialog-icon cancel" title="Отменить" aria-label="Отменить">×</button></div>
 <label>Имя <span>#</span><input id="variable-name" maxlength="64" required></label>
 <label id="variable-type-label">Тип<select id="variable-type"><option value="fixed_length">Длина</option><option value="fixed_angle">Угол</option><option value="fixed_number">Число</option><option value="expression">Любое выражение</option></select></label>
-<label>Значение<input id="variable-expression" maxlength="256" required></label>
+<label>Значение<input id="variable-expression" maxlength="32767" required></label>
 <label id="variable-unit-label">Единица<select id="variable-unit"><option>mm</option><option>cm</option><option>m</option><option>in</option><option>ft</option></select></label>
 <label id="variable-angle-unit-label" hidden>Единица<select id="variable-angle-unit"><option value="deg">°</option><option value="rad">rad</option></select></label>
 <div id="variable-help"></div><div id="variable-result" role="status"></div></form>

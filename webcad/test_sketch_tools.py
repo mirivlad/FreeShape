@@ -220,6 +220,10 @@ class SketchTools(unittest.TestCase):
 
     def test_cad_text_builds_and_rotates_long_contours(self):
         text = "AB12" * 66
+        bridge.call({"op": "sketch_cancel"})
+        bridge.call({"op": "variable", "name": "label", "mtype": "expression", "expr": f'"{text}"'})
+        variable_id = bridge.doc.features[-1]["id"]
+        bridge.call({"op": "begin_sketch", "plane": "Top"})
         req = {"op": "sketch_operation", "tool": "text", "point": {"uv": [5, 5]},
                "font": "Liberation Sans", "size": 1, "text": text}
         created = bridge.call(req)
@@ -229,7 +233,7 @@ class SketchTools(unittest.TestCase):
         fid = bridge.doc.features[-1]["id"]
         bridge.call({"op": "open", "content": bridge.doc.to_json()})
         bridge.call({"op": "begin_sketch", "id": fid})
-        source = f'"{text[:132]}" + "{text[132:]}"'
+        source = "#label"
         before = bridge.sketch_snapshot()
         edit = {**req, "id": eid, "angle": 15, "text": source, "expression": True}
         preview = bridge.call({**edit, "op": "sketch_operation_preview"})
@@ -241,6 +245,14 @@ class SketchTools(unittest.TestCase):
         self.assertEqual((after["text"], after["expr"], after["angle"]), (text, source, 15))
         self.assertEqual(bridge.call({"op": "sketch_undo"})["draft"], before["sketch"])
         self.assertEqual(bridge.call({"op": "sketch_redo"})["draft"], result["draft"])
+        bridge.call({"op": "sketch_finish"})
+        changed = text.replace("B", "P")
+        bridge.call({"op": "variable", "id": variable_id, "name": "label", "expr": f'"{changed}"'})
+        bridge.call({"op": "open", "content": bridge.doc.to_json()})
+        self.assertFalse(bridge.doc.errors)
+        opened = bridge.call({"op": "begin_sketch", "id": fid})
+        self.assertEqual(opened["draft"]["entities"][eid]["text"], changed)
+        self.assertEqual(len(opened["regions"]), len(changed))
 
     def test_engrave_text_with_native_cut(self):
         bridge.call({"op":"sketch_cancel"})

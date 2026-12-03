@@ -987,31 +987,47 @@ try {
  console.log("PASS Cyrillic font contours with expression, style, editing, extrusion and native reload");
 
  {
-  await startDrawing("text");
-  await conAt(-18,-6,true);
   const longLabel="AB12".repeat(66),textInput=page.locator("#sk-op-text");
+  const variableSource=value=>'"'+value+'"';
+  const sketchRow=page.locator('#features button:has(img[src="icons/sketch.png"])').last();
+  await menuCommand("new");await volume(0);
+  await createVariable("long_label","expression",variableSource(longLabel));
+  await beginSketch();await sketchTool("text");await conAt(-18,-6,true);
   await page.locator("#sk-op-font").selectOption("Liberation Sans");
   await page.locator("#sk-op-size").fill("1");
   await textInput.fill(longLabel);
   await page.locator("#sk-op-apply").click();await objects(1);
   const firstLabel=await finishDrawing(),label=Object.values(firstLabel.entities)[0];
   assert.equal(label.text,longLabel);
-  const labelFile=await save();
-  await open(labelFile);
-  await page.locator("#features button[data-feature]").first().dblclick();
+  await open(await save());
+  await sketchRow.dblclick();
   const [labelX,labelY]=firstLabel.points[label.p];
   await page.mouse.dblclick(...await screenPoint(labelX+1.1,labelY+.35));
   assert.equal(await textInput.inputValue(),longLabel);
   const labelRev=await page.locator("#sk-info").getAttribute("data-revision");
+  await page.locator("#sk-op-expression").check();
+  await textInput.fill("#long_label");
   await page.locator("#sk-op-angle").fill("15");
   await page.locator("#sk-op-apply").click();
   await page.waitForFunction(rev=>document.querySelector("#sk-info").dataset.revision!==rev,labelRev);
   const rotatedLabel=Object.values((await finishDrawing()).entities)[0];
   assert.equal(rotatedLabel.text,longLabel);
+  assert.equal(rotatedLabel.expr,"#long_label");
   assert.equal(rotatedLabel.angle,15);
+
+  const changedLabel="AP12".repeat(66);
+  await page.locator("#features button[data-feature]").first().dblclick();
+  await page.locator("#variable-expression").fill(variableSource(changedLabel));
+  await page.locator("#variable-apply").click();
+  await page.locator("#variable-dialog").waitFor({state:"hidden"});
   await open(await save());await noError();
   assert.equal(await page.locator("body").getAttribute("data-regions"),"264");
-  console.log("PASS long CAD label builds, rotates and reopens with all native regions");
+  await sketchRow.dblclick();
+  await page.mouse.dblclick(...await screenPoint(labelX+1.1,labelY+.6));
+  await page.waitForFunction(value=>document.querySelector("#sk-text-result")?.textContent==="Результат: "+value,changedLabel);
+  await page.locator("#sk-op-cancel").click();
+  await page.locator("#sk-cancel").click();await page.locator("#sketch-canvas").waitFor({state:"hidden"});
+  console.log("PASS long CAD label follows a long text variable through editing and reopening");
  }
 
  // A previous fit of a small model leaves the orthographic camera close to the next part.
