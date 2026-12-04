@@ -498,6 +498,13 @@ export class SketchEditor {
    return firstSide?
     [(a[0]+b[0])/2,Math.max(a[1],b[1])+gap]:[Math.max(a[0],b[0])+2*gap,(a[1]+b[1])/2];
   }
+  if(offer.tool==="hexagon"){
+   // The across-flats offer references the first corner and the side starting opposite it.
+   const corner=points[offer.refs[0]],opposite=points[entities[offer.refs[1]].p1];
+   const center=add(corner,sub(opposite,corner),.5),radial=sub(corner,center);
+   const angle=Math.atan2(radial[1],radial[0])+Math.PI/6;
+   return add(center,[Math.cos(angle),Math.sin(angle)],Math.hypot(...radial)+14/this.scale);
+  }
   const entity=entities[offer.refs[0]];
   if(offer.kind==="distance"&&entity?.type==="line"){
    const a=points[entity.p1],b=points[entity.p2],d=sub(b,a);
@@ -544,7 +551,7 @@ export class SketchEditor {
    const points=this.anchors.map(a=>a.uv);
    if(distance(points.at(-1),this.mouse.uv)>1e-8)points.push(this.mouse.uv);
    op="sketch_spline_preview";args={points,closed:$("sk-spline-closed").checked&&points.length>=3,poles:this.tool==="spline_cp"};
-  }else if(this.tool!=="line_mid"&&this.anchors.length===constructionCounts[this.tool]-1){
+  }else if(!["line_mid","hexagon"].includes(this.tool)&&this.anchors.length===constructionCounts[this.tool]-1){
    op="sketch_construction_preview";args={tool:this.tool,points:[...this.anchors,this.drawingPoint(this.mouse,this.drawingFree)],clockwise:this.arcSweep<0};
   }else return;
   this.drawingRequest={version:this.drawingVersion,op,args};
@@ -1081,7 +1088,7 @@ export class SketchEditor {
   if(op==="sketch_draw"&&this.state.offers?.length){
    const rectangle=["rect","center_rect","rect3"].includes(args.tool)?
     {edges:this.state.offers.map(o=>o.refs[0]),oriented:args.tool==="rect3"}:null;
-   this.offers=this.state.offers.map(o=>({...o,rectangle}));this.showOffer();
+   this.offers=this.state.offers.map(o=>({...o,rectangle,tool:args.tool}));this.showOffer();
   }
   ok=true;}catch(e){this.status(String(e));}finally{this.busy=false;this.updateInfo();this.draw();}return ok;}
  setConstraintTool(kind){this.constraintTool=kind;$("sk-constraint-help").hidden=!kind;$("sk-constraint-help").textContent=kind?constraintHints[kind]+" · Esc — выход":"";for(const b of document.querySelectorAll("[data-constraint]"))b.classList.toggle("active",b.dataset.constraint===kind);}
@@ -1320,8 +1327,22 @@ export class SketchEditor {
     }
    }else if(this.tool==="ellipse"&&this.anchors.length===2){
     const d=sub(this.anchors[1].uv,a),A=Math.hypot(...d);if(A>1e-8){const n=[-d[1]/A,d[0]/A],B=Math.abs(dot(sub(b,a),n));c.strokeStyle=color;c.lineWidth=1.5;c.setLineDash(dash);c.beginPath();c.ellipse(...this.screen(a),A*this.scale,B*this.scale,-Math.atan2(d[1],d[0]),0,tau);c.stroke();c.setLineDash([]);this.line(a,this.anchors[1].uv,color,1,dash);}
-   }else if(polygons.has(this.tool)){
-    const n=this.pendingPolygon?.sides||this.polygonCount,r=distance(a,b);if(r>1e-8){const step=tau/n,ins=this.tool==="polygon",R=ins?r:r/Math.cos(Math.PI/n);let ang=Math.atan2(b[1]-a[1],b[0]-a[0])-(ins?0:step/2);for(const target of [Math.PI/2-step/2,Math.PI/2]){const k=((ang-target)%step+step)%step;if(Math.min(k,step-k)<4*Math.PI/180){ang+=k<step/2?-k:step-k;break;}}const pts=Array.from({length:n},(_,i)=>add(a,[Math.cos(ang+i*step),Math.sin(ang+i*step)],R));for(let i=0;i<n;i++)this.line(pts[i],pts[(i+1)%n],color,1.5,dash);}
+   }else if(polygons.has(this.tool)||this.tool==="hexagon"){
+    const n=this.tool==="hexagon"?6:this.pendingPolygon?.sides||this.polygonCount;
+    const r=distance(a,b),inscribed=this.tool!=="polygon_out";
+    if(r>1e-8){
+     const step=tau/n,radius=inscribed?r:r/Math.cos(Math.PI/n);
+     let angle=Math.atan2(b[1]-a[1],b[0]-a[0])-(inscribed?0:step/2);
+     for(const target of [Math.PI/2-step/2,Math.PI/2]){
+      const offset=((angle-target)%step+step)%step;
+      if(Math.min(offset,step-offset)<4*Math.PI/180){
+       angle+=offset<step/2?-offset:step-offset;
+       break;
+      }
+     }
+     const points=Array.from({length:n},(_,i)=>add(a,[Math.cos(angle+i*step),Math.sin(angle+i*step)],radius));
+     for(let i=0;i<n;i++)this.line(points[i],points[(i+1)%n],color,1.5,dash);
+    }
    }else if(splines.has(this.tool)){
     const pts=[...this.anchors.map(p=>p.uv),b];for(let i=1;i<pts.length;i++)this.line(pts[i-1],pts[i],color,1.5,dash);if($("sk-spline-closed").checked&&pts.length>2)this.line(pts.at(-1),pts[0],color,1,dash);
    }else if(this.tool==="arc"&&this.anchors.length===2){

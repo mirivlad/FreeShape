@@ -199,10 +199,13 @@ def compare(output):
         lines += ["", "Both conics accept a variable as rho and reject rho = 1.",
                   f"The final conic weights match at rho = {web_curve['rho']}."]
     if "hexagons" in desktop or "hexagons" in browser:
-        for name in ("click", "drag"):
+        assert desktop["hexagons"].keys() == browser["hexagons"].keys()
+        for name in desktop["hexagons"]:
             qt, web = desktop["hexagons"][name], browser["hexagons"][name]
             assert abs(qt["offered"] - web["offered"]) < .2
             assert geometry_matches(qt["sketch"], web["sketch"]), name
+            if "offerPos" in qt:
+                assert math.dist(qt["offerPos"], web["offerPos"]) < .3, name
             assert Counter(c["type"] for c in qt["sketch"]["constraints"]) == Counter(
                 c["type"] for c in web["sketch"]["constraints"])
         lines += ["", "Both hexagons recover from a repeated center click or finish on release, with the same across-flats size."]

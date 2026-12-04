@@ -2229,8 +2229,11 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
 
     def hexagon_cases():
         results = {}
-        for name, corner, orientation, side in (("click", (12, 0), "horizontal", 1),
-                                                ("drag", (12, 7), "vertical", 5)):
+        for name, corner, angle, orientation, side in (
+            ("click", (12, 0), 0.0, "horizontal", 1),
+            ("drag", (12, 7), math.pi/6, "vertical", 5),
+            ("free", (-12, -4), math.atan2(-4, -12), None, None),
+        ):
             new_document()
             sketch_setup()
             # This dedicated native tool is available to the sketcher, while the toolbar exposes Polygon.
@@ -2241,13 +2244,14 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 QTest.mouseMove(view, start)
                 QTest.mousePress(view, Qt.LeftButton, pos=start)
                 QTest.mouseMove(view, end)
+                capture(f"B-hexagon-{name}-live-size")
                 QTest.mouseRelease(view, Qt.LeftButton, pos=end)
             else:
                 click_at((0, 0))
                 click_at((0, 0))
                 assert not window.sketcher.sk.entities
                 QTest.mouseMove(view, pixel(corner))
-                capture("B-hexagon-live-size")
+                capture(f"B-hexagon-{name}-live-size")
                 click_at(corner)
             editor = window.sketcher._editor
             assert editor is not None
@@ -2261,9 +2265,14 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
             sketch = window.doc.features[-1]["params"]["sketch"]
             sides = [eid for eid, entity in sketch["entities"].items() if entity["type"] == "line"]
             assert len(sides) == 6
-            assert [c["refs"] for c in sketch["constraints"] if c["type"] == orientation] == [[sides[side]]]
-            assert any(c["type"] == "distance" and c["value"] == 24 for c in sketch["constraints"])
-            results[name] = {"offered": offered, "sketch": sketch}
+            level = [(c["type"], c["refs"]) for c in sketch["constraints"] if c["type"] in ("horizontal", "vertical")]
+            assert level == ([(orientation, [sides[side]])] if orientation else [])
+            size = next(c for c in sketch["constraints"] if c["type"] == "distance")
+            assert size["value"] == 24
+            bisector = angle + math.pi/6
+            x, y = size["pos"]
+            assert abs(math.atan2(y, x) - math.atan2(math.sin(bisector), math.cos(bisector))) < .03
+            results[name] = {"offered": offered, "offerPos": size["pos"], "sketch": sketch}
         return results
 
     def midline_model():

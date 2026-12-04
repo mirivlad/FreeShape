@@ -2143,26 +2143,47 @@ try{
  }
  async function hexagonCases(){
   const results={},revision=()=>page.locator("#sk-info").getAttribute("data-revision");
-  for(const [name,corner,orientation,side] of [["click",[12,0],"horizontal",1],["drag",[12,7],"vertical",5]]){
+  for(const [name,corner,angle,orientation,side] of [
+   ["click",[12,0],0,"horizontal",1],
+   ["drag",[12,7],Math.PI/6,"vertical",5],
+   ["free",[-12,-4],Math.atan2(-4,-12),null,null]
+  ]){
    await documentMenu("new");await volume(0);await startSketch();
    await activateTool("polygon");await page.locator("#sk-hexagon").click();
    let before=await revision();
    if(name==="drag"){
     await page.mouse.move(...await pixel(0,0));await page.mouse.down();
-    await page.mouse.move(...await pixel(...corner),{steps:6});await page.mouse.up();
    }else{
     await page.mouse.click(...await pixel(0,0));await page.mouse.click(...await pixel(0,0));
     assert.equal(await revision(),before);
-    const measured=await hoverLength(await pixel(...corner)," A/F");
-    assert(Math.abs(measured-Math.hypot(...corner)*Math.sqrt(3))<.2,measured);
-    assert.equal(await revision(),before);
-    await capture("B-hexagon-live-size");
-    await page.mouse.click(...await pixel(...corner));
    }
+   const cornerPosition=await pixel(...corner),outerRadius=Math.hypot(...corner);
+   const measured=await hoverLength(cornerPosition," A/F");
+   assert(Math.abs(measured-outerRadius*Math.sqrt(3))<.2,measured);
+   assert.equal(await revision(),before);
+   const vertices=await Promise.all(Array.from({length:6},(_,i)=>
+    pixel(outerRadius*Math.cos(angle+i*Math.PI/3),outerRadius*Math.sin(angle+i*Math.PI/3))));
+   const outline=await cv.evaluate((canvas,vertices)=>{
+    const bounds=canvas.getBoundingClientRect(),ctx=canvas.getContext("2d");
+    return vertices.every(([x,y])=>{
+     const px=Math.round((x-bounds.x)*canvas.width/bounds.width);
+     const py=Math.round((y-bounds.y)*canvas.height/bounds.height);
+     return ctx.getImageData(px-4,py-4,9,9).data.some((red,i,p)=>i%4===0&&red<150&&p[i+2]>175&&p[i+2]>red+60);
+    });
+   },vertices);
+   assert(outline,`${name}: the preview must show all six corners`);
+   await capture(`B-hexagon-${name}-live-size`);
+   if(name==="drag")await page.mouse.up();else await page.mouse.click(...cornerPosition);
    await waitSketchRevision(before);
    await offer.waitFor({state:"visible"});
    const offered=Number(await offer.inputValue());
    assert(Math.abs(offered-Math.hypot(...corner)*Math.sqrt(3))<.2,offered);
+   const [cx,cy]=await pixel(0,0),[px,py]=await pixel(...corner);
+   const radius=Math.hypot(px-cx,py-cy)+14;
+   const bisector=angle+Math.PI/6;
+   const box=await offer.boundingBox();
+   assert(Math.hypot(box.x+box.width/2-cx-Math.cos(bisector)*radius,
+    box.y+box.height/2-cy+Math.sin(bisector)*radius)<3,`${name}: the size offer must sit outside the hexagon`);
    await capture(`B-hexagon-${name}-dimension`);
    before=await revision();
    await offer.fill("24");await offer.press("Enter");await waitSketchRevision(before);
@@ -2171,10 +2192,12 @@ try{
    const sketch=JSON.parse(await saveDocument()).features.at(-1).params.sketch;
    const sides=Object.keys(sketch.entities).filter(id=>sketch.entities[id].type==="line");
    assert.equal(sides.length,6);
-   const level=sketch.constraints.filter(c=>c.type===orientation);
-   assert.deepEqual(level.map(c=>c.refs),[[sides[side]]]);
-   assert(sketch.constraints.some(c=>c.type==="distance"&&c.value===24));
-   results[name]={offered,sketch};
+   const level=sketch.constraints.filter(c=>["horizontal","vertical"].includes(c.type));
+   assert.deepEqual(level.map(c=>[c.type,c.refs]),orientation?[[orientation,[sides[side]]]]:[]);
+   const size=sketch.constraints.find(c=>c.type==="distance");
+   assert.equal(size.value,24);
+   assert(Math.abs(Math.atan2(size.pos[1],size.pos[0])-Math.atan2(Math.sin(bisector),Math.cos(bisector)))<.03);
+   results[name]={offered,offerPos:size.pos,sketch};
   }
   return results;
  }

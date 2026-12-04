@@ -822,3 +822,9 @@ including picks that refer to different existing sketch points.
 The midpoint line shows its full mirrored length, the three-point rectangle
 shows its first side, and the hexagon shows its size across flats before the
 click that applies the next point. The readouts follow snaps and document units.
+
+## 0.4.1-preview.79 — hexagon preview and dimension placement
+
+The six-sided outline updates directly as the pointer moves. The proposed
+across-flats dimension is anchored outside the hexagon, as in the desktop
+editor, and keeps that anchor when the value is applied.
