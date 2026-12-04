@@ -887,6 +887,29 @@ try {
  await page.locator("#solid-cancel").click();
  console.log("PASS oriented three-point rectangle gives a native extrudable area");
 
+ await startDrawing("rect3");
+ for(const point of [[-12,4],[12,4],[8,14]])await conAt(...point,true);
+ await objects(4);await sketchTool("select");
+ const rectangleRevision=await page.locator("#sk-info").getAttribute("data-revision");
+ await dragAt(12,4,12,12);
+ await page.waitForFunction(rev=>document.querySelector("#sk-info").dataset.revision!==rev,rectangleRevision);
+ const draggedRectangle=await finishDrawing();
+ const sides=Object.values(draggedRectangle.entities).filter(entity=>entity.type==="line");
+ const sideLengths=sides.map(side=>{
+  const [a,b]=[side.p1,side.p2].map(id=>draggedRectangle.points[id]);
+  return Math.hypot(a[0]-b[0],a[1]-b[1]);
+ });
+ assert.equal(sides.length,4);
+ assert(Math.hypot(draggedRectangle.points[sides[0].p2][0]-12,draggedRectangle.points[sides[0].p2][1]-12)<.15);
+ assert(Math.min(...sideLengths)>1);
+ assert(Math.abs(sideLengths[0]-sideLengths[2])<.001&&Math.abs(sideLengths[1]-sideLengths[3])<.001);
+ const extrudedVolume=10*sideLengths[0]*sideLengths[1];
+ await extrudeSketch();
+ await page.locator("#solid-value").fill("10");
+ await page.waitForFunction(value=>Math.abs(Number(document.body.dataset.previewVolume)-value)<.1,extrudedVolume);
+ await page.locator("#solid-apply").click();await volume(extrudedVolume,.1);
+ console.log("PASS dragged three-point rectangle keeps four sides and an extrudable area");
+
  await startDrawing("hexagon");await conAt(-8,0,true);await conAt(2,0,true);await objects(7);
  await page.locator("#sk-offer-value").fill("20");await page.locator("#sk-offer-value").press("Enter");
  await conCount("distance",1);

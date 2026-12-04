@@ -786,3 +786,10 @@ rho field opens, so the next click starts a new curve.
 Midpoint lines and three-point rectangles add a horizontal or vertical
 orientation constraint when the drawing guide is active. Selecting two
 existing points leaves their orientation constraints as they were.
+
+## 0.4.1-preview.73 — constrained rectangle drags
+
+When a drag collapses a side with a perpendicular constraint, the browser
+retries the move in smaller steps through the native solver. A successful
+drag preserves the contour and records one undo entry. If the retry fails,
+the sketch keeps its starting geometry.

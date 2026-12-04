@@ -664,6 +664,21 @@ class SketchConstraintSelection:
         return frozenset(refs[:2])
 
 
+def solve_drag_targets(s, targets, old_bad):
+    for pid, target in targets.items():
+        s.points[pid] = list(target)
+    weights = {(pid, j): 1e3 for pid in targets for j in (0, 1)}
+    trial = s.copy()
+    for pid, target in targets.items():
+        trial.add_constraint("fix", pid, value=target)
+    trial.solve(ignore=old_bad)
+    if not (trial.status["bad"] - old_bad) and all(
+        math.dist(trial.points[pid], target) < 1e-6 for pid, target in targets.items()
+    ):
+        s.points, s.entities = trial.points, trial.entities
+    s.solve(weights=weights, ignore=old_bad)
+
+
 def drag_geometry(s, req, old_bad):
     """Compute a drag from the committed sketch, never from the previous preview."""
     pid = req["id"]
@@ -687,15 +702,36 @@ def drag_geometry(s, req, old_bad):
         targets = {p:(s.P(p)+delta).tolist() for p in s.entity_points(pid) if p!="origin"}
     else:
         raise ValueError("Select a movable point or curve")
-    for p,q in targets.items():
-        s.points[p]=q
-    weights={(p,j):1e3 for p in targets for j in (0,1)}
-    trial=s.copy()
-    pins=[trial.add_constraint("fix",p,value=q) for p,q in targets.items()]
-    trial.solve(ignore=old_bad)
-    if not (set(trial.status.get("bad",[]))-old_bad) and all(math.dist(trial.points[p],q)<1e-6 for p,q in targets.items()):
-        s.points,s.entities=trial.points,trial.entities
-    s.solve(weights=weights,ignore=old_bad)
+
+    right_angles = [c for c in s.constraints if c["type"] == "perpendicular" and c["id"] not in old_bad]
+    edge_ids = {eid for c in right_angles for eid in c["refs"]}
+    sides = {(s.entities[eid]["p1"], s.entities[eid]["p2"]) for eid in edge_ids
+             if s.entities.get(eid, {}).get("type") == "line"}
+    sides = [(a, b) for a, b in sides if math.dist(s.points[a], s.points[b]) > OPS.TOL]
+    original = s.copy() if sides else None
+    solve_drag_targets(s, targets, old_bad)
+    if original is None:
+        return
+
+    def collapsed(sketch):
+        return any(math.dist(sketch.points[a], sketch.points[b]) <= OPS.TOL for a, b in sides)
+
+    if not collapsed(s) and not any(c["id"] in s.status["bad"] for c in right_angles):
+        return
+
+    # A zero-length leg can satisfy the dot product in a perpendicular constraint.
+    # Start again from the committed shape and take smaller steps to stay on its branch.
+    retry = original.copy()
+    starts = {pid: original.P(pid) for pid in targets}
+    deltas = {pid: np.asarray(target) - starts[pid] for pid, target in targets.items()}
+    for fraction in (0.25, 0.5, 0.75, 1):
+        step = {pid: (start + fraction * deltas[pid]).tolist() for pid, start in starts.items()}
+        solve_drag_targets(retry, step, old_bad)
+        if collapsed(retry) or (retry.status["bad"] - old_bad):
+            s.points, s.entities = original.points, original.entities
+            s.solve(ignore=old_bad)
+            return
+    s.points, s.entities, s.status = retry.points, retry.entities, retry.status
 
 
 def drag_preview(req):
