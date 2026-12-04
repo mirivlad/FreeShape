@@ -2173,7 +2173,25 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         arc = next(e for e in ellipse["entities"].values() if e["type"] == "ellipse_arc")
         assert any(c["type"] == "fix" and c["refs"][0] == arc["c"] for c in ellipse["constraints"])
         assert any(c["type"] == "point_on" and c["refs"][0] == arc["a"] for c in ellipse["constraints"])
-        return {"tangent": tangent, "ellipse": ellipse}
+
+        start_on_model("center")
+        activate_tool("arc_center")
+        for u, v, dx, dy in ((40, 30, 4, 0), (40, 20, 4, 0), (30, 30, 0, -4)):
+            at = pixel((u, v)) + QPoint(dx, dy)
+            QTest.mouseMove(view, at)
+            if u == 30:
+                capture("B-center-arc-model-preview")
+            QTest.mouseClick(view, Qt.LeftButton, pos=at)
+        center = finish()
+        arc = next(e for e in center["entities"].values() if e["type"] == "arc" and not e.get("helper"))
+        assert any(c["type"] == "fix" and c["refs"][0] == arc["c"] for c in center["constraints"])
+        ends = {arc["p1"], arc["p2"]}
+        (attached,) = [c["refs"] for c in center["constraints"] if c["type"] == "point_on" and c["refs"][0] in ends]
+        assert center["entities"][attached[1]].get("helper")
+        assert abs(center["points"][attached[0]][0] - 40) < 1e-6
+        projected = next(iter(ends - {attached[0]}))
+        assert math.dist(center["points"][projected], (30, 30)) < .3
+        return {"tangent": tangent, "ellipse": ellipse, "center": center}
 
     def conic_expression():
         new_document()

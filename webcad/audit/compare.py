@@ -189,6 +189,11 @@ def compare(output):
             c["type"] for c in web["ellipse"]["constraints"])
         lines += ["", "The tangent arc joins the existing line and ends on the model edge.",
                   "The ellipse arc uses a fixed model corner and an axis point on the edge."]
+        if "center" in qt or "center" in web:
+            assert geometry_matches(qt["center"], web["center"])
+            assert Counter(c["type"] for c in qt["center"]["constraints"]) == Counter(
+                c["type"] for c in web["center"]["constraints"])
+            lines.append("The center arc has a fixed model corner, an attached start and a radius-projected end.")
     if "conic_expression" in desktop or "conic_expression" in browser:
         qt, web = desktop["conic_expression"], browser["conic_expression"]
         assert geometry_matches(qt, web)

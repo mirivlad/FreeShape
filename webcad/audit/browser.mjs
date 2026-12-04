@@ -2011,9 +2011,7 @@ try{
   await page.mouse.click(...await pixel(0,16));await waitSketchRevision(before);
   await activateTool("arc_center");
   await page.mouse.click(...await pixel(0,0));await page.mouse.click(...await pixel(10,0));
-  await page.mouse.move(...await pixel(0,16));
-  const result=await page.waitForFunction(()=>{
-   const canvas=document.querySelector("#sketch-canvas");
+  await cv.evaluate(canvas=>canvas.addEventListener("pointermove",()=>{
    const {center,scale,width,height}=JSON.parse(canvas.dataset.transform);
    const context=canvas.getContext("2d");
    function hasPreview(radius){
@@ -2024,9 +2022,12 @@ try{
     for(let i=0;i<rgba.length;i+=4)if(rgba[i+3]>=128&&rgba[i+2]-rgba[i]>65)return true;
     return false;
    }
-   return hasPreview(10)&&{initial:10,solved_visible:hasPreview(13)};
-  },null,{polling:100});
-  const preview=await result.jsonValue();
+   canvas.dataset.testArcPreview=JSON.stringify({initial_visible:hasPreview(10),solved_visible:hasPreview(13)});
+  },{once:true}));
+  await page.mouse.move(...await pixel(0,16));
+  const measured=JSON.parse(await cv.getAttribute("data-test-arc-preview"));
+  assert(measured?.initial_visible,"The original arc must appear during pointer movement");
+  const preview={initial:10,solved_visible:measured.solved_visible};
   assert.equal(preview.solved_visible,false);
   await capture("B-center-arc-preview-radius");
   before=await revision();
@@ -2091,7 +2092,25 @@ try{
   const ellipseArc=Object.values(ellipse.entities).find(e=>e.type==="ellipse_arc");
   assert(ellipse.constraints.some(c=>c.type==="fix"&&c.refs[0]===ellipseArc.c));
   assert(ellipse.constraints.some(c=>c.type==="point_on"&&c.refs[0]===ellipseArc.a));
-  return {tangent,ellipse};
+
+  await startOnModel();await activateTool("arc_center");
+  before=await revision();
+  for(const [u,v,dx,dy] of [[40,30,4,0],[40,20,4,0],[30,30,0,-4]]){
+   const [px,py]=await pixel(u,v);await page.mouse.move(px+dx,py+dy);
+   if(u===30)await capture("B-center-arc-model-preview");
+   await page.mouse.click(px+dx,py+dy);
+  }
+  await waitSketchRevision(before);
+  const center=await finish();
+  const centeredArc=Object.values(center.entities).find(e=>e.type==="arc"&&!e.helper);
+  assert(center.constraints.some(c=>c.type==="fix"&&c.refs[0]===centeredArc.c));
+  const attached=center.constraints.filter(c=>c.type==="point_on"&&[centeredArc.p1,centeredArc.p2].includes(c.refs[0]));
+  assert.equal(attached.length,1);
+  assert(center.entities[attached[0].refs[1]].model_snap);
+  assert(Math.abs(center.points[attached[0].refs[0]][0]-40)<1e-6);
+  const projected=[centeredArc.p1,centeredArc.p2].find(point=>point!==attached[0].refs[0]);
+  assert(Math.hypot(center.points[projected][0]-30,center.points[projected][1]-30)<.3);
+  return {tangent,ellipse,center};
  }
  async function conicExpression(){
   await documentMenu("new");await volume(0);

@@ -551,7 +551,7 @@ export class SketchEditor {
    const points=this.anchors.map(a=>a.uv);
    if(distance(points.at(-1),this.mouse.uv)>1e-8)points.push(this.mouse.uv);
    op="sketch_spline_preview";args={points,closed:$("sk-spline-closed").checked&&points.length>=3,poles:this.tool==="spline_cp"};
-  }else if(!["line_mid","hexagon"].includes(this.tool)&&this.anchors.length===constructionCounts[this.tool]-1){
+  }else if(!["line_mid","hexagon","arc_center"].includes(this.tool)&&this.anchors.length===constructionCounts[this.tool]-1){
    op="sketch_construction_preview";args={tool:this.tool,points:[...this.anchors,this.drawingPoint(this.mouse,this.drawingFree)],clockwise:this.arcSweep<0};
   }else return;
   this.drawingRequest={version:this.drawingVersion,op,args};
@@ -1246,6 +1246,14 @@ export class SketchEditor {
   input.addEventListener("blur",()=>close(false));
  }
  line(a,b,color,width=1,dash=[]){const c=this.ctx,p=this.screen(a),q=this.screen(b);c.beginPath();c.setLineDash(dash);c.strokeStyle=color;c.lineWidth=width;c.moveTo(...p);c.lineTo(...q);c.stroke();c.setLineDash([]);}
+ drawProjectedArc(center,major,minor,start,end,color,dash){
+  const c=this.ctx,origin=this.screen(center);
+  const x=sub(this.screen(add(center,major)),origin),y=sub(this.screen(add(center,minor)),origin);
+  c.beginPath();c.save();
+  c.transform(...x,...y,...origin);c.arc(0,0,1,start,end);
+  c.restore();c.strokeStyle=color;c.lineWidth=1.5;
+  c.setLineDash(dash);c.stroke();c.setLineDash([]);
+ }
  draw(){if(!this.active||!this.state||!this.w)return;const original=this.state;if(this.dragView&&this.drag)this.state=this.dragView;else if(this.opView&&this.opSession)this.state=this.opView;try{this.drawFrame(this.opSession?.inline?original.regions:this.state.regions);}finally{this.state=original;}if(this.opSession)this.positionOperation();this.positionOffer();}
  drawFrame(regions){this.canvas.dataset.snap=this.mouse?.label||"";this.canvas.dataset.transform=JSON.stringify({center:this.center,scale:this.scale,width:this.w,height:this.h});const c=this.ctx;
   c.clearRect(0,0,this.w,this.h);
@@ -1311,18 +1319,21 @@ export class SketchEditor {
      const controls=this.tool==="conic"?[a,b,this.anchors[1].uv]:[...this.anchors.map(p=>p.uv),b];
      for(let i=1;i<controls.length;i++)this.line(controls[i-1],controls[i],"#a4acb8",1,[2,4]);
     }
+   }else if(this.tool==="arc_center"&&this.anchors.length===2){
+    const first=sub(this.anchors[1].uv,a),last=sub(b,a),radius=Math.hypot(...first);
+    if(radius>1e-8&&Math.hypot(...last)>1e-8){
+     const from=Math.atan2(first[1],first[0]),to=Math.atan2(last[1],last[0]);
+     const [start,end]=this.arcSweep<0?[to,from]:[from,to];
+     const sweep=wrap(end-start);
+     this.drawProjectedArc(a,[radius,0],[0,radius],start,start+(sweep>1e-9?sweep:tau),color,dash);
+    }
    }else if(this.tool==="ellipse_arc"&&(this.anchors.length===2||this.anchors.length===3)){
     const axis=sub(this.anchors[1].uv,a),major=Math.hypot(...axis);
     if(major>1e-8){
      const normal=[-axis[1]/major,axis[0]/major],widthPoint=this.anchors[2]?.uv??b;
      const minor=Math.abs(dot(sub(widthPoint,a),normal));
      if(minor>1e-8){
-      const center=this.screen(a),majorVector=sub(this.screen(this.anchors[1].uv),center);
-      const minorVector=sub(this.screen(add(a,normal,minor)),center);
-      c.beginPath();c.save();
-      c.transform(...majorVector,...minorVector,...center);c.arc(0,0,1,0,tau);
-      c.restore();c.strokeStyle=color;c.lineWidth=1.5;
-      c.setLineDash(this.anchors.length===3?[2,3]:dash);c.stroke();c.setLineDash([]);
+      this.drawProjectedArc(a,axis,normal.map(n=>n*minor),0,tau,color,this.anchors.length===3?[2,3]:dash);
      }else this.line(add(a,axis,-1),this.anchors[1].uv,color,1.5,dash);
     }
    }else if(this.tool==="ellipse"&&this.anchors.length===2){

@@ -828,3 +828,9 @@ click that applies the next point. The readouts follow snaps and document units.
 The six-sided outline updates directly as the pointer moves. The proposed
 across-flats dimension is anchored outside the hexagon, as in the desktop
 editor, and keeps that anchor when the value is applied.
+
+## 0.4.1-preview.80 — live center arc
+
+The center arc now follows the pointer immediately at the first radius. The
+same projected path works when the sketch is viewed at an angle and for a
+full turn.
