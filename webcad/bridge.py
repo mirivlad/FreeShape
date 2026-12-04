@@ -1083,12 +1083,18 @@ def construction_geometry(s,req,*,preview=False):
     minor=abs(float((xy(2)-start)@normal))
     if minor<1e-8:
         raise ValueError("Ellipse needs a non-zero width")
-    def end_point(i):
-        t=Sketch.ellipse_param(start,axis,minor,xy(i))
-        q=start+math.cos(t)*axis+math.sin(t)*minor*normal
-        ref=ps[i].get("ref") or {}
-        return point_at(s,{"uv":q,"ref":ref if ref.get("kind")=="point" else {}})
-    c,d=end_point(3),end_point(4)
+    def on_ellipse(q):
+        t = Sketch.ellipse_param(start, axis, minor, q)
+        return start + math.cos(t)*axis + math.sin(t)*minor*normal
+
+    start_on_ellipse, end_on_ellipse = on_ellipse(xy(3)), on_ellipse(xy(4))
+    if math.dist(start_on_ellipse, end_on_ellipse) < 1e-8:
+        raise ValueError("Ellipse arc ends must differ")
+    ends = []
+    for uv, pick in zip((start_on_ellipse, end_on_ellipse), ps[3:]):
+        ref = pick.get("ref") or {}
+        ends.append(point_at(s, {"uv": uv, "ref": ref if ref.get("kind") == "point" else {}}))
+    c, d = ends
     if math.dist(s.P(c),s.P(d))<1e-8:
         raise ValueError("Ellipse arc ends must differ")
     eid=s.add_ellipse_arc(a,b,minor,c,d,construction)

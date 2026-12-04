@@ -2315,6 +2315,14 @@ try{
    }
    await activateTool(name);await capture(`${prefix}-ready`);
    const revision=await page.locator("#sk-info").getAttribute("data-revision");
+   if(test.invalidEllipseArc){
+    for(const point of test.invalidEllipseArc)await page.mouse.click(...await pixel(...point));
+    await page.waitForFunction(old=>document.querySelector("#errors").textContent.includes("Ellipse arc ends must differ")||
+     document.querySelector("#sk-info").dataset.revision!==old,revision);
+    assert.equal(await page.locator("#sk-info").getAttribute("data-revision"),revision,`${id}: coincident directions cannot create a curve`);
+    assert(!(await offer.isVisible()));
+    await capture(`${prefix}-reject-coincident-rays`);
+   }
    if(test.invalidTangent){
     const [interior,start,straight]=test.invalidTangent;
     await page.mouse.click(...await pixel(...interior));
@@ -2418,6 +2426,8 @@ try{
      }
      if(test.tiltedSplineFinish)await page.keyboard.down("Shift");
      await page.mouse.click(...position);
+     if(test.invalidEllipseArc&&index===0)
+      assert(await page.locator("#errors").isHidden(),`${id}: choosing a new center clears the warning`);
      if(test.invalidTangent&&index===0)
       assert(await page.locator("#errors").isHidden(),`${id}: a new attempt clears the previous endpoint error`);
      if(test.tiltedSplineFinish)await page.keyboard.up("Shift");

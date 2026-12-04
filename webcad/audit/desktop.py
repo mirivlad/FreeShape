@@ -249,6 +249,15 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 tilt_sketch_horizontally()
             activate_tool(case.get("qtTool", name))
             capture(f"{prefix}-ready")
+            if invalid := case.get("invalidEllipseArc"):
+                before = window.sketcher.sk.to_dict()
+                undo_count = len(window.sketcher.undo_stack)
+                for point in invalid:
+                    click_at(point)
+                assert window.sketcher.sk.to_dict() == before, case_id
+                assert not window.sketcher.temp and window.sketcher._editor is None, case_id
+                assert len(window.sketcher.undo_stack) == undo_count, case_id
+                capture(f"{prefix}-reject-coincident-rays")
             if invalid := case.get("invalidTangent"):
                 interior, start, straight = invalid
                 before = window.sketcher.sk.to_dict()

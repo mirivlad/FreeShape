@@ -810,3 +810,9 @@ or a collinear endpoint, then compares the resulting arc.
 
 The conic editor displays the stored rho at full precision. Values near zero
 and one remain editable after confirming the field and reopening the document.
+
+## 0.4.1-preview.77 — coincident directions in elliptical arcs
+
+The elliptical arc checks where both endpoint picks project onto the ellipse.
+Picks on the same ray from the center are rejected during preview and commit,
+including picks that refer to different existing sketch points.

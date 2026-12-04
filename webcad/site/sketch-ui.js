@@ -872,8 +872,8 @@ export class SketchEditor {
     ["line","arc","ellipse_arc"].includes(ent.type)&&[ent.p1,ent.p2].includes(id)||
     ent.type==="spline"&&!ent.closed&&[ent.pts[0],ent.pts.at(-1)].includes(id));
    if(!eligible){this.status("Выберите конец существующей кривой");return;}
-   this.clearError();
   }
+  if(!this.anchors.length&&["arc_tan","ellipse_arc"].includes(tool))this.clearError();
   if(this.anchors.length===1&&["line_mid","arc_tan","rect3","ellipse_arc","hexagon"].includes(tool)&&distance(hit.uv,this.anchors[0].uv)<1e-8)return;
   if(tool==="rect3"&&this.anchors.length===2){
    const [start,end]=this.anchors;

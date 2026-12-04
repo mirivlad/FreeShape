@@ -27,6 +27,32 @@ class SketchTools(unittest.TestCase):
         self.assertAlmostEqual(r["regions"][0]["area"],100,places=5)
         self.assertEqual(sum(c["type"]=="perpendicular" for c in r["draft"]["constraints"]),3)
 
+    def test_ellipse_arc_rejects_distinct_points_with_the_same_direction(self):
+        endpoints = []
+        for uv in ((10, 0), (24, 0)):
+            state = self.draw("point", [uv])["draft"]
+            point = list(state["entities"].values())[-1]["p"]
+            endpoints.append({"uv": uv, "ref": {"kind": "point", "id": point}})
+        request = {"tool": "ellipse_arc", "points": [
+            {"uv": (0, 0), "ref": {"kind": "point", "id": "origin"}},
+            {"uv": (18, 0)}, {"uv": (0, 9)}, *endpoints,
+        ]}
+        before = bridge.sketch_snapshot()
+        undo_count = len(bridge.draft["undo"])
+
+        preview = bridge.call({"op": "sketch_construction_preview", **request})
+        self.assertEqual(preview["paths"], [])
+        with self.assertRaisesRegex(ValueError, "Ellipse arc ends must differ"):
+            bridge.call({"op": "sketch_draw", **request})
+        self.assertEqual(bridge.sketch_snapshot(), before)
+        self.assertEqual(len(bridge.draft["undo"]), undo_count)
+
+        request["points"][-1] = {"uv": (0, 9)}
+        committed = bridge.call({"op": "sketch_draw", **request})["draft"]
+        arc = next(e for e in committed["entities"].values() if e["type"] == "ellipse_arc")
+        self.assertEqual(arc["p1"], endpoints[0]["ref"]["id"])
+        self.assertEqual(len(bridge.draft["undo"]), undo_count + 1)
+
     def test_hexagon_across_flats_dimension(self):
         r=self.draw("hexagon",[(15,15),(21,15)])
         self.assertAlmostEqual(r["regions"][0]["area"],54*math.sqrt(3),places=5)
