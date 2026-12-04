@@ -389,6 +389,19 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 assert any(e["type"] == "spline" and e["closed"] == case["closed"] for e in sketch.entities.values())
             if case.get("poles"):
                 assert any(e["type"] == "spline" and e.get("poles") for e in sketch.entities.values())
+            if case.get("alignedExisting"):
+                points = [e["p"] for e in sketch.entities.values() if e["type"] == "point"]
+                edge = next(e for e in sketch.entities.values() if e["type"] == "line")
+                assert len(points) == 2 and edge["p2"] == points[1], case_id
+                if name == "rect3":
+                    assert edge["p1"] == points[0], case_id
+                else:
+                    assert any(c["type"] == "midpoint" and c["refs"][0] == points[0] for c in sketch.constraints), case_id
+                assert not any(c["type"] in ("horizontal", "vertical") for c in sketch.constraints), case_id
+            if axis := case.get("inferredAxis"):
+                eid = next(i for i, e in sketch.entities.items() if e["type"] == "line")
+                axes = [c for c in sketch.constraints if c["type"] in ("horizontal", "vertical")]
+                assert [(c["type"], c["refs"]) for c in axes] == [(axis, [eid])], case_id
             if case.get("tiltedSplineFinish"):
                 spline = next(e for e in sketch.entities.values() if e["type"] == "spline")
                 assert len(spline["pts"]) == len(case["points"]), (case_id, spline)
@@ -415,7 +428,7 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                     if case["arcSweep"] == 360:
                         assert arc["p1"] == arc["p2"], (case_id, arc)
             results.setdefault(case_id, {}).update(types=types, constraints=[c["type"] for c in sketch.constraints])
-            if case.get("stage") == "D" or any(key in case for key in ("poles", "sharedSplinePoint", "drawDrag", "arcSweep")) or name in ("arc_tan", "rect3", "ellipse_arc"):
+            if case.get("stage") == "D" or any(key in case for key in ("poles", "sharedSplinePoint", "drawDrag", "arcSweep", "alignedExisting")) or name in ("arc_tan", "rect3", "ellipse_arc"):
                 results[case_id]["sketch"] = sketch.to_dict()
             if case.get("selection"):
                 results[case_id]["selection"] = selection

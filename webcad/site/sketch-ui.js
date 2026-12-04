@@ -528,7 +528,7 @@ export class SketchEditor {
   clearTimeout(this.drawingTimer);this.drawingVersion++;this.drawingRequest=null;this.drawingPaths=null;
  }
  drawingPoint(hit,free){
-  return {uv:hit.uv,ref:hit.ref,alignments:hit.alignments,relation:hit.relation,free};
+  return {uv:hit.uv,ref:hit.ref,alignments:hit.alignments,relation:hit.relation,inferred_axis:hit.inferredAxis,free};
  }
  trackArcDirection(q){
   if(this.tool!=="arc_center"||this.anchors.length!==2)return;
@@ -686,18 +686,19 @@ export class SketchEditor {
   }
   const gs=Object.entries(guides),guided=[...q],alignments=[],guideLines=[];
   for(const [axis,g] of gs){guided[g.k]=g.uv[g.k];guideLines.push(g.uv);if(g.src&&(!a||distance(g.uv,a)>1e-9))alignments.push({axis,source:{...g.src,uv:g.uv}});}
+  const inferredAxis=gs.find(([,g])=>!g.src)?.[0];
   // A guide intersecting an actual finite edge must snap to both, not approximate the crossing.
   if(gs.length===1){
    const [axis,g]=gs[0],line={kind:"line",a:guided,b:add(guided,axis==="horizontal"?[1,0]:[0,1])},hits=[];
    for(const c of [...near,...models.filter(m=>m.kind)]){
     for(const p of intersect(line,c)){
      const d=screenDistance(p);
-     if(contains(c,p)&&d<=12)hits.push({uv:p,ref:{kind:models.includes(c)?"model_edge":"on",id:c.id},label:"Пересечение с направляющей",d,alignments,guideLines});
+     if(contains(c,p)&&d<=12)hits.push({uv:p,ref:{kind:models.includes(c)?"model_edge":"on",id:c.id},label:"Пересечение с направляющей",d,alignments,guideLines,inferredAxis});
     }
    }
    if(hits.length)return hits.sort((a,b)=>a.d-b.d)[0];
   }
-  if(gs.length)return {uv:guided,label:gs.map(([k])=>k==="horizontal"?"Горизонталь":"Вертикаль").join(" + "),alignments,guideLines};
+  if(gs.length)return {uv:guided,label:gs.map(([k])=>k==="horizontal"?"Горизонталь":"Вертикаль").join(" + "),alignments,guideLines,inferredAxis};
   if(on)return acquire(on);
   if(useRelations&&a){
    const v=sub(q,a),L=Math.hypot(...v),opts=[];

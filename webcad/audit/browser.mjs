@@ -2508,6 +2508,20 @@ try{
    const types=Object.values(sketch.entities).map(entity=>entity.type);
    assert(types.includes(test.type),`${name}: ${types}`);
    if(test.count)assert.equal(types.filter(type=>type===test.type).length,test.count,name);
+   if(test.alignedExisting){
+    const entities=Object.values(sketch.entities),line=entities.find(entity=>entity.type==="line");
+    const points=entities.filter(entity=>entity.type==="point").map(entity=>entity.p);
+    assert.equal(points.length,2,id);
+    assert.equal(line.p2,points[1],id);
+    if(name==="rect3")assert.equal(line.p1,points[0],id);
+    else assert(sketch.constraints.some(c=>c.type==="midpoint"&&c.refs[0]===points[0]),id);
+    assert(!sketch.constraints.some(c=>["horizontal","vertical"].includes(c.type)),`${id}: existing points must stay free to rotate`);
+   }
+   if(test.inferredAxis){
+    const edge=Object.keys(sketch.entities).find(id=>sketch.entities[id].type==="line");
+    const axes=sketch.constraints.filter(c=>["horizontal","vertical"].includes(c.type));
+    assert.deepEqual(axes.map(c=>[c.type,c.refs]),[[test.inferredAxis,[edge]]],id);
+   }
    if(test.text){
     const expected=test.textEdit||test;
     const entity=Object.values(sketch.entities).find(entity=>entity.text===expected.text);
@@ -2574,7 +2588,7 @@ try{
     assert(Math.hypot(pt[0]-target[0],pt[1]-target[1])<.3,pt);
    }
    drawing[id]={...drawing[id],types,constraints:sketch.constraints.map(c=>c.type)};
-   if(test.stage==="D"||test.poles||test.sharedSplinePoint||test.drawDrag||Object.hasOwn(test,"arcSweep")||["arc_tan","rect3","ellipse_arc"].includes(name))drawing[id].sketch=sketch;
+   if(test.stage==="D"||test.poles||test.sharedSplinePoint||test.drawDrag||test.alignedExisting||Object.hasOwn(test,"arcSweep")||["arc_tan","rect3","ellipse_arc"].includes(name))drawing[id].sketch=sketch;
    if(test.selection)drawing[id].selection=selection;
    if(boxCounts.length)drawing[id].box_counts=boxCounts;
   }

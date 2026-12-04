@@ -780,3 +780,9 @@ the start. Both ends can share an existing sketch point.
 
 A conic with coincident ends clears the unfinished gesture before the
 rho field opens, so the next click starts a new curve.
+
+## 0.4.1-preview.72 — orientation constraints from guides
+
+Midpoint lines and three-point rectangles add a horizontal or vertical
+orientation constraint when the drawing guide is active. Selecting two
+existing points leaves their orientation constraints as they were.

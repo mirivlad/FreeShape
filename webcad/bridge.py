@@ -969,12 +969,10 @@ def construction_geometry(s,req,*,preview=False):
     start=s.P(a)
     def xy(i):
         return np.array([number(v) for v in ps[i]["uv"]])
-    def level(eid,p,q):
-        if not ps[1].get("free"):
-            if abs(p[1]-q[1])<1e-8:
-                s.add_constraint("horizontal",eid)
-            elif abs(p[0]-q[0])<1e-8:
-                s.add_constraint("vertical",eid)
+    def level(eid):
+        axis=ps[1].get("inferred_axis")
+        if not ps[1].get("free") and axis in ("horizontal","vertical"):
+            s.add_constraint(axis,eid)
     if tool=="line_mid":
         b=point_at(s,ps[1])
         end=s.P(b)
@@ -982,7 +980,7 @@ def construction_geometry(s,req,*,preview=False):
             raise ValueError("Line needs two different points")
         edge=s.add_line(s.add_point(*(2*start-end)),b,construction)
         s.add_constraint("midpoint",a,edge)
-        level(edge,start,end)
+        level(edge)
         return [("distance",[edge],"Длина")]
     if tool=="rect3":
         b=point_at(s,ps[1])
@@ -999,7 +997,7 @@ def construction_geometry(s,req,*,preview=False):
         edges=[s.add_line(p,q,construction) for p,q in ((a,b),(b,c),(c,d),(d,a))]
         for i in range(3):
             s.add_constraint("perpendicular",edges[i],edges[i+1])
-        level(edges[0],start,s.P(b))
+        level(edges[0])
         return [("distance",[edges[0]],"Длина"),("distance",[edges[1]],"Ширина")]
     if tool=="hexagon":
         delta=xy(1)-start
