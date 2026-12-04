@@ -816,3 +816,9 @@ and one remain editable after confirming the field and reopening the document.
 The elliptical arc checks where both endpoint picks project onto the ellipse.
 Picks on the same ray from the center are rejected during preview and commit,
 including picks that refer to different existing sketch points.
+
+## 0.4.1-preview.78 — live sketch lengths
+
+The midpoint line shows its full mirrored length, the three-point rectangle
+shows its first side, and the hexagon shows its size across flats before the
+click that applies the next point. The readouts follow snaps and document units.

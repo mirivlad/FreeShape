@@ -21,6 +21,27 @@ try{
   const b=await cv.boundingBox(),t=JSON.parse(await cv.getAttribute("data-transform"));
   return [b.x+t.width/2+(x-t.center[0])*t.scale,b.y+t.height/2-(y-t.center[1])*t.scale];
  }
+ async function hoverLength([x,y],suffix=""){
+  await cv.evaluate((canvas,suffix)=>{
+   const ctx=canvas.getContext("2d"),fillText=ctx.fillText;
+   let length;
+   ctx.fillText=function(text,...args){
+    const value=String(text);
+    if(value.endsWith(suffix)){
+     const number=value.slice(0,value.length-suffix.length);
+     if(/^\d+(?:[,.]\d+)?$/.test(number))length=Number(number.replace(",","."));
+    }
+    return fillText.call(this,text,...args);
+   };
+   canvas.finishLengthCapture=()=>{
+    ctx.fillText=fillText;
+    delete canvas.finishLengthCapture;
+    return length;
+   };
+  },suffix);
+  await page.mouse.move(x,y);
+  return cv.evaluate(canvas=>canvas.finishLengthCapture());
+ }
  async function startSketch(plane="Top"){
   await page.locator(`[data-plane="${plane}"]`).click();
   await page.locator("#sketch").click();
@@ -2132,6 +2153,10 @@ try{
    }else{
     await page.mouse.click(...await pixel(0,0));await page.mouse.click(...await pixel(0,0));
     assert.equal(await revision(),before);
+    const measured=await hoverLength(await pixel(...corner)," A/F");
+    assert(Math.abs(measured-Math.hypot(...corner)*Math.sqrt(3))<.2,measured);
+    assert.equal(await revision(),before);
+    await capture("B-hexagon-live-size");
     await page.mouse.click(...await pixel(...corner));
    }
    await waitSketchRevision(before);
@@ -2165,7 +2190,9 @@ try{
   before=await revision();
   await page.mouse.click(...middle);await page.mouse.click(...middle);
   const [x,y]=await pixel(40,10);
-  await page.mouse.move(x+4,y-5);
+  const liveLength=await hoverLength([x+4,y-5]);
+  assert(Math.abs(liveLength-32)<.2,`Expected live midpoint-line length of 32 mm, got ${liveLength}`);
+  assert.equal(await revision(),before);
   await capture("B-midline-model-hover");
   await page.mouse.click(x+4,y-5);await waitSketchRevision(before);
   await offer.waitFor({state:"visible"});
@@ -2184,7 +2211,7 @@ try{
   assert(sketch.constraints.some(c=>c.type==="midpoint"&&c.refs[0]===point&&c.refs[1]===id));
   assert(sketch.constraints.some(c=>c.type==="horizontal"&&c.refs[0]===id));
   assert(sketch.constraints.some(c=>c.type==="distance"&&c.refs[0]===id&&c.value===34));
-  return {offered,sketch};
+  return {offered,liveLength,sketch};
  }
  async function splineModelGuide(){
   await documentMenu("demo");await volume(12000);
@@ -2391,7 +2418,12 @@ try{
      if(index===test.points.length-1){
       for(const waypoint of test.movesBeforeLast||[])await page.mouse.move(...await pixel(...waypoint));
      }
-     await page.mouse.move(...position);await page.waitForTimeout(180);await capture(`${prefix}-${step}-move`);
+     if(test.liveLength&&index===1){
+      const measured=await hoverLength(position);
+      assert(Math.abs(measured-test.liveLength)<.2,`${id}: expected ${test.liveLength}, got ${measured}`);
+      assert.equal(await page.locator("#sk-info").getAttribute("data-revision"),revision);
+     }else await page.mouse.move(...position);
+     await page.waitForTimeout(180);await capture(`${prefix}-${step}-move`);
      if(test.ellipseArcGuide?.[index+1]){
       const locations=await Promise.all(test.ellipseArcGuide[index+1].map(point=>pixel(...point)));
       const visible=await cv.evaluate((canvas,locations)=>{

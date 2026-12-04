@@ -7,7 +7,7 @@
   {"tool":"rect3", "points":[[-17,-10],[-17,-10],[-2,2],[9,-7]], "type":"line", "count":4},
   {"tool":"rect3", "id":"rect3-zero-width", "points":[[0,0],[12,0],[18,0],[7,16]], "type":"line", "count":4},
   {"tool":"rect3", "id":"rect3-aligned-existing", "setup":[{"tool":"point","points":[[-12,4]]},{"tool":"point","points":[[12,4]]}], "points":[[-12,4],[12,4],[8,14]], "type":"line", "count":4, "alignedExisting":true},
-  {"tool":"rect3", "id":"rect3-vertical-guide", "points":[[-9,-10],[-8.5,7],[7,4]], "type":"line", "count":4, "inferredAxis":"vertical"},
+  {"tool":"rect3", "id":"rect3-vertical-guide", "points":[[-9,-10],[-8.5,7],[7,4]], "type":"line", "count":4, "inferredAxis":"vertical", "liveLength":17},
   {"tool":"rect3", "id":"rect3-offers-left", "points":[[-18,-9],[-6,0],[-13,11]], "type":"line", "count":4, "rect3Offers":true},
   {"tool":"rect3", "id":"rect3-offers-right", "points":[[8,-12],[20,-3],[26,-11]], "type":"line", "count":4, "rect3Offers":true},
   {"tool":"circle", "points":[[-8,-4],[3,-4]], "type":"circle"},

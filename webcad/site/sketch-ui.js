@@ -544,7 +544,7 @@ export class SketchEditor {
    const points=this.anchors.map(a=>a.uv);
    if(distance(points.at(-1),this.mouse.uv)>1e-8)points.push(this.mouse.uv);
    op="sketch_spline_preview";args={points,closed:$("sk-spline-closed").checked&&points.length>=3,poles:this.tool==="spline_cp"};
-  }else if(this.anchors.length===constructionCounts[this.tool]-1){
+  }else if(this.tool!=="line_mid"&&this.anchors.length===constructionCounts[this.tool]-1){
    op="sketch_construction_preview";args={tool:this.tool,points:[...this.anchors,this.drawingPoint(this.mouse,this.drawingFree)],clockwise:this.arcSweep<0};
   }else return;
   this.drawingRequest={version:this.drawingVersion,op,args};
@@ -1296,7 +1296,9 @@ export class SketchEditor {
 
   const a=this.pendingPolygon?.points[0].uv||this.anchors[0]?.uv,b=this.pendingPolygon?.points[1].uv||this.mouse?.uv;
   if(this.pendingPolygon){const input=$("sk-sides"),[x,y]=this.screen(b);input.style.left=Math.min(this.w-55,Math.max(55,x+70))+"px";input.style.top=Math.min(this.h-13,Math.max(13,y-26))+"px";}
-  if(a&&b){const color="#1f6bd9",dash=$("construction").checked?[6,4]:[];if(this.drawingPaths?.length){
+  if(a&&b){const color="#1f6bd9",dash=$("construction").checked?[6,4]:[];
+   if(this.tool==="line_mid")this.line(add(a,sub(a,b)),b,color,1.5,dash);
+   else if(this.drawingPaths?.length){
     for(const path of this.drawingPaths)for(let i=1;i<path.length;i++)this.line(path[i-1],path[i],color,1.5,dash);
     if(this.tool==="spline_cp"||this.tool==="conic"){
      const controls=this.tool==="conic"?[a,b,this.anchors[1].uv]:[...this.anchors.map(p=>p.uv),b];
@@ -1334,6 +1336,20 @@ export class SketchEditor {
     const text=sub(b,a).map(n=>this.dimensionNumber(Math.abs(n)*factor).toLocaleString("ru",{maximumFractionDigits:4})).join(" × ");
     c.font="11px system-ui";c.fillStyle="#3c424c";
     c.fillText(text,Math.min(x+13,this.w-c.measureText(text).width-5),Math.max(12,y-8));
+   }
+  }
+  if(a&&b&&this.anchors.length===1){
+   let length=null,suffix="";
+   if(this.tool==="line_mid")length=2*distance(a,b);
+   else if(this.tool==="rect3")length=distance(a,b);
+   else if(this.tool==="hexagon"){
+    length=Math.sqrt(3)*distance(a,b);suffix=" A/F";
+   }
+   if(length!==null){
+    const [x,y]=this.screen(b);
+    const text=this.dimensionNumber(length).toLocaleString("ru",{maximumFractionDigits:4,useGrouping:false})+suffix;
+    c.font="11px system-ui";c.fillStyle="#3c424c";
+    c.fillText(text,Math.min(x+14,this.w-c.measureText(text).width-5),Math.max(12,y-10));
    }
   }
   if(this.mouse?.label&&this.tool!=="select"){const q=this.screen(b);if(this.mouse.guide)this.line(this.mouse.guide,b,"#dca527",1,[4,4]);for(const src of this.mouse.guideLines||[])this.line(src,b,"#dca527",1,[4,4]);c.strokeStyle="#dca527";c.lineWidth=2;c.beginPath();c.moveTo(q[0]-6,q[1]);c.lineTo(q[0],q[1]-6);c.lineTo(q[0]+6,q[1]);c.lineTo(q[0],q[1]+6);c.closePath();c.stroke();c.font="12px system-ui";const w=c.measureText(this.mouse.label).width+12,x=Math.min(q[0]+12,this.w-w-4),y=Math.min(q[1]+12,this.h-23);c.fillStyle="#fff5d9";c.fillRect(x,y,w,22);c.fillStyle="#76530b";c.fillText(this.mouse.label,x+6,y+15);}

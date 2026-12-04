@@ -2246,6 +2246,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 click_at((0, 0))
                 click_at((0, 0))
                 assert not window.sketcher.sk.entities
+                QTest.mouseMove(view, pixel(corner))
+                capture("B-hexagon-live-size")
                 click_at(corner)
             editor = window.sketcher._editor
             assert editor is not None
