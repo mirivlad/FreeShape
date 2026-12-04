@@ -805,3 +805,8 @@ constraints and keeps all sides that were valid before the move.
 Selecting a valid source endpoint clears the previous tangent arc warning.
 The paired Qt and browser audit checks recovery after choosing a line interior
 or a collinear endpoint, then compares the resulting arc.
+
+## 0.4.1-preview.76 — conic parameter precision
+
+The conic editor displays the stored rho at full precision. Values near zero
+and one remain editable after confirming the field and reopening the document.

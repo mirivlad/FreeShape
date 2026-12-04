@@ -2200,10 +2200,22 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
         QTest.mouseClick(toolbar("undo"), Qt.LeftButton)
         assert conic()["rho"] == .6
         QTest.mouseClick(toolbar("redo"), Qt.LeftButton)
+        for current, value in ((.5, "0.000001"), (.000001, "0.999999")):
+            QTest.mouseDClick(view, Qt.LeftButton, pos=pixel((-1, -6+17*current)))
+            field = window.sketcher._editor
+            assert field is not None and conic()["rho"] == current
+            type_value(field, value)
+            QTest.keyClick(field, Qt.Key_Return)
+            assert conic()["rho"] == float(value)
+        QTest.mouseDClick(view, Qt.LeftButton, pos=pixel((-1, -6+17*.999999)))
+        field = window.sketcher._editor
+        assert field is not None and conic()["rho"] == .999999
+        capture("B-conic-precise-rho")
+        QTest.keyClick(field, Qt.Key_Return)
         dialog_action("ok")
         sketch = window.doc.features[-1]["params"]["sketch"]
         curve = next(e for e in sketch["entities"].values() if e["type"] == "spline")
-        assert curve["rho"] == .5 and curve["weights"] == [1, 1, 1] and curve["poles"]
+        assert curve["rho"] == .999999 and curve["weights"] == [1, curve["rho"]/(1-curve["rho"]), 1] and curve["poles"]
         return sketch
 
     def hexagon_cases():

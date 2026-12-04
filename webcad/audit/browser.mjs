@@ -2097,10 +2097,27 @@ try{
   for(const action of ["undo","redo"]){
    before=await revision();await page.locator("#sk-"+action).click();await waitSketchRevision(before);
   }
+  for(const [current,next] of [[.5,"0.000001"],[.000001,"0.999999"]]){
+   await page.mouse.dblclick(...await pixel(-1,-6+17*current));
+   assert.equal(Number(await field.inputValue()),current,"The editor preserves the stored rho");
+   before=await revision();
+   await field.fill(next);await field.press("Enter");await waitSketchRevision(before);
+  }
+  await page.mouse.dblclick(...await pixel(-1,-6+17*.999999));
+  assert.equal(Number(await field.inputValue()),.999999,"Reopening a conic must not round rho to 1");
+  await capture("B-conic-precise-rho");
+  before=await revision();
+  await field.press("Enter");await waitSketchRevision(before);
   await page.locator("#sk-finish-toolbar").click();await cv.waitFor({state:"hidden"});
-  const sketch=JSON.parse(await saveDocument()).features.at(-1).params.sketch;
+  const saved=await saveDocument(),sketch=JSON.parse(saved).features.at(-1).params.sketch;
   const conic=Object.values(sketch.entities).find(e=>e.type==="spline");
-  assert.equal(conic.rho,.5);assert.deepEqual(conic.weights,[1,1,1]);assert(conic.poles);
+  assert.equal(conic.rho,.999999);assert.deepEqual(conic.weights,[1,conic.rho/(1-conic.rho),1]);assert(conic.poles);
+  await openDocument({name:"conic.fshape",mimeType:"application/json",buffer:saved});
+  await page.locator("#features [data-feature]").last().dblclick();await cv.waitFor({state:"visible"});
+  await page.mouse.dblclick(...await pixel(-1,-6+17*conic.rho));
+  assert.equal(Number(await field.inputValue()),conic.rho,"Reloading a document preserves the editable rho");
+  await field.press("Enter");await field.waitFor({state:"hidden"});
+  await page.locator("#sk-cancel").click();await cv.waitFor({state:"hidden"});
   return sketch;
  }
  async function hexagonCases(){

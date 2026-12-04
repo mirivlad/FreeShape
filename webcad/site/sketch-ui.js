@@ -314,7 +314,7 @@ export class SketchEditor {
    }else{
     if(f.kind==="choice")for(const value of f.options)input.add(new Option(value,value));
     else{input.type="text";if(f.kind!=="text")input.inputMode="decimal";this.attachVariableCompletion(input);}
-    input.value=String(inline?Number(f.value.toFixed(4)):f.value);label.append(f.label,input);
+    input.value=String(inline&&args.tool!=="conic"?Number(f.value.toFixed(4)):f.value);label.append(f.label,input);
    }
    if(inline){label.hidden=f!==fields[0];input.title=f.label;}
    container.append(label);

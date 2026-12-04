@@ -192,7 +192,12 @@ def compare(output):
     if "conic_expression" in desktop or "conic_expression" in browser:
         qt, web = desktop["conic_expression"], browser["conic_expression"]
         assert geometry_matches(qt, web)
-        lines += ["", "Both conics accept a variable as rho and apply a valid edit after rejecting rho = 1."]
+        qt_curve, web_curve = (next(e for e in sketch["entities"].values() if e["type"] == "spline")
+                               for sketch in (qt, web))
+        assert qt_curve["rho"] == web_curve["rho"]
+        assert qt_curve["weights"] == web_curve["weights"]
+        lines += ["", "Both conics accept a variable as rho and reject rho = 1.",
+                  f"The final conic weights match at rho = {web_curve['rho']}."]
     if "hexagons" in desktop or "hexagons" in browser:
         for name in ("click", "drag"):
             qt, web = desktop["hexagons"][name], browser["hexagons"][name]
