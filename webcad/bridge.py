@@ -720,18 +720,22 @@ def drag_geometry(s, req, old_bad):
         return
 
     # A zero-length leg can satisfy the dot product in a perpendicular constraint.
-    # Start again from the committed shape and take smaller steps to stay on its branch.
+    # Retry from the committed shape in smaller steps. A zero-length side in an
+    # intermediate solve can reopen in a later step, but cannot be committed.
     retry = original.copy()
     starts = {pid: original.P(pid) for pid in targets}
     deltas = {pid: np.asarray(target) - starts[pid] for pid, target in targets.items()}
     for fraction in (0.25, 0.5, 0.75, 1):
         step = {pid: (start + fraction * deltas[pid]).tolist() for pid, start in starts.items()}
         solve_drag_targets(retry, step, old_bad)
-        if collapsed(retry) or (retry.status["bad"] - old_bad):
-            s.points, s.entities = original.points, original.entities
-            s.solve(ignore=old_bad)
+        if retry.status["bad"] - old_bad:
+            break
+    else:
+        if not collapsed(retry):
+            s.points, s.entities, s.status = retry.points, retry.entities, retry.status
             return
-    s.points, s.entities, s.status = retry.points, retry.entities, retry.status
+    s.points, s.entities = original.points, original.entities
+    s.solve(ignore=old_bad)
 
 
 def drag_preview(req):

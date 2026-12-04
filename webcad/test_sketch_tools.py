@@ -681,27 +681,31 @@ class SketchTools(unittest.TestCase):
         self.assertEqual(bridge.draft["sketch"].to_dict(),before)
 
     def test_dragging_three_point_rectangle_keeps_four_perpendicular_sides(self):
-        state = self.draw("rect3", [(-12, 4), (12, 4), (8, 14)])
-        before = state["draft"]
-        edges = list(before["entities"].values())
-        corner = edges[0]["p2"]
-        request = {"id": corner, "uv": [12, 12]}
-        preview = bridge.call({"op": "sketch_drag_preview", **request})
-        self.assertEqual(bridge.draft["sketch"].to_dict(), before)
-        points = preview["draft"]["points"]
-        self.assertLess(math.dist(points[corner], (12, 12)), 1e-6)
-        lengths = [math.dist(points[edge["p1"]], points[edge["p2"]]) for edge in edges]
-        self.assertGreater(min(lengths), 1)
-        self.assertAlmostEqual(lengths[0], lengths[2], places=6)
-        self.assertAlmostEqual(lengths[1], lengths[3], places=6)
-        self.assertEqual(len(preview["regions"]), 1)
-        self.assertAlmostEqual(preview["regions"][0]["area"], lengths[0] * lengths[1], places=5)
+        for offset in (8, 24):
+            with self.subTest(offset=offset):
+                self.setUp()
+                state = self.draw("rect3", [(-12, 4), (12, 4), (8, 14)])
+                before = state["draft"]
+                edges = list(before["entities"].values())
+                corner = edges[0]["p2"]
+                target = (12, 4 + offset)
+                request = {"id": corner, "uv": target}
+                preview = bridge.call({"op": "sketch_drag_preview", **request})
+                self.assertEqual(bridge.draft["sketch"].to_dict(), before)
+                points = preview["draft"]["points"]
+                self.assertLess(math.dist(points[corner], target), 1e-6)
+                lengths = [math.dist(points[edge["p1"]], points[edge["p2"]]) for edge in edges]
+                self.assertGreater(min(lengths), 1)
+                self.assertAlmostEqual(lengths[0], lengths[2], places=6)
+                self.assertAlmostEqual(lengths[1], lengths[3], places=6)
+                self.assertEqual(len(preview["regions"]), 1)
+                self.assertAlmostEqual(preview["regions"][0]["area"], lengths[0] * lengths[1], places=5)
 
-        committed = bridge.call({"op": "sketch_drag", **request})
-        self.assertEqual(committed["draft"], preview["draft"])
-        self.assertEqual(committed["draft"]["constraints"], before["constraints"])
-        self.assertEqual(bridge.call({"op": "sketch_undo"})["draft"], before)
-        self.assertEqual(bridge.call({"op": "sketch_redo"})["draft"], committed["draft"])
+                committed = bridge.call({"op": "sketch_drag", **request})
+                self.assertEqual(committed["draft"], preview["draft"])
+                self.assertEqual(committed["draft"]["constraints"], before["constraints"])
+                self.assertEqual(bridge.call({"op": "sketch_undo"})["draft"], before)
+                self.assertEqual(bridge.call({"op": "sketch_redo"})["draft"], committed["draft"])
 
     def test_dragging_rectangle_corner_to_fixed_corner_leaves_sketch_unchanged(self):
         state = self.draw("rect3", [(-12, 4), (12, 4), (8, 14)])

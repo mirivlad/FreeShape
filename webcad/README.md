@@ -793,3 +793,9 @@ When a drag collapses a side with a perpendicular constraint, the browser
 retries the move in smaller steps through the native solver. A successful
 drag preserves the contour and records one undo entry. If the retry fails,
 the sketch keeps its starting geometry.
+
+## 0.4.1-preview.74 — longer constrained drags
+
+A long drag can pass through a collapsed side in an intermediate solve.
+The browser applies the drag when the final sketch satisfies its
+constraints and keeps all sides that were valid before the move.
