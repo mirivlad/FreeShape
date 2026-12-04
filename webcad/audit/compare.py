@@ -269,7 +269,7 @@ def compare(output):
         types = "Yes" if qt["types"] == web["types"] else f"Qt {dict(qt['types'])}, Web {dict(web['types'])}"
         constraints = ("Yes" if qt["constraints"] == web["constraints"]
                        else f"Qt {dict(qt['constraints'])}, Web {dict(web['constraints'])}")
-        if name.startswith("trim"):
+        if name.startswith("trim") or name == "arc-tangent-recover":
             assert constraints == "Yes", (name, constraints)
         geometry = "—"
         if "sketch" in qt and "sketch" in web:

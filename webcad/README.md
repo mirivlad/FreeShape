@@ -799,3 +799,9 @@ the sketch keeps its starting geometry.
 A long drag can pass through a collapsed side in an intermediate solve.
 The browser applies the drag when the final sketch satisfies its
 constraints and keeps all sides that were valid before the move.
+
+## 0.4.1-preview.75 — tangent arc recovery
+
+Selecting a valid source endpoint clears the previous tangent arc warning.
+The paired Qt and browser audit checks recovery after choosing a line interior
+or a collinear endpoint, then compares the resulting arc.

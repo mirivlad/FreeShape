@@ -249,6 +249,21 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                 tilt_sketch_horizontally()
             activate_tool(case.get("qtTool", name))
             capture(f"{prefix}-ready")
+            if invalid := case.get("invalidTangent"):
+                interior, start, straight = invalid
+                before = window.sketcher.sk.to_dict()
+                undo_count = len(window.sketcher.undo_stack)
+                click_at(interior)
+                assert window.sketcher._flashing and not window.sketcher.temp, case_id
+                capture(f"{prefix}-reject-interior")
+                click_at(start)
+                assert window.sketcher.temp and not window.sketcher._flashing, case_id
+                click_at(straight)
+                assert window.sketcher._flashing and not window.sketcher.temp, case_id
+                capture(f"{prefix}-reject-straight-end")
+                assert window.sketcher._editor is None, case_id
+                assert window.sketcher.sk.to_dict() == before, case_id
+                assert len(window.sketcher.undo_stack) == undo_count, case_id
             if invalid := case.get("invalidConic"):
                 before = window.sketcher.sk.to_dict()
                 for point in invalid:
@@ -304,6 +319,8 @@ def run(output, reload_web=False, edit_only=False, history_only=False, solids_on
                         QTest.mouseClick(view, Qt.LeftButton, Qt.ShiftModifier, pixel(point))
                     else:
                         click_at(point)
+                    if case.get("invalidTangent") and step == 1:
+                        assert window.sketcher.temp and not window.sketcher._flashing, case_id
                     capture(f"{prefix}-{step:02}-click")
             if finish := case.get("tiltedSplineFinish"):
                 index, offset = finish

@@ -52,9 +52,9 @@ function segmentInBox(a,b,r){
  }return true;
 }
 export class SketchEditor {
- constructor(send,finish,status,preview,updateScaleBar,orbit,viewChanged,drawOrigin,pickModelEdge){
+ constructor(send,finish,status,preview,updateScaleBar,orbit,viewChanged,drawOrigin,pickModelEdge,clearError){
   this.send=send;this.preview=preview;this.offers=[];this.drawingVersion=0;this.drawingTimer=0;this.drawingFlight=false;this.drawingPaths=null;this.finish=finish;this.status=status;this.canvas=$("sketch-canvas");this.ctx=this.canvas.getContext("2d");
-  this.updateScaleBar=updateScaleBar;this.orbit=orbit;this.viewChanged=viewChanged;this.drawOrigin=drawOrigin;this.pickModelEdge=pickModelEdge;
+  this.updateScaleBar=updateScaleBar;this.orbit=orbit;this.viewChanged=viewChanged;this.drawOrigin=drawOrigin;this.pickModelEdge=pickModelEdge;this.clearError=clearError;
   this.polygonCount=6;this.pendingPolygon=null;
   this.opSession=null;this.opView=null;this.opTimer=0;this.opFlight=false;this.opQueued=false;this.active=false;this.busy=false;this.tool="select";this.constraintTool=null;this.snapSources=[];this.wakeEntities=[];this.anchors=[];this.selection=new Set();this.scale=8;this.center=[0,0];this.mouse=null;this.pan=null;this.drag=null;this.boxDrag=null;this.dragView=null;this.dragFlight=false;this.dragQueued=false;this.dimensionMode=false;this.state=null;this.dimEditing=null;
   this.canvas.addEventListener("contextmenu",e=>e.preventDefault());
@@ -872,6 +872,7 @@ export class SketchEditor {
     ["line","arc","ellipse_arc"].includes(ent.type)&&[ent.p1,ent.p2].includes(id)||
     ent.type==="spline"&&!ent.closed&&[ent.pts[0],ent.pts.at(-1)].includes(id));
    if(!eligible){this.status("Выберите конец существующей кривой");return;}
+   this.clearError();
   }
   if(this.anchors.length===1&&["line_mid","arc_tan","rect3","ellipse_arc","hexagon"].includes(tool)&&distance(hit.uv,this.anchors[0].uv)<1e-8)return;
   if(tool==="rect3"&&this.anchors.length===2){

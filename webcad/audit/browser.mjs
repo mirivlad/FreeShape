@@ -2298,6 +2298,19 @@ try{
    }
    await activateTool(name);await capture(`${prefix}-ready`);
    const revision=await page.locator("#sk-info").getAttribute("data-revision");
+   if(test.invalidTangent){
+    const [interior,start,straight]=test.invalidTangent;
+    await page.mouse.click(...await pixel(...interior));
+    await page.waitForFunction(()=>document.querySelector("#errors").textContent==="Выберите конец существующей кривой");
+    await capture(`${prefix}-reject-interior`);
+    await page.mouse.click(...await pixel(...start));
+    assert(await page.locator("#errors").isHidden(),`${id}: a valid source clears the warning`);
+    await page.mouse.click(...await pixel(...straight));
+    await page.waitForFunction(()=>document.querySelector("#errors").textContent.includes("The end is straight on from the start"));
+    await capture(`${prefix}-reject-straight-end`);
+    assert.equal(await page.locator("#sk-info").getAttribute("data-revision"),revision);
+    assert(!(await offer.isVisible()));
+   }
    if(test.invalidConic){
     for(const point of test.invalidConic)await page.mouse.click(...await pixel(...point));
     await capture(`${prefix}-reject-coincident-ends`);
@@ -2388,6 +2401,8 @@ try{
      }
      if(test.tiltedSplineFinish)await page.keyboard.down("Shift");
      await page.mouse.click(...position);
+     if(test.invalidTangent&&index===0)
+      assert(await page.locator("#errors").isHidden(),`${id}: a new attempt clears the previous endpoint error`);
      if(test.tiltedSplineFinish)await page.keyboard.up("Shift");
      await page.waitForTimeout(180);await capture(`${prefix}-${step}-click`);
     }

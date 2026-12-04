@@ -70,6 +70,40 @@ class SketchTools(unittest.TestCase):
         self.assertAlmostEqual(r["draft"]["points"][e["c"]][1],10)
         self.assertTrue(any(c["type"]=="tangent" and c["refs"]==[arc,line] for c in r["draft"]["constraints"]))
 
+    def test_tangent_arc_stays_tangent_after_editing_source_line(self):
+        state = self.draw("line", [(-20, -8), (-8, 0)])["draft"]
+        line, source = next(iter(state["entities"].items()))
+        joint = source["p2"]
+        state = bridge.call({"op": "sketch_draw", "tool": "arc_tan", "points": [
+            {"uv": (-8, 0), "ref": {"kind": "point", "id": joint}}, {"uv": (6, 12)},
+        ]})["draft"]
+        arc, curve = next((eid, entity) for eid, entity in state["entities"].items() if entity["type"] == "arc")
+        self.assertIn(joint, (curve["p1"], curve["p2"]))
+        self.assertTrue(any(c["type"] == "normal_at" and c["refs"] == [arc, line, joint]
+                            for c in state["constraints"]))
+
+        target = (-20, 6)
+        request = {"id": source["p1"], "uv": target}
+        preview = bridge.call({"op": "sketch_drag_preview", **request})["draft"]
+        self.assertEqual(bridge.draft["sketch"].to_dict(), state)
+        points = preview["points"]
+        self.assertLess(math.dist(points[source["p1"]], target), 1e-6)
+        direction = [b - a for a, b in zip(points[source["p1"]], points[joint])]
+        radius = [b - a for a, b in zip(points[curve["c"]], points[joint])]
+        self.assertGreater(math.hypot(*direction), 1)
+        self.assertGreater(math.hypot(*radius), 1)
+        self.assertAlmostEqual(sum(a * b for a, b in zip(direction, radius)), 0, places=5)
+        self.assertEqual(preview["constraints"], state["constraints"])
+
+        self.assertEqual(bridge.call({"op": "sketch_drag", **request})["draft"], preview)
+        self.assertEqual(bridge.call({"op": "sketch_undo"})["draft"], state)
+        self.assertEqual(bridge.call({"op": "sketch_redo"})["draft"], preview)
+        bridge.call({"op": "sketch_finish"})
+        sketch = bridge.doc.features[-1]["id"]
+        bridge.call({"op": "open", "content": bridge.doc.to_json()})
+        self.assertFalse(bridge.doc.errors)
+        self.assertEqual(bridge.call({"op": "begin_sketch", "id": sketch})["draft"], preview)
+
     def test_conic_control_spline_and_ellipse_arc(self):
         req={"tool":"conic","points":[{"uv":[0,0]},{"uv":[10,0]},{"uv":[5,8]}],"value":"0.6"}
         r=bridge.call({"op":"sketch_operation",**req})
