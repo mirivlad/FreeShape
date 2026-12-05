@@ -846,3 +846,10 @@ can bound a region for extrusion after the sketch is saved and reopened.
 Point-on-curve and quadrant snaps follow the full sweep of a 360° arc.
 A quadrant snap stores the point-on-arc constraint and the corresponding
 horizontal or vertical constraint.
+
+## 0.4.1-preview.83 — midpoint on a full center arc
+
+A midpoint snap on a 360° arc places the point opposite the coincident
+endpoints. When the ends have separate point references, the snap adds a
+coincidence constraint to keep the profile closed. Changing the radius preserves
+the midpoint and rebuilds an existing extrusion from the edited sketch.

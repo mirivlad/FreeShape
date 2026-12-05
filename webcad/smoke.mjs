@@ -969,6 +969,32 @@ try {
  assert(Math.hypot(snappedPoint[0]-quadrant[0],snappedPoint[1]-quadrant[1])<1e-5);
  console.log("PASS full centre arc keeps curve and quadrant snaps after reopening");
 
+ await page.locator("#features button[data-feature]").first().dblclick();
+ await arcCanvas.waitFor({state:"visible"});await sketchTool("point");
+ const arcMidpoint=[2*center[0]-start[0],2*center[1]-start[1]];
+ await page.mouse.move(...await screenPoint(...arcMidpoint));
+ assert.equal(await arcCanvas.getAttribute("data-snap"),"Середина дуги");
+ await conAt(...arcMidpoint);await objects(3);await conCount("midpoint",1);
+ await sketchTool("select");
+ await conAt(center[0]+arcRadius/Math.SQRT2,center[1]+arcRadius/Math.SQRT2);
+ await page.locator("#sk-constraint-list summary").click();
+ await page.locator("#sk-value").fill(String(arcRadius));
+ await page.locator('[data-constraint="radius"]').click();await conCount("radius",1);
+ const fullRadiusInput=page.locator('#sk-constraints [data-constraint-type="radius"] input');
+ await fullRadiusInput.fill("16");await fullRadiusInput.press("Enter");
+ await page.waitForFunction(()=>document.querySelector('#sk-constraints [data-constraint-type="radius"] input')?.value==="16"&&document.body.dataset.status==="Готово");
+ await noError();
+ await page.locator("#sk-finish").click();await arcCanvas.waitFor({state:"hidden"});await volume(5*Math.PI*16**2,.1);
+ const resizedArcSketch=JSON.parse((await save()).toString()).features.find(f=>f.type==="sketch").params.sketch;
+ const midpointRule=resizedArcSketch.constraints.find(c=>c.type==="midpoint");
+ assert.deepEqual(resizedArcSketch.entities[midpointRule.refs[1]],fullArc);
+ const arcCoincidences=resizedArcSketch.constraints.filter(c=>c.type==="coincident"&&c.refs.includes(fullArc.p1)&&c.refs.includes(fullArc.p2));
+ assert.equal(arcCoincidences.length,Number(fullArc.p1!==fullArc.p2));
+ const resizedCenter=resizedArcSketch.points[fullArc.c],resizedStart=resizedArcSketch.points[fullArc.p1];
+ const resizedMidpoint=resizedArcSketch.points[midpointRule.refs[0]];
+ assert(Math.hypot(...resizedCenter.map((v,i)=>2*v-resizedStart[i]-resizedMidpoint[i]))<1e-5);
+ console.log("PASS full centre arc keeps its midpoint and extrusion after a radius edit");
+
  await startDrawing("arc_tan");await sketchTool("line");
  await conAt(-15,10,true);await conAt(-5,10,true);await objects(1);
  await sketchTool("arc_tan");

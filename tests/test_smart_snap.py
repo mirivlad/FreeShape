@@ -1,7 +1,7 @@
 """Smart snapping: preview, parametric commit, and bypass."""
 import numpy as np
 from PySide6.QtCore import Qt
-from freeshape.sketch import Sketch
+from freeshape.sketch import ORIGIN, Sketch
 from freeshape.ui import smart_snap as SS
 from test_sketch_inference import VP, _Ev, _sketcher, _click, _cons
 
@@ -67,6 +67,30 @@ def test_full_turn_arc_snaps_to_curve_and_quadrant():
         point, = [refs[0] for kind, refs in _cons(s) if kind == "point_on" and refs[1] == arc]
         assert ("vertical", (center, point)) in _cons(s)
         assert np.allclose(sk.P(point), [40, 50], atol=1e-5)
+
+
+def test_full_turn_arc_midpoint_follows_radius_edits():
+    for center, start_xy, values in [((0, 0), (50, 0), (60, 30)), ((-18, -18), (50, -4), (80, 48))]:
+        for shared_endpoint in (False, True):
+            sk = Sketch()
+            c = ORIGIN if center == (0, 0) else sk.add_point(*center)
+            start = sk.add_point(*start_xy)
+            end = start if shared_endpoint else sk.add_point(*start_xy)
+            arc = sk.add_arc(c, start, end)
+            radius = sk.add_constraint("radius", arc, value=sk.radius(arc))
+            s = _sketcher(sk)
+            s.set_tool("point")
+            _click(s, *_at(s, 2 * sk.P(c) - sk.P(start)))
+            midpoint, = [refs[0] for kind, refs in _cons(s) if kind == "midpoint" and refs[1] == arc]
+            coincidences = [refs for kind, refs in _cons(s) if kind == "coincident"]
+            assert coincidences == ([] if shared_endpoint else [(start, end)])
+            for value in values:
+                radius["value"] = value
+                assert sk.solve()
+                assert np.isclose(sk.radius(arc), value, atol=1e-6, rtol=0)
+                assert np.allclose(sk.P(midpoint), 2 * sk.P(c) - sk.P(start), atol=1e-5, rtol=0)
+                assert np.allclose(sk.P(start), sk.P(end), atol=1e-7, rtol=0)
+                assert sk.curves()[0]["type"] == "circle"
 
 
 def test_rectangle_center_is_parametric():

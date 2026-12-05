@@ -649,7 +649,7 @@ export class SketchEditor {
    if(!usePoints)continue;
    if(c.kind==="line"){if(!entities[c.id].helper)offer(add(c.a,sub(c.b,c.a),.5),{kind:"mid",id:c.id},"Середина",2);}
    else {
-    if(c.arc&&Math.abs(c.arc[1]-tau)>1e-9){const a=c.arc[0]+c.arc[1]/2;offer(add(c.c,[Math.cos(a),Math.sin(a)],c.r),{kind:"mid",id:c.id},"Середина дуги",2);}
+    if(c.arc){const a=c.arc[0]+c.arc[1]/2;offer(add(c.c,[Math.cos(a),Math.sin(a)],c.r),{kind:"mid",id:c.id},"Середина дуги",2);}
     for(const [x,y] of [[1,0],[-1,0],[0,1],[0,-1]]){const p=add(c.c,[x,y],c.r);if(contains(c,p))offer(p,{kind:"quadrant",id:c.id,axis:y?"vertical":"horizontal",direction:[x,y]},"Квадрант",3);}
    }
   }

@@ -32,6 +32,18 @@ import numpy as np
 ORIGIN = "origin"
 
 
+def _arc_angle_range(start, end):
+    a1 = math.atan2(start[1], start[0])
+    a2 = math.atan2(end[1], end[0])
+    while a2 <= a1 + 1e-9:
+        a2 += math.tau
+    return a1, a2
+
+
+def _is_full_turn(start, end, sweep):
+    return abs(sweep - math.tau) <= 1e-9 and math.dist(start, end) < 1e-7
+
+
 def _finite_value(v) -> bool:
     """A constraint's value (a number, or [x, y] for fix) holds only finite numbers. Non-numbers pass."""
     if isinstance(v, (list, tuple)):
@@ -168,6 +180,17 @@ class Sketch:
         return eid
 
     def add_constraint(self, ctype, *refs, value=None) -> dict:
+        if ctype == "midpoint" and len(refs) == 2:
+            eid = refs[1]
+            arc = self.entities.get(eid, {})
+            if arc.get("type") == "arc" and arc["p1"] != arc["p2"]:
+                start, end = arc["p1"], arc["p2"]
+                a1, a2 = self.arc_angles(eid)
+                if _is_full_turn(self.points[start], self.points[end], a2 - a1):
+                    # Preserve the closed profile while the point marks a full-turn midpoint.
+                    ends = {start, end}
+                    if not any(c["type"] == "coincident" and set(c["refs"]) == ends for c in self.constraints):
+                        self.add_constraint("coincident", start, end)
         c = {"id": self._id("k"), "type": ctype, "refs": list(refs)}
         if value is not None:
             c["value"] = [float(v) for v in value] if isinstance(value, (list, tuple)) else float(value)
@@ -233,11 +256,7 @@ class Sketch:
     def arc_angles(self, eid):
         e = self.entities[eid]
         c = self.P(e["c"])
-        a1 = math.atan2(*(self.P(e["p1"]) - c)[::-1])
-        a2 = math.atan2(*(self.P(e["p2"]) - c)[::-1])
-        while a2 <= a1 + 1e-9:
-            a2 += 2 * math.pi
-        return a1, a2
+        return _arc_angle_range(self.P(e["p1"]) - c, self.P(e["p2"]) - c)
 
     def polyline(self, eid, n=48) -> np.ndarray:
         """Points to draw an entity, in sketch coordinates."""
@@ -353,7 +372,7 @@ class Sketch:
                 r = self.radius(eid)
                 a1, a2 = self.arc_angles(eid)
                 start, end = self.points[e["p1"]], self.points[e["p2"]]
-                if abs(a2 - a1 - math.tau) <= 1e-9 and math.dist(start, end) < 1e-7:
+                if _is_full_turn(start, end, a2 - a1):
                     # The kernel's three-point arc needs distinct ends. Keep the editable sketch arc.
                     out.append({"type": "circle", "c": self.points[e["c"]], "r": r})
                     continue
@@ -426,7 +445,7 @@ class Sketch:
             else:
                 self.points[k][j] = float(x[i])
 
-    def _equations(self):
+    def _equations(self, linearizations=None):
         """Yield (constraint_id, residual_fn, var_keys). residual_fn(get) -> list of floats."""
         eqs = []
         ents = self.entities
@@ -481,12 +500,54 @@ class Sketch:
             t, R = c["type"], c["refs"]
             v = c.get("value", 0.0)
             try:
-                f, keys = self._make_eq(t, R, v, pt, rad, line_dir, pkeys, ekeys, ents, len0)
+                if t == "midpoint" and ents[R[1]]["type"] == "arc":
+                    arc = ents[R[1]]
+                    f, linearize = self._arc_midpoint_equation(R[0], arc, pt)
+                    keys = pkeys(R[0], arc["p1"], arc["p2"], arc["c"])
+                    if linearizations is not None:
+                        linearizations[c["id"]] = linearize
+                else:
+                    f, keys = self._make_eq(t, R, v, pt, rad, line_dir, pkeys, ekeys, ents, len0)
             except (KeyError, IndexError):
                 continue
             if f is not None:
                 eqs.append((c["id"], f, keys))
         return eqs
+
+    @staticmethod
+    def _arc_midpoint_equation(point, arc, pt):
+        def vectors(get):
+            center = pt(get, arc["c"])
+            return center, pt(get, arc["p1"]) - center, pt(get, arc["p2"]) - center
+
+        def at_angle(get, center, start, end, angle):
+            # The arc equation makes both radii equal. Treat the ends symmetrically during the solve.
+            radius = (np.linalg.norm(start) + np.linalg.norm(end)) / 2
+            target = center + radius * np.array([math.cos(angle), math.sin(angle)])
+            return list(pt(get, point) - target)
+
+        def residual(get):
+            center, start, end = vectors(get)
+            a1, a2 = _arc_angle_range(start, end)
+            return at_angle(get, center, start, end, (a1 + a2) / 2)
+
+        def linearize(get):
+            _, start, end = vectors(get)
+            a1, a2 = _arc_angle_range(start, end)
+            base_angle = (a1 + a2) / 2
+            base_start = math.atan2(start[1], start[0])
+            base_end = math.atan2(end[1], end[0])
+
+            def evaluate(trial):
+                # Unwrap each shift about its base direction for a continuous finite difference.
+                center, start, end = vectors(trial)
+                start_shift = math.remainder(math.atan2(start[1], start[0]) - base_start, math.tau)
+                end_shift = math.remainder(math.atan2(end[1], end[0]) - base_end, math.tau)
+                return at_angle(trial, center, start, end, base_angle + (start_shift + end_shift) / 2)
+
+            return evaluate
+
+        return residual, linearize
 
     @staticmethod
     def _make_eq(t, R, v, pt, rad, line_dir, pkeys, ekeys, ents, len0=None):
@@ -601,18 +662,6 @@ class Sketch:
         if t == "midpoint":
             p, l = R
             a, b = ents[l]["p1"], ents[l]["p2"]
-            if typ(1) == "arc":
-                c = ents[l]["c"]
-
-                def f(g):
-                    center = pt(g, c)
-                    u, w = pt(g, a) - center, pt(g, b) - center
-                    start = math.atan2(u[1], u[0])
-                    sweep = (math.atan2(w[1], w[0]) - start) % (2 * math.pi)
-                    t0 = start + sweep / 2
-                    q = center + np.linalg.norm(u) * np.array([math.cos(t0), math.sin(t0)])
-                    return list(pt(g, p) - q)
-                return f, pkeys(p, a, b, c)
             return (lambda g: list(pt(g, p) - (pt(g, a) + pt(g, b)) / 2)), pkeys(p, a, b)
         if t == "tangent":
             a, b = R
@@ -703,7 +752,8 @@ class Sketch:
         if n == 0:
             self.status = {"ok": True, "bad": set(), "free": set(), "dof": 0}
             return True
-        eqs = self._equations()
+        linearizations = {}
+        eqs = self._equations(linearizations)
         # a dimension that isn't a finite number (inf / nan from a file or an old expression) can't be solved for:
         # leave it out and report it, rather than letting it poison the whole sketch
         unreadable = {c["id"] for c in self.constraints if not _finite_value(c.get("value", 0.0))}
@@ -733,6 +783,8 @@ class Sketch:
                 r = np.atleast_1d(np.asarray(f(get), float))
                 rows.append(r)
                 if want_jac:
+                    linearize = linearizations.get(cid)
+                    evaluate_step = linearize(get) if linearize else f
                     jr = np.zeros((len(r), n))
                     for k in set(keys):
                         if k not in idx:
@@ -746,7 +798,7 @@ class Sketch:
                             if kk[0] == ORIGIN:
                                 return 0.0
                             return xp[idx[kk]]
-                        jr[:, i] = (np.atleast_1d(np.asarray(f(getp), float)) - r) / h
+                        jr[:, i] = (np.atleast_1d(np.asarray(evaluate_step(getp), float)) - r) / h
                     J.append(jr)
             r = np.concatenate(rows) if rows else np.zeros(0)
             Jm = np.vstack(J) if (want_jac and J) else np.zeros((0, n))

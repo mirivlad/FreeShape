@@ -10,12 +10,11 @@ CAPTURE_PX = 9.0
 GUIDE_PX = 7.0
 
 
-def arc_midpoint(c, a, b):
-    d = a - c
-    start = math.atan2(d[1], d[0])
-    stop = math.atan2(*(b - c)[::-1])
-    t = start + ((stop - start) % (2 * math.pi)) / 2
-    return c + np.linalg.norm(d) * np.array([math.cos(t), math.sin(t)])
+def arc_midpoint(sk, eid):
+    start, end = sk.arc_angles(eid)
+    angle = (start + end) / 2
+    center = sk.P(sk.entities[eid]["c"])
+    return center + sk.radius(eid) * np.array([math.cos(angle), math.sin(angle)])
 
 
 def curve(sk, eid):
@@ -123,7 +122,7 @@ def direct_targets(sk, screen, xy, exclude=(), tol=CAPTURE_PX, rectangles=None):
             if r < 1e-9:
                 continue
             if t == "arc":
-                offer(arc_midpoint(c,sk.P(e["p1"]),sk.P(e["p2"])), ("mid",eid), 1)
+                offer(arc_midpoint(sk, eid), ("mid",eid), 1)
             for axis, d in (("horizontal",[1,0]),("horizontal",[-1,0]),
                             ("vertical",[0,1]),("vertical",[0,-1])):
                 q = c+r*np.asarray(d)
@@ -167,7 +166,7 @@ def ref_position(sk, ref):
         if e["type"] == "line":
             return (sk.P(e["p1"])+sk.P(e["p2"]))/2
         if e["type"] == "arc":
-            return arc_midpoint(sk.P(e["c"]),sk.P(e["p1"]),sk.P(e["p2"]))
+            return arc_midpoint(sk, ref[1])
     if kind == "quadrant":
         return sk.P(e["c"])+sk.radius(ref[1])*np.asarray(ref[3])
     return None
