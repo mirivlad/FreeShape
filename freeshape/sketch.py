@@ -352,8 +352,13 @@ class Sketch:
                 c = self.P(e["c"])
                 r = self.radius(eid)
                 a1, a2 = self.arc_angles(eid)
+                start, end = self.points[e["p1"]], self.points[e["p2"]]
+                if abs(a2 - a1 - math.tau) <= 1e-9 and math.dist(start, end) < 1e-7:
+                    # The kernel's three-point arc needs distinct ends. Keep the editable sketch arc.
+                    out.append({"type": "circle", "c": self.points[e["c"]], "r": r})
+                    continue
                 am = (a1 + a2) / 2
-                out.append({"type": "arc", "p1": self.points[e["p1"]],
+                out.append({"type": "arc", "p1": start,
                             "pm": (c + r * np.array([math.cos(am), math.sin(am)])).tolist(),
                             "p2": (c + r * np.array([math.cos(a2), math.sin(a2)])).tolist()})
             elif e["type"] == "spline":

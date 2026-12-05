@@ -929,6 +929,25 @@ try {
  assert(Math.abs(swept.points[ac.p1][1]-10)<.2&&Math.abs(swept.points[ac.p2][0])<.2);
  console.log("PASS centre arc follows the clockwise sweep over 180 degrees");
 
+ await startDrawing("arc_center");await conAt(0,0,true);await conAt(12,0,true);
+ await page.keyboard.down("Shift");
+ for(const pos of [[0,12],[-12,0],[0,-12],[12,0]])await page.mouse.move(...await screenPoint(...pos),{steps:5});
+ await page.mouse.click(...await screenPoint(12,0));await page.keyboard.up("Shift");await objects(1);
+ const fullArcSketch=await finishDrawing(),fullArc=Object.values(fullArcSketch.entities)[0];
+ assert.equal(fullArc.type,"arc");
+ const center=fullArcSketch.points[fullArc.c],start=fullArcSketch.points[fullArc.p1],end=fullArcSketch.points[fullArc.p2];
+ assert(Math.hypot(start[0]-end[0],start[1]-end[1])<1e-7);
+ const fullArcVolume=5*Math.PI*((start[0]-center[0])**2+(start[1]-center[1])**2);
+ await extrudeSketch();await page.locator("#solid-value").fill("5");
+ await page.waitForFunction(value=>Math.abs(Number(document.body.dataset.previewVolume)-value)<.1,fullArcVolume);
+ await page.locator("#solid-apply").click();await volume(fullArcVolume,.1);
+ const fullArcFile=await save();
+ await menuCommand("new");await volume(0);
+ await open(fullArcFile);await volume(fullArcVolume,.1);
+ const reopenedSketch=JSON.parse((await save()).toString()).features.find(f=>f.type==="sketch").params.sketch;
+ assert.deepEqual(Object.values(reopenedSketch.entities),[fullArc]);
+ console.log("PASS full centre arc extrudes and reopens as an editable arc");
+
  await startDrawing("arc_tan");await sketchTool("line");
  await conAt(-15,10,true);await conAt(-5,10,true);await objects(1);
  await sketchTool("arc_tan");

@@ -55,6 +55,35 @@ class SolidTools(unittest.TestCase):
         p=self.preview("revolve",**{**kw,"creation":"thin","value":360},axis="Y",end="full",thickness=2)
         self.assertAlmostEqual(p["volume"],800*math.pi,places=3)
 
+    def test_full_center_arc_extrudes_and_roundtrips_with_its_endpoints(self):
+        for shared in (False, True):
+            with self.subTest(shared=shared):
+                self.setUp()
+                b.call({"op": "begin_sketch", "plane": "Top"})
+                endpoint = {"uv": (12, 0)}
+                if shared:
+                    result = b.call({"op": "sketch_draw", "tool": "point", "points": [endpoint]})
+                    pid = next(iter(result["draft"]["entities"].values()))["p"]
+                    endpoint["ref"] = {"kind": "point", "id": pid}
+                result = b.call({"op": "sketch_draw", "tool": "arc_center", "points": [
+                    {"uv": (0, 0), "ref": {"kind": "point", "id": "origin"}}, endpoint, endpoint,
+                ]})
+                arc = next(e for e in result["draft"]["entities"].values() if e["type"] == "arc")
+                self.assertEqual(arc["p1"] == arc["p2"], shared)
+                self.assertEqual(len(result["regions"]), 1)
+                self.assertAlmostEqual(result["regions"][0]["area"], math.pi * 12**2, places=5)
+                b.call({"op": "sketch_finish"})
+                sid = b.doc.features[-1]["id"]
+                params = {"sketch": sid, "regions": [0], "value": 5}
+                expected = math.pi * 12**2 * 5
+                self.assertAlmostEqual(self.preview("extrude", **params)["volume"], expected, places=5)
+                self.op("extrude", **params)
+                reopened = b.call({"op": "open", "content": b.doc.to_json()})
+                self.assertFalse(b.doc.errors)
+                self.assertAlmostEqual(reopened["volume"], expected, places=5)
+                saved = b.doc.feature(sid)["params"]["sketch"]
+                self.assertIn(arc, saved["entities"].values())
+
     def test_revolve_sketch_axis_and_two_ends(self):
         sid,r=self.sketch("rect",[(10,0),(20,10)])
         b.call({"op":"begin_sketch","id":sid})

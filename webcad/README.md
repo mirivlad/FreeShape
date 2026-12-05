@@ -834,3 +834,9 @@ editor, and keeps that anchor when the value is applied.
 The center arc now follows the pointer immediately at the first radius. The
 same projected path works when the sketch is viewed at an angle and for a
 full turn.
+
+## 0.4.1-preview.81 — closed profiles from full center arcs
+
+The kernel receives a circle when a 360° sketch arc has coincident endpoints.
+The file retains the editable arc and its endpoint references. The full arc
+can bound a region for extrusion after the sketch is saved and reopened.
