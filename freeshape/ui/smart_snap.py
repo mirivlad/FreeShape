@@ -39,13 +39,10 @@ def contains(sk, eid, q):
         t = (q - a) @ d / max(d @ d, 1e-20)
         return -1e-7 <= t <= 1 + 1e-7
     if e["type"] == "arc":
-        c = sk.P(e["c"])
-        def angle(p):
-            v = p - c
-            return math.atan2(v[1], v[0])
-        a, b = angle(sk.P(e["p1"])), angle(sk.P(e["p2"]))
-        t = (angle(q) - a) % (2 * math.pi)
-        return t <= (b - a) % (2 * math.pi) + 1e-7 or t >= 2 * math.pi - 1e-7
+        start, end = sk.arc_angles(eid)
+        v = q - sk.P(e["c"])
+        angle = (math.atan2(v[1], v[0]) - start) % math.tau
+        return angle <= end - start + 1e-7 or angle >= math.tau - 1e-7
     return True
 
 

@@ -840,3 +840,9 @@ full turn.
 The kernel receives a circle when a 360° sketch arc has coincident endpoints.
 The file retains the editable arc and its endpoint references. The full arc
 can bound a region for extrusion after the sketch is saved and reopened.
+
+## 0.4.1-preview.82 — snaps on full center arcs
+
+Point-on-curve and quadrant snaps follow the full sweep of a 360° arc.
+A quadrant snap stores the point-on-arc constraint and the corresponding
+horizontal or vertical constraint.

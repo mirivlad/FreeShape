@@ -948,6 +948,27 @@ try {
  assert.deepEqual(Object.values(reopenedSketch.entities),[fullArc]);
  console.log("PASS full centre arc extrudes and reopens as an editable arc");
 
+ const arcCanvas=page.locator("#sketch-canvas"),arcRadius=Math.hypot(start[0]-center[0],start[1]-center[1]);
+ await page.locator("#features button[data-feature]").first().dblclick();
+ await arcCanvas.waitFor({state:"visible"});await sketchTool("point");
+ const quadrant=[center[0],center[1]+arcRadius];
+ for(const [x,y,label] of [
+  [center[0]+arcRadius/Math.SQRT2,center[1]+arcRadius/Math.SQRT2,"Точка на кривой"],
+  [...quadrant,"Квадрант"],
+ ]){
+  await page.mouse.move(...await screenPoint(x,y));
+  assert.equal(await arcCanvas.getAttribute("data-snap"),label);
+ }
+ await conAt(...quadrant);await objects(2);
+ await page.locator("#sk-finish").click();await arcCanvas.waitFor({state:"hidden"});await volume(fullArcVolume,.1);
+ const snappedArc=JSON.parse((await save()).toString()).features.find(f=>f.type==="sketch").params.sketch;
+ const onArc=snappedArc.constraints.find(c=>c.type==="point_on");
+ assert.deepEqual(snappedArc.entities[onArc.refs[1]],fullArc);
+ assert(snappedArc.constraints.some(c=>c.type==="vertical"&&c.refs.includes(onArc.refs[0])));
+ const snappedPoint=snappedArc.points[onArc.refs[0]];
+ assert(Math.hypot(snappedPoint[0]-quadrant[0],snappedPoint[1]-quadrant[1])<1e-5);
+ console.log("PASS full centre arc keeps curve and quadrant snaps after reopening");
+
  await startDrawing("arc_tan");await sketchTool("line");
  await conAt(-15,10,true);await conAt(-5,10,true);await objects(1);
  await sketchTool("arc_tan");

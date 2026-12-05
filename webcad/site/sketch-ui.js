@@ -594,7 +594,18 @@ export class SketchEditor {
  }
  curves(){const {points,entities}=this.state.draft,out=[];for(const [id,e] of Object.entries(entities)){
   if(e.type==="line"){out.push({id,kind:"line",a:points[e.p1],b:points[e.p2]});}
-  else if(e.type==="circle"||e.type==="arc"){const c=points[e.c],r=e.type==="circle"?e.r:distance(c,points[e.p1]);const obj={id,kind:"circle",c,r};if(e.type==="arc"){const a=Math.atan2(points[e.p1][1]-c[1],points[e.p1][0]-c[0]),b=Math.atan2(points[e.p2][1]-c[1],points[e.p2][0]-c[0]);obj.arc=[a,wrap(b-a)];}out.push(obj);}
+  else if(e.type==="circle"||e.type==="arc"){
+   const c=points[e.c],r=e.type==="circle"?e.r:distance(c,points[e.p1]);
+   const curve={id,kind:"circle",c,r};
+   if(e.type==="arc"){
+    const start=sub(points[e.p1],c),end=sub(points[e.p2],c);
+    const a=Math.atan2(start[1],start[0]);
+    let b=Math.atan2(end[1],end[0]);
+    while(b<=a+1e-9)b+=tau;
+    curve.arc=[a,b-a];
+   }
+   out.push(curve);
+  }
  }return out;}
  rememberSnap(hit,curves){
   if(!hit?.ref)return;
@@ -638,7 +649,7 @@ export class SketchEditor {
    if(!usePoints)continue;
    if(c.kind==="line"){if(!entities[c.id].helper)offer(add(c.a,sub(c.b,c.a),.5),{kind:"mid",id:c.id},"Середина",2);}
    else {
-    if(c.arc){const a=c.arc[0]+c.arc[1]/2;offer(add(c.c,[Math.cos(a),Math.sin(a)],c.r),{kind:"mid",id:c.id},"Середина дуги",2);}
+    if(c.arc&&Math.abs(c.arc[1]-tau)>1e-9){const a=c.arc[0]+c.arc[1]/2;offer(add(c.c,[Math.cos(a),Math.sin(a)],c.r),{kind:"mid",id:c.id},"Середина дуги",2);}
     for(const [x,y] of [[1,0],[-1,0],[0,1],[0,-1]]){const p=add(c.c,[x,y],c.r);if(contains(c,p))offer(p,{kind:"quadrant",id:c.id,axis:y?"vertical":"horizontal",direction:[x,y]},"Квадрант",3);}
    }
   }

@@ -48,6 +48,27 @@ def test_finite_intersections_and_arc_midpoint():
     assert np.allclose(sk.P(matches[0]),target,atol=1e-5)
 
 
+def test_full_turn_arc_snaps_to_curve_and_quadrant():
+    for shared_endpoint in (False, True):
+        sk = Sketch()
+        center = sk.add_point(40, 40)
+        start = sk.add_point(50, 40)
+        end = start if shared_endpoint else sk.add_point(50, 40)
+        arc = sk.add_arc(center, start, end)
+        s = _sketcher(sk)
+        s.set_tool("point")
+        x, y = _at(s, [40, 50])
+        s.mouse_move(VP, x, y, _Ev())
+        assert s.snap_info and s.snap_info[:2] == ("quadrant", arc)
+        x, y = _at(s, np.array([40, 40]) + 10 / np.sqrt(2))
+        s.mouse_move(VP, x, y, _Ev())
+        assert s.snap_info == ("on", arc)
+        _click(s, *_at(s, [40, 50]))
+        point, = [refs[0] for kind, refs in _cons(s) if kind == "point_on" and refs[1] == arc]
+        assert ("vertical", (center, point)) in _cons(s)
+        assert np.allclose(sk.P(point), [40, 50], atol=1e-5)
+
+
 def test_rectangle_center_is_parametric():
     sk=Sketch()
     ids=[sk.add_point(*q) for q in [(10,10),(30,10),(30,26),(10,26)]]
